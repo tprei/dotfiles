@@ -4,16 +4,18 @@ version = 1
 egress = ["pypi.org", "files.pythonhosted.org"]
 setup_egress = [
   "astral.sh",
+  "releases.astral.sh",
   "bun.sh",
   "github.com",
   "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
 ]
 [setup]
 inputs = ["justfile", ".github/workflows/ci.yml"]
 run = [
-  "curl -fsSL https://astral.sh/uv/install.sh | sh",
+  "set -o pipefail; curl -fsSL https://astral.sh/uv/install.sh | sh",
   "uv python install 3.12",
-  "curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.5",
+  "set -o pipefail; curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.5",
 ]
 
 [warm]
@@ -27,7 +29,7 @@ run = [
 timeout = "10m"
 
 [tasks.unit.parallel]
-py = 'for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do uv run --python 3.12 --no-project -m unittest discover -s "$dir" -t "$dir"; done'
+py = 'for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do uv run --python 3.12 --no-project -m unittest discover -s "$dir" -t "$dir" || exit 1; done'
 bun = "bun test tools/tests"
 
 [tasks.types]

@@ -264,7 +264,7 @@ ci:
 sprites-setup org="":
     #!/usr/bin/env bash
     set -euo pipefail
-    command -v rsync >/dev/null || { echo "off needs rsync" >&2; exit 1; }
+    rsync --version 2>&1 | head -1 | grep -q '^rsync  version' || { echo "off needs GNU rsync; macOS ships openrsync, fix with: brew install rsync" >&2; exit 1; }
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "off needs python 3.11+" >&2; exit 1; }
     command -v sprite >/dev/null || curl -fsSL https://sprites.dev/install.sh | sh
     pinned="$HOME/.config/off/org"
