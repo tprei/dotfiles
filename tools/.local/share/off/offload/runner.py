@@ -25,7 +25,7 @@ from typing import Final, TextIO
 from .config import ConfigError, OffloadConfig, TaskSpec, load_config
 from .identity import base_key, host_slug, repo_slug, worker_name, worker_prefix
 from .policy import LOCKED_PRIVILEGES, memory_policy, policy_hash, run_network_rules, setup_network_rules
-from .sprites import SpriteCallError, SpriteError, Sprites, SpriteInfo, summarize_output
+from .sprites import Checkpoint, SpriteCallError, SpriteError, Sprites, SpriteInfo, summarize_output
 from .state import (
     Lease,
     WorkerCache,
@@ -57,6 +57,7 @@ EXIT_INTERRUPTED: Final = 130
 KILL_GRACE_S: Final = 120
 SETUP_TIMEOUT_S: Final = 3600
 RSYNC_TIMEOUT_S: Final = 1800
+RSYNC_IO_TIMEOUT_S: Final = 120
 SYNC_ATTEMPTS: Final = 3
 SYNC_RETRY_DELAY_S: Final = 2
 RSYNC_TRANSPORT_CODES: Final = frozenset({10, 12, 30, 35, 255})
@@ -206,6 +207,7 @@ def sync_argv(config: OffloadConfig, shell: str, *, by_content: bool) -> list[st
         "rsync",
         "-a",
         "-z",
+        f"--timeout={RSYNC_IO_TIMEOUT_S}",
         "--modify-window=-1",
         *compare,
         "--from0",
@@ -298,7 +300,7 @@ def ensure_ready(
         cache = _matching_cache(config, name)
         if cache is not None:
             return _ready(sprites, config, name, info, cache.base_checkpoint, clean=cache.clean)
-        checkpoint = next((cp for cp in sprites.checkpoints(name) if cp.comment == marker), None)
+        checkpoint = _listed_base(sprites, name, marker)
         if checkpoint is not None:
             return _ready(sprites, config, name, info, checkpoint.id, clean=_clean_at(name, checkpoint.id))
         sprites.destroy(name)
@@ -799,12 +801,12 @@ def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> i
         lost = OffError(f"lost the task on {name}: sprite exec exited {result.client_code} without a result")
         if attempt == TASK_ATTEMPTS:
             raise lost
+        base_id = _restore_base(ctx, name, base_id, emit)
         if deadline - time.monotonic() < MIN_RETRY_S:
             emit(f"off: lost the connection to {name}; not enough time left to retry\n")
             raise lost
         attempt += 1
         emit(f"off: lost the connection to {name}; retrying once\n")
-        base_id = _restore_base(ctx, name, base_id, emit)
 
 
 def _restore_base(ctx: _Run, name: str, base_id: str, emit: Callable[[str], None]) -> str:
@@ -819,20 +821,46 @@ def _restore_base(ctx: _Run, name: str, base_id: str, emit: Callable[[str], None
 
 
 def _restore_or_destroy(sprites: Sprites, name: str, checkpoint_id: str, report: Callable[[str], None]) -> bool:
-    """Restore `name`, or destroy it and return False when Fly failed, refused, or timed out the restore.
+    """Restore `name`, or destroy it and return False when Fly failed or timed out the restore yet still answers.
 
-    A request that never reached Fly (DNS, connect) says nothing about the worker, so that error is raised instead.
+    Anything else (this machine offline, a dropped connection, a 429) says nothing about the worker, so it's raised.
     """
     try:
         sprites.restore(name, checkpoint_id)
         return True
     except SpriteError as error:
-        if isinstance(error, SpriteCallError) and error.unsent:
+        if not (_worker_failed(error) and _fly_reachable(sprites, name)):
             raise
         report(f"replacing worker {name}: restoring {checkpoint_id} failed: {error}")
     sprites.destroy(name)
     delete_cache(name)
     return False
+
+
+def _listed_base(sprites: Sprites, name: str, marker: str) -> Checkpoint | None:
+    """The base found by its marker; a worker whose checkpoints Fly can't list has none, so it's rebuilt."""
+    try:
+        return next((cp for cp in sprites.checkpoints(name) if cp.comment == marker), None)
+    except SpriteError as error:
+        if not (_worker_failed(error) and _fly_reachable(sprites, name)):
+            raise
+        _warn(f"replacing worker {name}: listing its checkpoints failed: {error}")
+        return None
+
+
+def _worker_failed(error: SpriteError) -> bool:
+    """Fly answered with the worker's failure (404, 5xx, an error event) or didn't answer in time."""
+    if isinstance(error, SpriteCallError):
+        return error.status is not None and (error.status == 404 or error.status >= 500)
+    return True
+
+
+def _fly_reachable(sprites: Sprites, name: str) -> bool:
+    try:
+        sprites.list_sprites(name)
+    except SpriteError:
+        return False
+    return True
 
 
 def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: Callable[[str], None]) -> _Exec:

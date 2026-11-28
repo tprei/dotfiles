@@ -13,12 +13,16 @@ from typing import TypeVar
 CALL_TIMEOUT_S = 120
 LONG_CALL_TIMEOUT_S = 900
 RESTORE_TIMEOUT_S = 300
+CONNECT_TIMEOUT_S = 20
 DESTROY_RETRY_WAIT_S = 3
 SPRITE_RETRY_WAITS_S = (2, 5, 10, 20)
 # `sprite api` exits with curl's code: these never reached Fly (DNS, connect, TLS handshake)...
 _UNSENT_CURL_CODES = frozenset({6, 7, 35})
-# ...and these lost the connection before a full response (timeout, empty reply, send, receive).
-_DROPPED_CURL_CODES = frozenset({28, 52, 55, 56})
+# ...nor did a 28 that timed out connecting rather than mid-response.
+_CONNECT_TIMEOUT = re.compile(r"Failed to connect|Connection timed out|Resolving timed out")
+# These lost the connection before a full response: timeout, HTTP/2 framing, partial body, empty reply,
+# send, receive, HTTP/2 stream reset.
+_DROPPED_CURL_CODES = frozenset({16, 18, 28, 52, 55, 56, 92})
 _HTTP_ERROR = re.compile(r"returned error: (\d{3})")
 
 
@@ -27,10 +31,11 @@ class SpriteError(Exception):
 
 
 class SpriteCallError(SpriteError):
-    def __init__(self, message: str, *, transient: bool, unsent: bool) -> None:
+    def __init__(self, message: str, *, transient: bool, unsent: bool, status: int | None = None) -> None:
         super().__init__(message)
         self.transient = transient
         self.unsent = unsent
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -128,12 +133,25 @@ class Sprites:
         return created
 
     def restore(self, name: str, checkpoint_id: str) -> None:
+        """Restore, giving up once RESTORE_TIMEOUT_S has passed in total, retries included."""
         path = f"/checkpoints/{checkpoint_id}/restore"
-        events = _retry(lambda: _events(self.api(name, path, "POST", timeout=RESTORE_TIMEOUT_S)))
-        _require_complete(events, "restore")
+        deadline = time.monotonic() + RESTORE_TIMEOUT_S
+
+        def post() -> list[dict[str, object]]:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SpriteError(f"restoring {checkpoint_id} on {name} took over {RESTORE_TIMEOUT_S}s")
+            return _events(self.api(name, path, "POST", timeout=remaining))
+
+        _require_complete(_retry(post), "restore")
 
     def delete_checkpoint(self, name: str, checkpoint_id: str) -> None:
-        _retry(lambda: self.api(name, f"/checkpoints/{checkpoint_id}", "DELETE"))
+        """A 404 means it's already gone, as after a retried DELETE whose first answer was lost."""
+        try:
+            _retry(lambda: self.api(name, f"/checkpoints/{checkpoint_id}", "DELETE"))
+        except SpriteCallError as error:
+            if error.status != 404:
+                raise
 
     def set_network(self, name: str, rules: list[dict[str, str]]) -> None:
         _retry(lambda: self.api(name, "/policy/network", "POST", {"rules": rules}))
@@ -193,10 +211,12 @@ def _call_error(command: str, code: int, stderr: str, detail: str) -> SpriteCall
     message = f"sprite {command} exited {code}: {detail}"
     if command != "api":
         return SpriteCallError(message, transient=True, unsent=False)
-    status = _HTTP_ERROR.search(stderr)
-    unsent = code in _UNSENT_CURL_CODES
-    server = status is not None and status.group(1).startswith("5")
-    return SpriteCallError(message, transient=unsent or server or code in _DROPPED_CURL_CODES, unsent=unsent)
+    match = _HTTP_ERROR.search(stderr)
+    status = int(match.group(1)) if match else None
+    unsent = code in _UNSENT_CURL_CODES or (code == 28 and _CONNECT_TIMEOUT.search(stderr) is not None)
+    busy = status is not None and (status == 429 or status >= 500)
+    transient = unsent or busy or code in _DROPPED_CURL_CODES
+    return SpriteCallError(message, transient=transient, unsent=unsent, status=status)
 
 
 T = TypeVar("T")
@@ -215,7 +235,7 @@ def _retry(call: Callable[[], T], *, unsent_only: bool = False) -> T:
 
 
 def _curl_args(method: str, body: object | None) -> list[str]:
-    args = ["-sSf", "-X", method]
+    args = ["-sSf", "--connect-timeout", str(CONNECT_TIMEOUT_S), "-X", method]
     if body is not None:
         args += ["-H", "Content-Type: application/json", "-d", json.dumps(body)]
     return args
