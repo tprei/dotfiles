@@ -25,7 +25,7 @@ from typing import Final, TextIO
 from .config import ConfigError, OffloadConfig, TaskSpec, load_config
 from .identity import base_key, host_slug, repo_slug, worker_name, worker_prefix
 from .policy import LOCKED_PRIVILEGES, memory_policy, policy_hash, run_network_rules, setup_network_rules
-from .sprites import SpriteError, Sprites, SpriteInfo, summarize_output
+from .sprites import SpriteCallError, SpriteError, Sprites, SpriteInfo, summarize_output
 from .state import (
     Lease,
     WorkerCache,
@@ -392,7 +392,7 @@ def _discard_worker(sprites: Sprites, name: str) -> None:
     try:
         sprites.destroy(name)
     except (SpriteError, OSError) as error:
-        _warn(f"could not destroy half-built worker {name}: {error}")
+        _warn(f"could not destroy worker {name}: {error}")
     delete_cache(name)
 
 
@@ -470,7 +470,8 @@ def reset_worker(sprites: Sprites, name: str, checkpoint_id: str, root: Path) ->
         marker = _reset_marker(name)
         try:
             marker.write_text(str(os.getpid()), encoding="utf-8")
-            sprites.restore(name, checkpoint_id)
+            if not _restore_or_destroy(sprites, name, checkpoint_id, _warn):
+                return
             cache = replace(cache, clean=True)
             write_cache(name, cache)
             if cache.drift >= REFRESH_AFTER_FILES or not cache.base_root:
@@ -775,7 +776,10 @@ def _run_shard(ctx: _Run, index: int, name: str) -> int:
 
 
 def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> int:
-    base_id = ensure_ready(ctx.sprites, ctx.config, name, ctx.live, lambda line: emit(f"[setup] {line}"))
+    def setup_emit(line: str) -> None:
+        emit(f"[setup] {line}")
+
+    base_id = _restore_base(ctx, name, ensure_ready(ctx.sprites, ctx.config, name, ctx.live, setup_emit), emit)
     deadline = time.monotonic() + ctx.task.timeout_s
     attempt = 1
     while True:
@@ -800,15 +804,38 @@ def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> i
             raise lost
         attempt += 1
         emit(f"off: lost the connection to {name}; retrying once\n")
+        base_id = _restore_base(ctx, name, base_id, emit)
+
+
+def _restore_base(ctx: _Run, name: str, base_id: str, emit: Callable[[str], None]) -> str:
+    """Put `name` back on its base; a worker Fly can't restore is destroyed and built again from setup."""
+
+    def report(line: str) -> None:
+        emit(f"off: {line}\n")
+
+    if _clean_at(name, base_id) or _restore_or_destroy(ctx.sprites, name, base_id, report):
+        return base_id
+    return ensure_ready(ctx.sprites, ctx.config, name, ctx.live, lambda line: emit(f"[setup] {line}"))
+
+
+def _restore_or_destroy(sprites: Sprites, name: str, checkpoint_id: str, report: Callable[[str], None]) -> bool:
+    """Restore `name`, or destroy it and return False when Fly failed, refused, or timed out the restore.
+
+    A request that never reached Fly (DNS, connect) says nothing about the worker, so that error is raised instead.
+    """
+    try:
+        sprites.restore(name, checkpoint_id)
+        return True
+    except SpriteError as error:
+        if isinstance(error, SpriteCallError) and error.unsent:
+            raise
+        report(f"replacing worker {name}: restoring {checkpoint_id} failed: {error}")
+    sprites.destroy(name)
+    delete_cache(name)
+    return False
 
 
 def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: Callable[[str], None]) -> _Exec:
-    if not _clean_at(name, base_id):
-        try:
-            ctx.sprites.restore(name, base_id)
-        except SpriteError:
-            delete_cache(name)
-            raise
     _touch(ctx.config, name, base_id, clean=False)
     files = sync_files(ctx.config)
     drift = _sync_up(ctx.sprites, ctx.config, name, files, emit, by_content=not _built_from(ctx.config, name))
