@@ -1,0 +1,67 @@
+version = 1
+
+[worker]
+egress = ["pypi.org", "files.pythonhosted.org"]
+setup_egress = [
+  "astral.sh",
+  "bun.sh",
+  "github.com",
+  "objects.githubusercontent.com",
+]
+[setup]
+inputs = ["justfile", ".github/workflows/ci.yml"]
+run = [
+  "curl -fsSL https://astral.sh/uv/install.sh | sh",
+  "uv python install 3.12",
+  "curl -fsSL https://bun.sh/install | bash -s -- bun-v1.4.5",
+]
+
+[warm]
+run = [
+  "uvx ruff@0.17.6 --version",
+  "uvx mypy@2.4.1 --version",
+  "uvx --from shellcheck-py@0.11.0.1 shellcheck --version",
+]
+
+[tasks.unit]
+timeout = "10m"
+
+[tasks.unit.parallel]
+py = 'for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do uv run --python 3.12 --no-project -m unittest discover -s "$dir" -t "$dir"; done'
+bun = "bun test tools/tests"
+
+[tasks.types]
+run = "uvx mypy@2.4.1 --strict --cache-dir=/dev/null tools/.local/share/off/offload"
+timeout = "10m"
+
+[tasks.lint]
+timeout = "10m"
+
+[tasks.lint.parallel]
+ruff = '''
+py=()
+while IFS= read -r -d '' f; do
+  case "${f##*/}" in
+    *.py) py+=("$f") ;;
+    *.*) ;;
+    *) if head -n 1 "$f" | grep -qE '^#!.*[[:space:]/]python[0-9.]*([[:space:]]|$)'; then py+=("$f"); fi ;;
+  esac
+done < <(find . -type f -print0)
+uvx ruff@0.17.6 check --isolated --no-cache --select E4,E7,E9,F "${py[@]}"
+'''
+shellcheck = '''
+sh=()
+while IFS= read -r -d '' f; do
+  case "${f##*/}" in
+    *.sh) sh+=("$f") ;;
+    *.*) ;;
+    *) if head -n 1 "$f" | grep -qE '^#!.*[[:space:]/](ba)?sh([[:space:]]|$)'; then sh+=("$f"); fi ;;
+  esac
+done < <(find . -type f -print0)
+uvx --from shellcheck-py@0.11.0.1 shellcheck "${sh[@]}"
+'''
+
+[tasks.omp-config]
+run = "just omp-config-check"
+where = "local"
+timeout = "5m"

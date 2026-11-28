@@ -95,8 +95,9 @@ omp-config-check:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ justfile_directory() }}"
-    mapfile -t configs < <(find omp/.omp -name '*.yml' -not -path '*/node_modules/*' | sort)
-    python3 -c 'import sys, yaml; [yaml.safe_load(open(p)) for p in sys.argv[1:]]' "${configs[@]}"
+    configs=()
+    while IFS= read -r f; do configs+=("$f"); done < <(find omp/.omp -name '*.yml' -not -path '*/node_modules/*' | sort)
+    uv run --no-project --with pyyaml python -c 'import sys, yaml; [yaml.safe_load(open(p)) for p in sys.argv[1:]]' "${configs[@]}"
     printf 'parsed %d yaml files\n' "${#configs[@]}"
     for ext in omp/.omp/agent/extensions/*.ts; do
         bun build "$ext" --no-bundle >/dev/null
