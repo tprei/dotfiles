@@ -25,7 +25,7 @@ from typing import Final, TextIO
 from .config import ConfigError, OffloadConfig, TaskSpec, load_config
 from .identity import base_key, host_slug, repo_slug, worker_name, worker_prefix
 from .policy import LOCKED_PRIVILEGES, memory_policy, policy_hash, run_network_rules, setup_network_rules
-from .sprites import SpriteError, Sprites, SpriteInfo, summarize_output
+from .sprites import Checkpoint, SpriteCallError, SpriteError, Sprites, SpriteInfo, summarize_output
 from .state import (
     Lease,
     WorkerCache,
@@ -57,6 +57,7 @@ EXIT_INTERRUPTED: Final = 130
 KILL_GRACE_S: Final = 120
 SETUP_TIMEOUT_S: Final = 3600
 RSYNC_TIMEOUT_S: Final = 1800
+RSYNC_IO_TIMEOUT_S: Final = 120
 SYNC_ATTEMPTS: Final = 3
 SYNC_RETRY_DELAY_S: Final = 2
 RSYNC_TRANSPORT_CODES: Final = frozenset({10, 12, 30, 35, 255})
@@ -206,6 +207,7 @@ def sync_argv(config: OffloadConfig, shell: str, *, by_content: bool) -> list[st
         "rsync",
         "-a",
         "-z",
+        f"--timeout={RSYNC_IO_TIMEOUT_S}",
         "--modify-window=-1",
         *compare,
         "--from0",
@@ -298,7 +300,7 @@ def ensure_ready(
         cache = _matching_cache(config, name)
         if cache is not None:
             return _ready(sprites, config, name, info, cache.base_checkpoint, clean=cache.clean)
-        checkpoint = next((cp for cp in sprites.checkpoints(name) if cp.comment == marker), None)
+        checkpoint = _listed_base(sprites, name, marker)
         if checkpoint is not None:
             return _ready(sprites, config, name, info, checkpoint.id, clean=_clean_at(name, checkpoint.id))
         sprites.destroy(name)
@@ -392,7 +394,7 @@ def _discard_worker(sprites: Sprites, name: str) -> None:
     try:
         sprites.destroy(name)
     except (SpriteError, OSError) as error:
-        _warn(f"could not destroy half-built worker {name}: {error}")
+        _warn(f"could not destroy worker {name}: {error}")
     delete_cache(name)
 
 
@@ -470,7 +472,8 @@ def reset_worker(sprites: Sprites, name: str, checkpoint_id: str, root: Path) ->
         marker = _reset_marker(name)
         try:
             marker.write_text(str(os.getpid()), encoding="utf-8")
-            sprites.restore(name, checkpoint_id)
+            if not _restore_or_destroy(sprites, name, checkpoint_id, _warn):
+                return
             cache = replace(cache, clean=True)
             write_cache(name, cache)
             if cache.drift >= REFRESH_AFTER_FILES or not cache.base_root:
@@ -775,7 +778,10 @@ def _run_shard(ctx: _Run, index: int, name: str) -> int:
 
 
 def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> int:
-    base_id = ensure_ready(ctx.sprites, ctx.config, name, ctx.live, lambda line: emit(f"[setup] {line}"))
+    def setup_emit(line: str) -> None:
+        emit(f"[setup] {line}")
+
+    base_id = _restore_base(ctx, name, ensure_ready(ctx.sprites, ctx.config, name, ctx.live, setup_emit), emit)
     deadline = time.monotonic() + ctx.task.timeout_s
     attempt = 1
     while True:
@@ -795,6 +801,7 @@ def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> i
         lost = OffError(f"lost the task on {name}: sprite exec exited {result.client_code} without a result")
         if attempt == TASK_ATTEMPTS:
             raise lost
+        base_id = _restore_base(ctx, name, base_id, emit)
         if deadline - time.monotonic() < MIN_RETRY_S:
             emit(f"off: lost the connection to {name}; not enough time left to retry\n")
             raise lost
@@ -802,13 +809,61 @@ def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> i
         emit(f"off: lost the connection to {name}; retrying once\n")
 
 
-def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: Callable[[str], None]) -> _Exec:
-    if not _clean_at(name, base_id):
-        try:
-            ctx.sprites.restore(name, base_id)
-        except SpriteError:
-            delete_cache(name)
+def _restore_base(ctx: _Run, name: str, base_id: str, emit: Callable[[str], None]) -> str:
+    """Put `name` back on its base; a worker Fly can't restore is destroyed and built again from setup."""
+
+    def report(line: str) -> None:
+        emit(f"off: {line}\n")
+
+    if _clean_at(name, base_id) or _restore_or_destroy(ctx.sprites, name, base_id, report):
+        return base_id
+    return ensure_ready(ctx.sprites, ctx.config, name, ctx.live, lambda line: emit(f"[setup] {line}"))
+
+
+def _restore_or_destroy(sprites: Sprites, name: str, checkpoint_id: str, report: Callable[[str], None]) -> bool:
+    """Restore `name`, or destroy it and return False when Fly failed or timed out the restore yet still answers.
+
+    Anything else (this machine offline, a dropped connection, a 429) says nothing about the worker, so it's raised.
+    """
+    try:
+        sprites.restore(name, checkpoint_id)
+        return True
+    except SpriteError as error:
+        if not (_worker_failed(error) and _fly_reachable(sprites, name)):
             raise
+        report(f"replacing worker {name}: restoring {checkpoint_id} failed: {error}")
+    sprites.destroy(name)
+    delete_cache(name)
+    return False
+
+
+def _listed_base(sprites: Sprites, name: str, marker: str) -> Checkpoint | None:
+    """The base found by its marker; a worker whose checkpoints Fly can't list has none, so it's rebuilt."""
+    try:
+        return next((cp for cp in sprites.checkpoints(name) if cp.comment == marker), None)
+    except SpriteError as error:
+        if not (_worker_failed(error) and _fly_reachable(sprites, name)):
+            raise
+        _warn(f"replacing worker {name}: listing its checkpoints failed: {error}")
+        return None
+
+
+def _worker_failed(error: SpriteError) -> bool:
+    """Fly answered with the worker's failure (404, 5xx, an error event) or didn't answer in time."""
+    if isinstance(error, SpriteCallError):
+        return error.status is not None and (error.status == 404 or error.status >= 500)
+    return True
+
+
+def _fly_reachable(sprites: Sprites, name: str) -> bool:
+    try:
+        sprites.list_sprites(name)
+    except SpriteError:
+        return False
+    return True
+
+
+def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: Callable[[str], None]) -> _Exec:
     _touch(ctx.config, name, base_id, clean=False)
     files = sync_files(ctx.config)
     drift = _sync_up(ctx.sprites, ctx.config, name, files, emit, by_content=not _built_from(ctx.config, name))

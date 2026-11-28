@@ -64,6 +64,21 @@ FAKE_SPRITE = textwrap.dedent(
         sprite["checkpoints"].append({"id": cp_id, "comment": comment})
         return cp_id
 
+    def maybe_fail(key):
+        """FAKE_SPRITE_FAIL=counter|key suffix|skip|times|exit|stderr fails matching calls skip..skip+times-1."""
+        failure = os.environ.get("FAKE_SPRITE_FAIL", "")
+        if not failure:
+            return
+        counter, suffix, skip, times, code, message = failure.split("|")
+        if not key.endswith(suffix):
+            return
+        seen = int(Path(counter).read_text()) if Path(counter).exists() else 0
+        Path(counter).write_text(str(seen + 1))
+        if int(skip) <= seen < int(skip) + int(times):
+            save(state)
+            print(message, file=sys.stderr)
+            sys.exit(int(code))
+
     lock = open(str(STATE) + ".lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     args = sys.argv[1:]
@@ -71,6 +86,7 @@ FAKE_SPRITE = textwrap.dedent(
     command = args[0]
     name = option(args, "-s")
     if command == "list":
+        maybe_fail("list")
         prefix = option(args, "--prefix") or ""
         sprites = [
             {"name": n, "status": "cold", "url_settings": {"auth": "sprite"}}
@@ -97,11 +113,7 @@ FAKE_SPRITE = textwrap.dedent(
         sprite = state["sprites"][name]
         home = ROOT / name / "home" / "sprite"
         state["calls"].append([method, path, name])
-        marker = os.environ.get("FAKE_SPRITE_FAIL_CHECKPOINTS_ONCE", "")
-        if path == "/checkpoints" and marker and not Path(marker).exists():
-            Path(marker).touch()
-            print("checkpoints unavailable", file=sys.stderr)
-            sys.exit(22)
+        maybe_fail(path)
         if path == "/checkpoints":
             print(json.dumps([{"id": "Current"}] + sprite["checkpoints"]))
         elif path == "/checkpoint":
@@ -109,13 +121,18 @@ FAKE_SPRITE = textwrap.dedent(
             complete(f"Checkpoint {cp_id} created")
         elif path.endswith("/restore"):
             cp_id = path.split("/")[2]
+            broken = os.environ.get("FAKE_SPRITE_RESTORE_ERROR", "")
             if not (ROOT / f"{name}.cp" / cp_id).is_dir():
-                print(f"checkpoint {cp_id} not found", file=sys.stderr)
+                print("curl: (22) The requested URL returned error: 404", file=sys.stderr)
                 sys.exit(22)
-            take_checkpoint(sprite, name, home, f"pre-restore {sprite['next_id']}")
-            shutil.rmtree(home)
-            shutil.copytree(ROOT / f"{name}.cp" / cp_id, home)
-            complete(f"Restored {cp_id}")
+            if broken and not Path(broken).exists():
+                Path(broken).touch()
+                print(json.dumps({"type": "error", "error": "Failed to restore checkpoint: context canceled"}))
+            else:
+                take_checkpoint(sprite, name, home, f"pre-restore {sprite['next_id']}")
+                shutil.rmtree(home)
+                shutil.copytree(ROOT / f"{name}.cp" / cp_id, home)
+                complete(f"Restored {cp_id}")
         elif method == "DELETE":
             cp_id = path.split("/")[2]
             sprite["checkpoints"] = [cp for cp in sprite["checkpoints"] if cp["id"] != cp_id]
@@ -308,6 +325,9 @@ class RunnerEndToEndTest(unittest.TestCase):
         spawn = mock.patch.object(runner, "_spawn_reset", _reset_inline)
         spawn.start()
         self.addCleanup(spawn.stop)
+        waits = mock.patch("offload.sprites.SPRITE_RETRY_WAITS_S", (0, 0, 0, 0))
+        waits.start()
+        self.addCleanup(waits.stop)
         self.workers = [worker_name(host_slug(), repo_slug(self.repo), index) for index in (1, 2)]
 
     def off(self, *argv: str) -> tuple[int, str]:
@@ -319,6 +339,15 @@ class RunnerEndToEndTest(unittest.TestCase):
     def calls(self) -> list[list[str]]:
         calls: list[list[str]] = json.loads(self.state_file.read_text())["calls"]
         return calls
+
+    def creates(self) -> list[str]:
+        return [call[1] for call in self.calls() if call[0] == "create"]
+
+    def leave_base_dirty(self) -> None:
+        """Build worker 1, then run once more without the background reset, so the next run must restore."""
+        self.assertEqual(self.off("run", "ok")[0], 0)
+        with mock.patch.object(runner, "_spawn_reset"):
+            self.assertEqual(self.off("run", "ok")[0], 0)
 
     def test_task_exit_code_is_returned(self) -> None:
         code, output = self.off("run", "fail")
@@ -648,18 +677,84 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("./untracked.txt", output)
 
-    def test_missing_cached_base_fails_once_then_lists_checkpoints_again(self) -> None:
+    def test_worker_whose_base_is_gone_is_rebuilt_in_the_same_run(self) -> None:
         self.assertEqual(self.off("run", "ok")[0], 0)
         cache = read_cache(self.workers[0])
         assert cache is not None
         write_cache(self.workers[0], replace(cache, base_checkpoint="v99", clean=False))
-        with mock.patch.object(runner, "_spawn_reset"):
-            code, output = self.off("run", "ok")
-        self.assertEqual(code, runner.EXIT_OFF_ERROR, output)
-        self.assertIsNone(read_cache(self.workers[0]))
         code, output = self.off("run", "ok")
         self.assertEqual(code, 0, output)
+        self.assertIn("restoring v99 failed", output)
         self.assertIn("hello from 1", output)
+        self.assertEqual(self.creates(), [self.workers[0], self.workers[0]])
+
+    def test_worker_fly_fails_to_restore_is_rebuilt_in_the_same_run(self) -> None:
+        self.leave_base_dirty()
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_RESTORE_ERROR": str(self.tmp / "restore-broke")}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, 0, output)
+        self.assertIn("context canceled", output)
+        self.assertIn("hello from 1", output)
+        self.assertEqual(self.creates(), [self.workers[0], self.workers[0]])
+
+    def test_failed_background_restore_leaves_a_fresh_worker_for_the_next_run(self) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_RESTORE_ERROR": str(self.tmp / "restore-broke")}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, 0, output)
+        self.assertIn("replacing worker", output)
+        self.assertIsNone(read_cache(self.workers[0]))
+        self.assertEqual(self.off("run", "ok")[0], 0)
+        self.assertEqual(self.creates(), [self.workers[0], self.workers[0]])
+
+    def test_restore_that_never_reaches_fly_keeps_the_worker(self) -> None:
+        self.leave_base_dirty()
+        failure = f"{self.tmp / 'dns'}|/restore|0|99|6|curl: (6) Could not resolve host: api.sprites.dev"
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL": failure}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, runner.EXIT_OFF_ERROR, output)
+        self.assertIn("Could not resolve host", output)
+        self.assertNotIn("destroy", [call[0] for call in self.calls()])
+        self.assertIsNotNone(read_cache(self.workers[0]))
+
+    def test_failed_restore_while_fly_stops_answering_keeps_the_worker(self) -> None:
+        self.leave_base_dirty()
+        env = {
+            "FAKE_SPRITE_RESTORE_ERROR": str(self.tmp / "restore-broke"),
+            "FAKE_SPRITE_FAIL": f"{self.tmp / 'lists'}|list|1|99|1|Error: failed to connect: i/o timeout",
+        }
+        with mock.patch.dict(os.environ, env):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, runner.EXIT_OFF_ERROR, output)
+        self.assertIn("context canceled", output)
+        self.assertNotIn("destroy", [call[0] for call in self.calls()])
+        self.assertIsNotNone(read_cache(self.workers[0]))
+
+    def test_worker_whose_checkpoints_fly_cant_list_is_rebuilt(self) -> None:
+        self.assertEqual(self.off("run", "ok")[0], 0)
+        cache = read_cache(self.workers[0])
+        assert cache is not None
+        write_cache(self.workers[0], replace(cache, base_key="stale"))
+        failure = f"{self.tmp / 'listing'}|/checkpoints|0|5|22|curl: (22) The requested URL returned error: 502"
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL": failure}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, 0, output)
+        self.assertIn("listing its checkpoints failed", output)
+        self.assertEqual(self.creates(), [self.workers[0], self.workers[0]])
+
+    def test_base_checkpoint_is_posted_again_only_when_the_first_never_reached_fly(self) -> None:
+        dns = f"{self.tmp / 'dns'}|/checkpoint|0|1|6|curl: (6) Could not resolve host: api.sprites.dev"
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL": dns}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, 0, output)
+        holder = Lease(lock_path(self.workers[0]))
+        self.assertTrue(holder.try_acquire())
+        self.addCleanup(holder.release)
+        answered = f"{self.tmp / 'bad-gateway'}|/checkpoint|0|1|22|curl: (22) The requested URL returned error: 502"
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL": answered}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, runner.EXIT_OFF_ERROR, output)
+        posts = [call[2] for call in self.calls() if call[:2] == ["POST", "/checkpoint"]]
+        self.assertEqual(posts, [self.workers[0], self.workers[0], self.workers[1]])
 
     def test_run_waits_for_a_resetting_worker_instead_of_building_another(self) -> None:
         self.assertEqual(self.off("run", "ok")[0], 0)
@@ -767,11 +862,12 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertIn("sync to", output)
 
     def test_checkpoints_failure_is_retried(self) -> None:
-        marker = self.tmp / "checkpoints-failed"
-        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL_CHECKPOINTS_ONCE": str(marker)}):
+        counter = self.tmp / "bad-gateway"
+        failure = f"{counter}|/checkpoints|0|1|22|curl: (22) The requested URL returned error: 502"
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_FAIL": failure}):
             code, output = self.off("run", "ok")
         self.assertEqual(code, 0, output)
-        self.assertTrue(marker.exists())
+        self.assertGreaterEqual(int(counter.read_text()), 2)
 
     def test_exec_timeout_above_the_cap_is_a_usage_error(self) -> None:
         err = io.StringIO()

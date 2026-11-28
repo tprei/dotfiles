@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -11,8 +12,18 @@ from typing import TypeVar
 
 CALL_TIMEOUT_S = 120
 LONG_CALL_TIMEOUT_S = 900
+RESTORE_TIMEOUT_S = 300
+CONNECT_TIMEOUT_S = 20
 DESTROY_RETRY_WAIT_S = 3
-SPRITE_RETRY_WAITS_S = (1, 2)
+SPRITE_RETRY_WAITS_S = (2, 5, 10, 20)
+# `sprite api` exits with curl's code: these never reached Fly (DNS, connect, TLS handshake)...
+_UNSENT_CURL_CODES = frozenset({6, 7, 35})
+# ...nor did a 28 that timed out connecting rather than mid-response.
+_CONNECT_TIMEOUT = re.compile(r"Failed to connect|Connection timed out|Resolving timed out")
+# These lost the connection before a full response: timeout, HTTP/2 framing, partial body, empty reply,
+# send, receive, HTTP/2 stream reset.
+_DROPPED_CURL_CODES = frozenset({16, 18, 28, 52, 55, 56, 92})
+_HTTP_ERROR = re.compile(r"returned error: (\d{3})")
 
 
 class SpriteError(Exception):
@@ -20,7 +31,11 @@ class SpriteError(Exception):
 
 
 class SpriteCallError(SpriteError):
-    pass
+    def __init__(self, message: str, *, transient: bool, unsent: bool, status: int | None = None) -> None:
+        super().__init__(message)
+        self.transient = transient
+        self.unsent = unsent
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -59,7 +74,7 @@ class Sprites:
         self._org = org or resolve_org()
 
     def list_sprites(self, prefix: str) -> list[SpriteInfo]:
-        payload = _retry_idempotent(
+        payload = _retry(
             lambda: _json_object(self._call(["list", "-o", self._org, "--json", "--prefix", prefix], CALL_TIMEOUT_S))
         )
         sprites = payload.get("sprites")
@@ -95,7 +110,7 @@ class Sprites:
 
     def checkpoints(self, name: str) -> list[Checkpoint]:
         checkpoints: list[Checkpoint] = []
-        for item in _retry_idempotent(lambda: _json_list(self.api(name, "/checkpoints"))):
+        for item in _retry(lambda: _json_list(self.api(name, "/checkpoints"))):
             record = _as_object(item, "checkpoint object")
             checkpoint_id = _text(record, "id")
             if checkpoint_id != "Current":
@@ -104,7 +119,11 @@ class Sprites:
 
     def checkpoint(self, name: str, comment: str, *, existing: Collection[str] = ()) -> Checkpoint:
         """Create a checkpoint; `existing` lists ids taken before, so a same-comment older one is never mistaken for it."""
-        events = _events(self.api(name, "/checkpoint", "POST", {"comment": comment}, timeout=LONG_CALL_TIMEOUT_S))
+        body = {"comment": comment}
+        posted = _retry(
+            lambda: self.api(name, "/checkpoint", "POST", body, timeout=LONG_CALL_TIMEOUT_S), unsent_only=True
+        )
+        events = _events(posted)
         _require_complete(events, "checkpoint")
         created = next(
             (cp for cp in self.checkpoints(name) if cp.comment == comment and cp.id not in existing), None
@@ -114,21 +133,34 @@ class Sprites:
         return created
 
     def restore(self, name: str, checkpoint_id: str) -> None:
+        """Restore, giving up once RESTORE_TIMEOUT_S has passed in total, retries included."""
         path = f"/checkpoints/{checkpoint_id}/restore"
-        events = _retry_idempotent(lambda: _events(self.api(name, path, "POST", timeout=LONG_CALL_TIMEOUT_S)))
-        _require_complete(events, "restore")
+        deadline = time.monotonic() + RESTORE_TIMEOUT_S
+
+        def post() -> list[dict[str, object]]:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SpriteError(f"restoring {checkpoint_id} on {name} took over {RESTORE_TIMEOUT_S}s")
+            return _events(self.api(name, path, "POST", timeout=remaining))
+
+        _require_complete(_retry(post), "restore")
 
     def delete_checkpoint(self, name: str, checkpoint_id: str) -> None:
-        self.api(name, f"/checkpoints/{checkpoint_id}", "DELETE")
+        """A 404 means it's already gone, as after a retried DELETE whose first answer was lost."""
+        try:
+            _retry(lambda: self.api(name, f"/checkpoints/{checkpoint_id}", "DELETE"))
+        except SpriteCallError as error:
+            if error.status != 404:
+                raise
 
     def set_network(self, name: str, rules: list[dict[str, str]]) -> None:
-        self.api(name, "/policy/network", "POST", {"rules": rules})
+        _retry(lambda: self.api(name, "/policy/network", "POST", {"rules": rules}))
 
     def set_privileges(self, name: str, policy: Mapping[str, object]) -> None:
-        self.api(name, "/policy/privileges", "POST", policy)
+        _retry(lambda: self.api(name, "/policy/privileges", "POST", policy))
 
     def set_memory(self, name: str, policy: Mapping[str, object]) -> None:
-        self.api(name, "/policy/resources", "POST", policy)
+        _retry(lambda: self.api(name, "/policy/resources", "POST", policy))
 
     def ensure_private_url(self, name: str, info: SpriteInfo) -> None:
         if info.url_auth != "sprite":
@@ -171,24 +203,39 @@ class Sprites:
             raise SpriteError(f"sprite {args[0]} timed out after {timeout:g}s") from error
         if completed.returncode != 0:
             detail = summarize_output(completed.stderr) or summarize_output(completed.stdout)
-            raise SpriteCallError(f"sprite {args[0]} exited {completed.returncode}: {detail}")
+            raise _call_error(args[0], completed.returncode, completed.stderr, detail)
         return completed.stdout
+
+
+def _call_error(command: str, code: int, stderr: str, detail: str) -> SpriteCallError:
+    message = f"sprite {command} exited {code}: {detail}"
+    if command != "api":
+        return SpriteCallError(message, transient=True, unsent=False)
+    match = _HTTP_ERROR.search(stderr)
+    status = int(match.group(1)) if match else None
+    unsent = code in _UNSENT_CURL_CODES or (code == 28 and _CONNECT_TIMEOUT.search(stderr) is not None)
+    busy = status is not None and (status == 429 or status >= 500)
+    transient = unsent or busy or code in _DROPPED_CURL_CODES
+    return SpriteCallError(message, transient=transient, unsent=unsent, status=status)
 
 
 T = TypeVar("T")
 
 
-def _retry_idempotent(call: Callable[[], T]) -> T:
+def _retry(call: Callable[[], T], *, unsent_only: bool = False) -> T:
+    """Retry 5xx answers and network failures; with `unsent_only`, only requests that never reached Fly."""
     for wait in SPRITE_RETRY_WAITS_S:
         try:
             return call()
-        except SpriteCallError:
+        except SpriteCallError as error:
+            if not (error.unsent if unsent_only else error.transient):
+                raise
             time.sleep(wait)
     return call()
 
 
 def _curl_args(method: str, body: object | None) -> list[str]:
-    args = ["-sSf", "-X", method]
+    args = ["-sSf", "--connect-timeout", str(CONNECT_TIMEOUT_S), "-X", method]
     if body is not None:
         args += ["-H", "Content-Type: application/json", "-d", json.dumps(body)]
     return args
