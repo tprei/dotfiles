@@ -27,6 +27,7 @@ task:
   agentModelOverrides:
     task: anthropic/claude-haiku-5-5:max
     explorer: anthropic/claude-opus-5-5:xhigh
+    reader: anthropic/claude-haiku-5-5:max
     planner: anthropic/claude-opus-5-5:xhigh
     technical-architect: anthropic/claude-opus-5-5:xhigh
     reviewer: openai-codex/gpt-6.2-sol:max
