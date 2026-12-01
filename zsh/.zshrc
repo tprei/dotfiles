@@ -126,9 +126,9 @@ if [[ -x "$HOME/.bun/bin/bun" && -f "$HOME/.claude/plugins/marketplaces/thedotma
   }
 fi
 
-alias mini='ssh minions@mini'
-
-if command -v pbcopy >/dev/null 2>&1; then
+if [[ -n "$SSH_TTY" ]]; then
+  cb() { printf '\033]52;c;%s\a' "$(base64 | tr -d '\n')" > /dev/tty; }
+elif command -v pbcopy >/dev/null 2>&1; then
   alias cb='pbcopy'
 elif command -v xclip >/dev/null 2>&1; then
   alias cb='xclip -sel clipboard'
@@ -187,4 +187,4 @@ export NVM_DIR="$HOME/.nvm"
 
 
 # Added by Antigravity CLI installer
-export PATH="/home/prei/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
