@@ -1,6 +1,6 @@
 # Watchdog notes (mix profile)
 
-The implementer is a small-context model (GLM-5.3) executing a stronger planner's plan. Cross-model review catches what it misses. Watch for:
+The main loop runs on Opus, executing the planner's spec and delegating edits to `task` subagents on small models. Cross-model review catches what both miss. Watch for:
 
 - Renames that missed call sites.
 - Hallucinated imports or APIs. Check that unfamiliar ones resolve in the codebase.
