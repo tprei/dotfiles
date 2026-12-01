@@ -36,6 +36,7 @@ task:
     strategist: zai/glm-5.3:max
     surveyor: antigravity-cli/gemini-4-hydrogen:high
     explorer: zai/glm-5.3-flash:max
+    reader: zai/glm-5.3-flash:max
     reviewer: openai-codex/gpt-6.2-sol:xhigh
     enemy: anthropic/claude-opus-5-5:medium
     security-reviewer: openai-codex/gpt-6.2-sol:xhigh

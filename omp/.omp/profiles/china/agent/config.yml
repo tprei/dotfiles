@@ -35,6 +35,7 @@ task:
     strategist: zai/glm-5.3:max
     surveyor: zai/glm-5.3:max
     explorer: zai/glm-5.3-flash:max
+    reader: zai/glm-5.3-flash:max
     reviewer: zai/glm-5.3:max
     enemy: opencode-go/kimi-k3.1-pro:high
     security-reviewer: zai/glm-5.3:max
