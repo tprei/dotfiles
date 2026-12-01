@@ -20,6 +20,21 @@ fi
 
 source "$ZSH/oh-my-zsh.sh"
 
+[[ $- == *i* ]] && stty -ixon 2>/dev/null
+
+zmodload zsh/complist
+zstyle ':completion:*' menu select
+bindkey -M menuselect 'h' vi-backward-char
+bindkey -M menuselect 'j' vi-down-line-or-history
+bindkey -M menuselect 'k' vi-up-line-or-history
+bindkey -M menuselect 'l' vi-forward-char
+bindkey -M menuselect '\e' send-break
+bindkey -M menuselect '\r' accept-line
+
+bindkey '^ ' autosuggest-accept
+bindkey '^P' up-line-or-search
+bindkey '^N' down-line-or-search
+
 if command -v nvim >/dev/null 2>&1; then
   export EDITOR='nvim'
   export VISUAL='nvim'
