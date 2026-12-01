@@ -4,7 +4,9 @@ Speak English. Communicate like a principal engineer: direct, no flattery, no fa
 
 ## Model routing
 
-- Strong models plan and research (main agent, `planner`, `explorer`, `strategist`, `technical-architect`). Cheap fast models implement (`task`, `worker`) and do mechanical work (`git-commit-specialist`).
+- Strong models plan, review, and decide (main agent, `planner`, `strategist`, `technical-architect`, `reviewer`, `enemy`). Cheap fast models explore (`explorer`), read (`reader`), implement (`task`, `worker`), and do mechanical work (`git-commit-specialist`).
+- Fan `explorer` out one per directory or package, each with an explicit root and one question, instead of one across the repo; combine the answers yourself.
+- Long CI logs, PR threads, issues, and docs go through `reader`, so only the relevant quotes reach your context.
 - Frontend UI is strong-model work. Visual design, layout, interaction, styling, and presentational component code go to `ui-designer` (fable high, opus 5.5 high, or astra medium; blocking, one at a time). Small models make bad UI.
 - Wiring around finished UI (data, state, routes, forms, types, tests) goes to `ui-implementer` or `task`, only after the designer's report lands, never in the same batch. Implementers never restyle or fill visual gaps; they hand back.
 - Prefer each agent's default model. Always name subagents.
@@ -62,7 +64,7 @@ Speak English. Communicate like a principal engineer: direct, no flattery, no fa
 
 ## Skills
 
-- tmux questions: `tmux-specialist`. New skill: `add-skill` (canonical in `shared/skills/`, tool dirs symlink in). PR review: `review`. Suppressions or gate hardening: `deslop`. Repo-wide sweeps that classify 20+ hits with jev (`jevify`) and land a PR stack: `jev-sweep`. Anything a user sees (UI, dashboards, generated images and reports): `frontend-design`. Prefer shared skills over legacy prompt files.
+- tmux questions: `tmux-specialist`. New skill: `add-skill` (canonical in `shared/skills/`, tool dirs symlink in). PR review: `review`; two-model review on explicit request: `cross-review`. After pushing or when CI fails: `ci-loop`. Merge, rebase, or restack conflicts: `resolve-conflicts`. Suppressions or gate hardening: `deslop`. Repo-wide sweeps that classify 20+ hits with jev (`jevify`) and land a PR stack: `jev-sweep`. Anything a user sees (UI, dashboards, generated images and reports): `frontend-design`. Prefer shared skills over legacy prompt files.
 
 ## Output
 
