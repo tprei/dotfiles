@@ -64,3 +64,9 @@ Plain speech
 29. Active voice; name the actor ("the loader parses the file"). Passive only when the actor is unknown or irrelevant.
 30. Cut adverbs; use a stronger verb or the number ("significantly improves" → the measured delta).
 31. Plain words: utilize/leverage → use, facilitate → help, numerous → many, in the event that → if.
+
+Private names
+32. Names you made up while working ("the rooms lane", "frozen candidate"). Say the plain thing: "the rooms work", "the final commit".
+33. Labels or numbers you assigned ("C7", "A2", "Paragraph 1", "option B", "phase 3"). Say what the thing is. Identifiers that exist outside the chat (PR numbers, paths, commit hashes) are fine.
+34. Words a coworker wouldn't say out loud ("re-cut", "freeze the candidate"). Use "rebuild the PRs", "lock the final commit".
+35. Slogans ("fewer PRs isn't fewer behaviors"). Write the fact behind it.
