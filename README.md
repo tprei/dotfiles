@@ -45,7 +45,7 @@ just ci                   # lean CI gate: tests, ruff, shellcheck, config check,
 - `Control-Space` sends `Command-Space` in terminals, for Raycast.
 - Left Option sends right Command, and left Command sends Option. Right Option is not remapped.
 - Physical left Option or physical right Command plus an AeroSpace key sends Ctrl+Option+Command plus that key, so Control+K reaches apps as Command+K instead of AeroSpace.
-- Holding Caps Lock sends Hyper (Command+Control+Option+Shift) in every app; tapping it alone sends Escape on release in terminals.
+- Holding Caps Lock sends Hyper (Command+Control+Option+Shift) in every app; tapping it alone sends Escape on release in terminals. Caps+Space sends `Command-Space` for Raycast, and Caps+W closes the focused window through AeroSpace.
 
 One-time setup: back up the live config to a unique sibling, stow, and restart Karabiner's user server once. After that, edits to the repo file reload automatically and Karabiner Settings write through the link into this repo. No import or remove-and-re-add of Complex Modifications is needed because the `Default profile` ships with the rules enabled. GUI saves also drop timestamped copies in `karabiner/.config/karabiner/automatic_backups/` (git-ignored). Rules imported through the GUI land in the repo's `assets/` directory; review those files before committing.
 
@@ -116,7 +116,7 @@ GlazeWM starts the bar when it starts. To refresh an open bar after redeploying,
 If you previously applied `nvim/caps-to-escape.reg`, apply `nvim/caps-to-escape-undo.reg` as administrator and restart Windows so AutoHotkey can see Caps Lock.
 
 - A Caps Lock tap sends Escape in Tern, Windows Terminal, Alacritty, and WezTerm. Caps+F forks the focused omp session and shows the result as a notification. It needs Windows Tern at `%LOCALAPPDATA%\Programs\Tern\tern.exe` and a pane registered as an omp session.
-- Hold Caps for workspaces. Caps+1–7 switches workspaces (press again to return to the previous one), Caps+Shift+1–7 sends the focused window there, Caps+H/J/K/L focuses left/down/up/right (add Shift to move), and Caps+P/N switches to the previous and next workspace in configured order, wrapping at the ends. Other Caps letter and digit chords are swallowed. Both Win keys, both Ctrl keys, and Right Alt (AltGr) are untouched, and GlazeWM itself binds no keys, so Tern and tmux keep their Alt chords.
+- Hold Caps for workspaces. Caps+1–7 switches workspaces (press again to return to the previous one), Caps+Shift+1–7 sends the focused window there, Caps+H/J/K/L focuses left/down/up/right (add Shift to move), and Caps+P/N switches to the previous and next workspace in configured order, wrapping at the ends. Caps+W closes the focused window and Caps+Space sends `Ctrl+Space` for Raycast. Other Caps letter and digit chords are swallowed. Both Win keys, both Ctrl keys, and Right Alt (AltGr) are untouched, and GlazeWM itself binds no keys, so Tern and tmux keep their Alt chords.
 - On the Sofle, set the home-row key left of `A` to Caps Lock, the key above it to Tab, the top-left key to Esc, and the key above Backspace to `` ` `` in ZMK Studio, so the left edge matches a laptop.
 - Set Raycast's **Hyper Key** to **None** and its launcher to `Ctrl+Space`. If Todoist's **Quick Add** uses `Ctrl+Space`, clear that binding.
 - AutoHotkey runs unelevated, so the layer doesn't see keys while an elevated window is in front.

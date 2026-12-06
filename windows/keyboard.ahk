@@ -34,7 +34,7 @@ if !ProcessExist("glazewm.exe")
 }
 
 HotIf (*) => GetKeyState("CapsLock", "P")
-Loop Parse "abcdegimoqrstuvwxyz089"
+Loop Parse "abcdegimoqrstuvxyz089"
     Hotkey "*" A_LoopField, (*) => ""
 HotIf
 
@@ -51,6 +51,9 @@ HotIf
         KeyWait "f"
     }
 }
+
+w::Glaze "close"
+Space::Send "^{Space}"
 
 1::Glaze "focus --workspace 1"
 2::Glaze "focus --workspace 2"
