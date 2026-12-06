@@ -2,7 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 home := env_var("HOME")
 omp_src := env_var_or_default("OMP_SRC", home / ".worktrees/oh-my-pi-main-driver-no-agy-v19.2.1")
-packages := "aerospace alacritty borders claude codex ghostty herdr karabiner nvim omp pi starship tmux tools vim zsh"
+packages := "aerospace alacritty borders claude codex ghostty herdr karabiner nvim omp pi sketchybar starship tmux tools vim zsh"
 
 _default:
     @{{ just_executable() }} --list --unsorted
