@@ -12,7 +12,7 @@ glyph_icon=(
 )
 
 args=(
-  --add event aerospace_workspace_change
+  --add event aerospace_focus_change
   --bar position=top height=26 display=all topmost=off
     color=0xff191d23 padding_left=6 padding_right=6
   --default drawing=off icon.drawing=off padding_left=2 padding_right=2
@@ -41,7 +41,7 @@ args+=(
   --subscribe battery power_source_change system_woke
   --add item aerospace.refresh left
   --set aerospace.refresh drawing=off updates=on update_freq=2 "script=$refresh_script"
-  --subscribe aerospace.refresh aerospace_workspace_change display_change
+  --subscribe aerospace.refresh aerospace_focus_change display_change
   --update
 )
 

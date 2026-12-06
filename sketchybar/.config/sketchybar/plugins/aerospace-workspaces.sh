@@ -1,23 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
-workspaces=$(aerospace list-workspaces --all --json --format '%{workspace} %{workspace-is-visible} %{workspace-is-focused} %{monitor-appkit-nsscreen-screens-id}')
-windows=$(aerospace list-windows --all --json --format '%{workspace} %{app-name}')
-displays=$(sketchybar --query displays)
-
 rows=$(jq -r -n \
-  --argjson workspaces "$workspaces" \
-  --argjson windows "$windows" \
-  --argjson displays "$displays" \
-  'INDEX($workspaces[]; .workspace) as $ws
-  | INDEX($displays[] | select(.["arrangement-id"] > 0); .["arrangement-id"]) as $ds
-  | (reduce $windows[] as $w ({}; .[$w["workspace"]] += [$w["app-name"]])) as $groups
-  | ["Tern", "Chrome", "Chat", "Spotify", "", "", ""] as $defaults
+  --slurpfile workspaces <(aerospace list-workspaces --all --json --format '%{workspace} %{workspace-is-visible} %{workspace-is-focused} %{monitor-appkit-nsscreen-screens-id}') \
+  --slurpfile windows <(aerospace list-windows --all --json --format '%{workspace} %{app-name}') \
+  --slurpfile displays <(sketchybar --query displays) \
+  'INDEX($workspaces[0][]; .workspace) as $ws
+  | INDEX($displays[0][] | select(.["arrangement-id"] > 0); .["arrangement-id"]) as $ds
+  | (reduce $windows[0][] as $w ({}; .[$w["workspace"]] += [$w["app-name"]])) as $groups
   | range(7) as $i
   | ($i + 1 | tostring) as $n
   | $ws[$n] as $w
   | ($groups[$n] // []) as $apps
-  | (if ($apps | length) == 1 then $apps[0] else $defaults[$i] end | gsub("\\p{Cc}"; " ")) as $name
+  | (if ($apps | length) == 1 then $apps[0] | gsub("\\p{Cc}"; " ") else "" end) as $name
   | (if $name == "" then $n else "\($n) \($name)" end) as $label
   | ($apps | unique) as $kinds
   | (if ($kinds | length) == 1 and $kinds[0] != "" then $kinds[0] | gsub("\\p{Cc}"; " ") else "-" end) as $app

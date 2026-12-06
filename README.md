@@ -95,7 +95,7 @@ brew install jq FelixKratz/formulae/sketchybar
 brew install --cask font-jetbrains-mono-nerd-font
 just stow-check sketchybar   # must report no conflicts
 just stow sketchybar
-just mac-hide-menu-bar
+just mac-hide-menu-bar       # applies after you log out and back in
 brew services start sketchybar
 aerospace reload-config
 ```
@@ -103,10 +103,10 @@ aerospace reload-config
 For two displays, turn on **Displays have separate Spaces** under **Desktop & Dock** > **Mission Control**, then log out and back in. SketchyBar needs this setting; AeroSpace documents [possible focus and performance issues](https://nikitabobko.github.io/AeroSpace/guide#a-note-on-displays-have-separate-spaces) when it's on. Homebrew's user service is the only startup path.
 
 - Each strip shows only its own monitor's workspaces: 1–4 on the main display and 5–7 on the other. Undocked, the main display's strip shows all seven.
-- Default labels are 1 Tern, 2 Chrome, 3 Chat (Telegram and WhatsApp), 4 Spotify, and plain numbers for 5–7. A workspace with exactly one managed window shows that app's name instead; the count is per window, not per app, so two Telegram windows on 3 still show Chat.
+- A workspace with exactly one managed window shows that app's name after its number. With zero or several windows it shows only the number.
 - The workspace visible on each monitor has an outline, and the focused workspace is filled.
 - A workspace whose windows all belong to one app shows that app's icon before its label; the clock and battery use JetBrainsMono Nerd Font glyphs, and the battery glyph tracks the charge level or shows a bolt while charging.
-- The strip redraws on AeroSpace's `exec-on-workspace-change` hook (the `aerospace_workspace_change` event) and every 2 seconds.
+- The strip redraws on AeroSpace's `on-focus-changed` callback (the `aerospace_focus_change` event), which fires when the focused window or workspace changes, and every 2 seconds for anything else.
 - Click a label to switch to that workspace through AeroSpace. The strip doesn't move windows, rename workspaces, or change keyboard shortcuts.
 
 ## Windows keyboard
