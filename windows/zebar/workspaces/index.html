@@ -74,6 +74,14 @@
       font-variant-numeric: tabular-nums;
     }
 
+    .workspace-icon {
+      align-self: center;
+      inline-size: 16px;
+      block-size: 16px;
+      margin-inline-end: 4px;
+      object-fit: contain;
+    }
+
     .workspace-name {
       margin-inline-start: 6px;
       max-inline-size: 6rem;
@@ -82,6 +90,7 @@
     }
 
     .workspace[hidden],
+    .workspace-icon[hidden],
     .workspace-name[hidden],
     .workspaces:not(:has(> .workspace:not([hidden]))) {
       display: none;
@@ -179,26 +188,26 @@
 <body>
   <main class="workspace-bar">
     <div class="workspaces" role="group" aria-label="Workspaces">
-      <button class="workspace" type="button" data-workspace="1" aria-label="Workspace 1: Tern" disabled hidden>
-        <span class="workspace-number">1</span><span class="workspace-name">Tern</span>
+      <button class="workspace" type="button" data-workspace="1" aria-label="Workspace 1" disabled hidden>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">1</span><span class="workspace-name" hidden></span>
       </button>
-      <button class="workspace" type="button" data-workspace="2" aria-label="Workspace 2: Chrome" disabled hidden>
-        <span class="workspace-number">2</span><span class="workspace-name">Chrome</span>
+      <button class="workspace" type="button" data-workspace="2" aria-label="Workspace 2" disabled hidden>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">2</span><span class="workspace-name" hidden></span>
       </button>
-      <button class="workspace" type="button" data-workspace="3" aria-label="Workspace 3: Chat (Telegram and WhatsApp)" disabled hidden>
-        <span class="workspace-number">3</span><span class="workspace-name">Chat</span>
+      <button class="workspace" type="button" data-workspace="3" aria-label="Workspace 3" disabled hidden>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">3</span><span class="workspace-name" hidden></span>
       </button>
-      <button class="workspace" type="button" data-workspace="4" aria-label="Workspace 4: Spotify" disabled hidden>
-        <span class="workspace-number">4</span><span class="workspace-name">Spotify</span>
+      <button class="workspace" type="button" data-workspace="4" aria-label="Workspace 4" disabled hidden>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">4</span><span class="workspace-name" hidden></span>
       </button>
       <button class="workspace" type="button" data-workspace="5" aria-label="Workspace 5" disabled hidden>
-        <span class="workspace-number">5</span><span class="workspace-name" hidden></span>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">5</span><span class="workspace-name" hidden></span>
       </button>
       <button class="workspace" type="button" data-workspace="6" aria-label="Workspace 6" disabled hidden>
-        <span class="workspace-number">6</span><span class="workspace-name" hidden></span>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">6</span><span class="workspace-name" hidden></span>
       </button>
       <button class="workspace" type="button" data-workspace="7" aria-label="Workspace 7" disabled hidden>
-        <span class="workspace-number">7</span><span class="workspace-name" hidden></span>
+        <img class="workspace-icon" alt="" hidden><span class="workspace-number">7</span><span class="workspace-name" hidden></span>
       </button>
     </div>
     <span id="workspace-status" role="status">Connecting to GlazeWM…</span>

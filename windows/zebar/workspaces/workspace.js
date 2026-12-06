@@ -25,16 +25,12 @@ const APP_NAMES = new Map([
 const focusCommand = (name) => `command focus --workspace ${name}`;
 const buttons = Array.from(
   document.querySelectorAll('button.workspace[data-workspace]'),
-  (button) => {
-    const label = button.querySelector('.workspace-name');
-    return {
-      button,
-      label,
-      name: button.dataset.workspace,
-      defaultLabel: label.textContent,
-      defaultAccessibleName: button.getAttribute('aria-label'),
-    };
-  },
+  (button) => ({
+    button,
+    icon: button.querySelector('.workspace-icon'),
+    label: button.querySelector('.workspace-name'),
+    name: button.dataset.workspace,
+  }),
 );
 const statusElement = document.getElementById('workspace-status');
 const focusCommands = new Map(
@@ -82,29 +78,66 @@ function findMonitor(monitors, position) {
   );
 }
 
-function singleAppLabel(children) {
+function scanWorkspace(children) {
+  const apps = new Map();
   let count = 0;
-  let processName;
 
   function visit(nodes) {
     for (const node of nodes) {
       if (node.type === 'window') {
         count += 1;
-        if (count > 1) return false;
-        processName = node.processName;
-      } else if (Array.isArray(node.children) && !visit(node.children)) {
-        return false;
+        if (typeof node.processName === 'string') {
+          const name = node.processName.replace(/\.exe$/i, '').trim();
+          const key = name.toLowerCase();
+          if (name && key && !apps.has(key)) apps.set(key, name);
+        }
+      } else if (Array.isArray(node.children)) {
+        visit(node.children);
       }
     }
-    return true;
   }
 
-  if (!visit(children) || count !== 1 || typeof processName !== 'string') {
-    return null;
-  }
-  const name = processName.replace(/\.exe$/i, '').trim();
-  if (!name) return null;
-  return APP_NAMES.get(name.toLowerCase()) ?? name[0].toUpperCase() + name.slice(1);
+  visit(children);
+  return { count, processNames: new Set(apps.values()) };
+}
+
+function displayName(processName) {
+  const key = processName.toLowerCase();
+  return APP_NAMES.get(key) ?? processName[0].toUpperCase() + processName.slice(1);
+}
+
+function loadIcon(processName) {
+  const cached = iconCache.get(processName);
+  if (cached) return cached;
+  const pending = fetchIcon(processName).then((source) => {
+    iconSources.set(processName, source);
+    render();
+    return source;
+  });
+  iconCache.set(processName, pending);
+  return pending;
+}
+
+async function fetchIcon(processName) {
+  const script =
+    `Add-Type -AssemblyName System.Drawing;` +
+    `$p = Get-Process -Name '${processName}' -ErrorAction SilentlyContinue | ` +
+    `Where-Object { $_.Path } | Select-Object -First 1;` +
+    `if ($p) { $i = [System.Drawing.Icon]::ExtractAssociatedIcon($p.Path);` +
+    `$m = New-Object System.IO.MemoryStream;` +
+    `$i.ToBitmap().Save($m, [System.Drawing.Imaging.ImageFormat]::Png);` +
+    `[Convert]::ToBase64String($m.ToArray()) }`;
+  try {
+    const output = await window.__TAURI_INTERNALS__.invoke('shell_exec', {
+      program: 'powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-Command', script],
+      options: {},
+    });
+    if (output?.code === 0 && typeof output.stdout === 'string' && output.stdout) {
+      return `data:image/png;base64,${output.stdout.trim()}`;
+    }
+  } catch {}
+  return null;
 }
 
 function statusMessage() {
@@ -125,7 +158,7 @@ function statusMessage() {
 
 function render() {
   for (const entry of buttons) {
-    const { button, label, name, defaultLabel, defaultAccessibleName } = entry;
+    const { button, icon, label, name } = entry;
     let workspace;
     let home;
     if (view !== null) {
@@ -150,11 +183,30 @@ function render() {
     button.toggleAttribute('data-focused', displayed && workspace.hasFocus);
 
     if (!visible) continue;
-    const app = workspace ? singleAppLabel(workspace.children) : null;
-    const labelText = app ?? defaultLabel;
-    const accessibleName = app ? `Workspace ${name}: ${app}` : defaultAccessibleName;
-    if (label.textContent !== labelText) label.textContent = labelText;
-    label.hidden = !labelText;
+    const scan = workspace
+      ? scanWorkspace(workspace.children)
+      : { count: 0, processNames: new Set() };
+    const [processName] = scan.processNames;
+    const appName = processName ? displayName(processName) : null;
+    const accessibleName = appName
+      ? `Workspace ${name}: ${appName}`
+      : `Workspace ${name}`;
+    let iconSource = null;
+    if (appName) {
+      loadIcon(processName);
+      iconSource = iconSources.get(processName) ?? null;
+    }
+    if (iconSource !== null && icon.getAttribute('src') !== iconSource) {
+      icon.setAttribute('src', iconSource);
+    }
+    icon.hidden = iconSource === null;
+    if (scan.count === 1 && appName !== null) {
+      if (label.textContent !== appName) label.textContent = appName;
+      label.hidden = false;
+    } else {
+      if (label.textContent !== '') label.textContent = '';
+      label.hidden = true;
+    }
     button.setAttribute('aria-label', accessibleName);
     button.title = accessibleName;
   }

@@ -11,6 +11,14 @@
       "resizable": false,
       "transparent": false,
       "includeFiles": ["index.html", "workspace.js"],
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "powershell.exe",
+            "argsRegex": "^-NoProfile -NonInteractive -Command Add-Type -AssemblyName System\\.Drawing;\\$p = Get-Process -Name '[A-Za-z0-9._-]+' -ErrorAction SilentlyContinue \\| Where-Object \\{ \\$_\\.Path \\} \\| Select-Object -First 1;if \\(\\$p\\) \\{ \\$i = \\[System\\.Drawing\\.Icon\\]::ExtractAssociatedIcon\\(\\$p\\.Path\\);\\$m = New-Object System\\.IO\\.MemoryStream;\\$i\\.ToBitmap\\(\\)\\.Save\\(\\$m, \\[System\\.Drawing\\.Imaging\\.ImageFormat\\]::Png\\);\\[Convert\\]::ToBase64String\\(\\$m\\.ToArray\\(\\)\\) \\}$"
+          }
+        ]
+      },
       "presets": [
         {
           "name": "bar",
