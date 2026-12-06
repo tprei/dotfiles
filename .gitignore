@@ -19,7 +19,6 @@ pi/.pi/agent/trust.json
 pi/.pi/agent/web-providers.json
 __pycache__/
 *.pyc
-omp/.omp/node_modules/
 omp/.omp/profiles/*/*
 !omp/.omp/profiles/*/agent
 omp/.omp/profiles/*/agent/*
