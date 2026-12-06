@@ -35,10 +35,13 @@ unstow pkg:
 tern-keys: tern-plugin
     #!/usr/bin/env bash
     set -euo pipefail
-    case "$(uname -s)" in
-        Darwin) dir="$HOME/Library/Application Support/Tern" ;;
-        *) dir="${XDG_CONFIG_HOME:-$HOME/.config}/tern" ;;
-    esac
+    if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+        dir="$(wslpath "$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r')")/Tern"
+    elif [[ "$(uname -s)" == Darwin ]]; then
+        dir="$HOME/Library/Application Support/Tern"
+    else
+        dir="${XDG_CONFIG_HOME:-$HOME/.config}/tern"
+    fi
     dir="${TERN_CONFIG_DIR:-$dir}"
     settings="$dir/settings.json"
     mkdir -p "$dir"
@@ -47,10 +50,18 @@ tern-keys: tern-plugin
     mv "$settings.keys-tmp" "$settings"
     echo "merged tern/keys.json into $settings; run Reload settings in Tern"
 
+# Link the Tern plugins (tern/nav, tern/extrakto, tern/copymode) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL).
 tern-plugin:
-    tern plugin link "{{ justfile_directory() }}/tern/nav"
-    tern plugin link "{{ justfile_directory() }}/tern/extrakto"
-    tern plugin link "{{ justfile_directory() }}/tern/copymode"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for plugin in nav extrakto copymode; do
+        src="{{ justfile_directory() }}/tern/$plugin"
+        if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+            tern.exe plugin link "$(wslpath -w "$src")"
+        else
+            tern plugin link "$src"
+        fi
+    done
 
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.
 windows-keyboard:
