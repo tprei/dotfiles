@@ -83,16 +83,18 @@ The command uses Tern's native fork operation to open the focused omp session in
 - Workspaces 1–4 stay on the main monitor and 5–7 on the other one, or on the main monitor when only one is connected. Option+M focuses the other monitor, and Option+Shift+M moves the window there and follows it.
 - Option+Z toggles workspace Z, where new Zoom windows open. Finder, System Settings, and Calculator open floating.
 - Option+Shift+; enters service mode: `Esc` reloads the config and `r` flattens the workspace tree.
-- AeroSpace starts at login with 6-point inner gaps, 3-point outer gaps, and a 29-point top gap that leaves room for the SketchyBar strip below the menu bar. Turn on **Group windows by application** under **Desktop & Dock** > **Mission Control** so Mission Control doesn't shrink windows parked on hidden workspaces.
+- AeroSpace starts at login with 6-point inner gaps, 3-point outer gaps, and a 29-point top gap that leaves room for the SketchyBar strip. Turn on **Group windows by application** under **Desktop & Dock** > **Mission Control** so Mission Control doesn't shrink windows parked on hidden workspaces.
 
 ## MacBook workspace strip
 
-SketchyBar draws one workspace strip per display, just below the native menu bar, which stays visible. It is local to this Mac; nothing installs to Tern or remote hosts.
+SketchyBar draws the only top bar on each display: workspaces on the left, battery and clock on the right. The native menu bar auto-hides; move the pointer to the top edge to show it. It is local to this Mac; nothing installs to Tern or remote hosts.
 
 ```sh
 brew install jq FelixKratz/formulae/sketchybar
+brew install --cask font-jetbrains-mono-nerd-font
 just stow-check sketchybar   # must report no conflicts
 just stow sketchybar
+just mac-hide-menu-bar
 brew services start sketchybar
 aerospace reload-config
 ```
@@ -102,6 +104,7 @@ For two displays, turn on **Displays have separate Spaces** under **Desktop & Do
 - Each strip shows only its own monitor's workspaces: 1–4 on the main display and 5–7 on the other. Undocked, the main display's strip shows all seven.
 - Default labels are 1 Tern, 2 Chrome, 3 Chat (Telegram and WhatsApp), 4 Spotify, and plain numbers for 5–7. A workspace with exactly one managed window shows that app's name instead; the count is per window, not per app, so two Telegram windows on 3 still show Chat.
 - The workspace visible on each monitor has an outline, and the focused workspace is filled.
+- A workspace whose windows all belong to one app shows that app's icon before its label; the clock and battery use JetBrainsMono Nerd Font glyphs, and the battery glyph tracks the charge level or shows a bolt while charging.
 - The strip redraws on AeroSpace's `exec-on-workspace-change` hook (the `aerospace_workspace_change` event) and every 2 seconds.
 - Click a label to switch to that workspace through AeroSpace. The strip doesn't move windows, rename workspaces, or change keyboard shortcuts.
 

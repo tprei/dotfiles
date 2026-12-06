@@ -1,6 +1,15 @@
 #!/bin/bash
 
 printf -v refresh_script '%q' "${CONFIG_DIR:?}/plugins/aerospace-workspaces.sh"
+printf -v clock_script '%q' "${CONFIG_DIR:?}/plugins/clock.sh"
+printf -v battery_script '%q' "${CONFIG_DIR:?}/plugins/battery.sh"
+
+clock_glyph=$'\xf3\xb0\x85\x90'
+glyph_icon=(
+  "icon.font=JetBrainsMono Nerd Font Propo:Regular:13.0"
+  icon.color=0xfff0f4fa icon.drawing=on
+  icon.padding_left=6 icon.padding_right=5 label.padding_left=0
+)
 
 args=(
   --add event aerospace_workspace_change
@@ -16,10 +25,20 @@ args=(
 
 for workspace in {1..7}; do
   args+=(--add item "workspace.$workspace" left
-         --set "workspace.$workspace" "click_script=aerospace workspace $workspace")
+         --set "workspace.$workspace" "click_script=aerospace workspace $workspace"
+           icon.background.drawing=on icon.background.image.scale=0.5
+           icon.background.image.padding_left=4)
 done
 
 args+=(
+  --add item clock right
+  --set clock drawing=on updates=on update_freq=30 "script=$clock_script"
+    "icon=$clock_glyph" "${glyph_icon[@]}"
+  --subscribe clock system_woke
+  --add item battery right
+  --set battery updates=on update_freq=120 "script=$battery_script"
+    "${glyph_icon[@]}"
+  --subscribe battery power_source_change system_woke
   --add item aerospace.refresh left
   --set aerospace.refresh drawing=off updates=on update_freq=2 "script=$refresh_script"
   --subscribe aerospace.refresh aerospace_workspace_change display_change

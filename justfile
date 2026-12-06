@@ -31,6 +31,11 @@ stow pkg="":
 unstow pkg:
     cd "{{ justfile_directory() }}" && stow -D -v -t ~ "{{ pkg }}"
 
+# Auto-hide the macOS menu bar so the SketchyBar strip is the only top bar.
+mac-hide-menu-bar:
+    defaults write -g _HIHideMenuBar -bool true
+    defaults write -g AppleMenuBarVisibleInFullscreen -bool false
+
 # Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call. Tern rewrites settings.json whole on every preference change, so it can't be stowed.
 tern-keys: tern-plugin
     #!/usr/bin/env bash
