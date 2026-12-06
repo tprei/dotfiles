@@ -14,7 +14,7 @@
       "popToRootTimeout": 90,
       "raycast_hyperKey_state": {
         "keyCode": 57,
-        "enabled": true,
+        "enabled": false,
         "includeShiftKey": true
       },
       "mainWindowCaptureShowInFinder": false

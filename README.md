@@ -41,10 +41,10 @@ just ci                   # lean CI gate: tests, ruff, shellcheck, config check,
 
 `karabiner/.config/karabiner/karabiner.json` is the active config, stowed as `~/.config/karabiner`. Stow must link the whole `karabiner` directory. Karabiner doesn't reload a symlinked `karabiner.json`, so never link the file alone.
 
-- Control sends Command outside terminals and stays Control inside them; Tern counts as a terminal.
+- Either Control key sends Command outside terminals and stays Control inside them; Tern counts as a terminal.
 - `Control-Space` sends `Command-Space` in terminals, for Raycast.
-- Option sends right Command; Command sends Option.
-- Physical Option or physical right Command plus an AeroSpace key sends Ctrl+Option+Command plus that key, so Control+K reaches apps as Command+K instead of AeroSpace.
+- Left Option sends right Command, and left Command sends Option. Right Option is not remapped.
+- Physical left Option or physical right Command plus an AeroSpace key sends Ctrl+Option+Command plus that key, so Control+K reaches apps as Command+K instead of AeroSpace.
 - Holding Caps Lock sends Hyper (Command+Control+Option+Shift) in every app; tapping it alone sends Escape on release in terminals.
 
 One-time setup: back up the live config to a unique sibling, stow, and restart Karabiner's user server once. After that, edits to the repo file reload automatically and Karabiner Settings write through the link into this repo. No import or remove-and-re-add of Complex Modifications is needed because the `Default profile` ships with the rules enabled. GUI saves also drop timestamped copies in `karabiner/.config/karabiner/automatic_backups/` (git-ignored). Rules imported through the GUI land in the repo's `assets/` directory; review those files before committing.
@@ -65,6 +65,8 @@ Disable macOS **Input sources** shortcuts on `Control-Space`. Re-record Raycast 
 
 `raycast/` isn't a Stow package; like `tern/`, Raycast reads it from this checkout. `raycast/settings.json` versions Raycast's preferences and every command hotkey, including `Hyper+F` (`Shift-Control-Option-Command-3`, key code 3 being F) for **Fork focused omp session**.
 
+Karabiner already sends Hyper from Caps Lock, so turn Raycast's own Hyper Key off: set **Settings > Advanced > Hyper Key** to **None**. Keep the launcher on Command+Space and `Hyper+F` as they are. Don't use the import below for this change; it overwrites the live settings and hotkeys.
+
 One-time setup per Mac: in Raycast **Settings > Extensions > Script Commands**, add the script directory `~/repos/dotfiles/raycast/scripts`. Raycast keeps script directories only in its encrypted database, and its export leaves them out, so this step can't be versioned. Then run `just raycast-import` and click **Import**. The recipe gzips `settings.json` into an unencrypted `.rayconfig` and opens it in Raycast's **Import Settings & Data**. On Raycast 1.104 that import overwrites existing settings and hotkeys rather than merging them, so `settings.json` must list every hotkey you want to keep.
 
 After changing settings or hotkeys in Raycast, run **Export Settings & Data** with only **Settings** checked, then `just raycast-capture <file>.rayconfig` and enter the export passphrase. It decrypts the export, keeps only preferences and hotkeyed commands, and rewrites `settings.json`; delete the export afterward. Run the script tests with `python3 -m unittest discover -s raycast/tests`.
@@ -73,7 +75,7 @@ The command uses Tern's native fork operation to open the focused omp session in
 
 ## AeroSpace
 
-`aerospace/.aerospace.toml` binds only Ctrl+Option+Command chords, which the Karabiner rule sends for physical Option or physical right Command, so Herdr keeps its Alt chords and Control keeps app shortcuts. AeroSpace can't tell left from right Command, so the rule does it. Without a config file, AeroSpace's default Alt bindings shadow Herdr's.
+`aerospace/.aerospace.toml` binds only Ctrl+Option+Command chords, which the Karabiner rule sends for physical left Option or physical right Command, so Herdr keeps its Alt chords and Control keeps app shortcuts. AeroSpace can't tell left from right Command, so the rule does it. Without a config file, AeroSpace's default Alt bindings shadow Herdr's.
 
 - Option+h/j/k/l focuses, Option+Shift+h/j/k/l moves, Option+-/=/0 shrinks, grows, and balances, Option+Shift+F fullscreens, and Option+Shift+Space toggles floating.
 - Option+/ and Option+, switch to tiles and accordion; pressing again toggles horizontal and vertical.
