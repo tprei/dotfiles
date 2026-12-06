@@ -53,10 +53,10 @@ HotIf
 }
 #HotIf
 
-*RWin::return
-*RWin Up::return
+*LWin::return
+*LWin Up::return
 
-#HotIf GetKeyState("RWin", "P")
+#HotIf GetKeyState("LWin", "P")
 1::Glaze "focus --workspace 1"
 2::Glaze "focus --workspace 2"
 3::Glaze "focus --workspace 3"
@@ -64,6 +64,8 @@ HotIf
 5::Glaze "focus --workspace 5"
 6::Glaze "focus --workspace 6"
 7::Glaze "focus --workspace 7"
+p::Glaze "focus --prev-workspace"
+n::Glaze "focus --next-workspace"
 +1::Glaze "move --workspace 1"
 +2::Glaze "move --workspace 2"
 +3::Glaze "move --workspace 3"
