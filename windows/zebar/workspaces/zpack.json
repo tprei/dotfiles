@@ -1,0 +1,29 @@
+{
+  "name": "workspaces",
+  "version": "1.0.0",
+  "widgets": [
+    {
+      "name": "workspaces",
+      "htmlPath": "index.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": false,
+      "resizable": false,
+      "transparent": false,
+      "includeFiles": ["index.html", "workspace.js"],
+      "presets": [
+        {
+          "name": "bar",
+          "anchor": "top_left",
+          "offsetX": "0px",
+          "offsetY": "0px",
+          "width": "100%",
+          "height": "32px",
+          "monitorSelection": {
+            "type": "all"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -83,6 +83,24 @@ The command uses Tern's native fork operation to open the focused omp session in
 - Option+Shift+; enters service mode: `Esc` reloads the config and `r` flattens the workspace tree.
 - AeroSpace starts at login with 6-pixel inner and 3-pixel outer gaps. Turn on **Group windows by application** under **Desktop & Dock** > **Mission Control** so Mission Control doesn't shrink windows parked on hidden workspaces.
 
+## Windows keyboard
+
+Prerequisites (pinned): AutoHotkey 2.0.33 (`winget install AutoHotkey.AutoHotkey --version 2.0.33 --scope user`), GlazeWM 3.10.1 (`winget install glzr-io.glazewm --version 3.10.1`), and Zebar 3.3.1 (`winget install glzr-io.zebar --version 3.3.1`). The recipe expects GlazeWM at `%ProgramFiles%\glzr.io\GlazeWM\cli\glazewm.exe` and Zebar at `%ProgramFiles%\glzr.io\Zebar\zebar.exe`.
+
+From WSL, run `just windows-keyboard`. It stops before copying anything if GlazeWM or Zebar is missing. Otherwise it copies `keyboard.ahk` into the Startup folder so the layer starts at Windows login, copies `omp-fork.ps1` into `%APPDATA%\dotfiles`, copies the GlazeWM config to `~\.glzr\glazewm\config.yaml`, copies `index.html`, `workspace.js`, and `zpack.json` to `~\.glzr\zebar\workspaces`, reloads GlazeWM's config if GlazeWM is running, and starts the keyboard layer, replacing any running copy.
+
+GlazeWM starts the bar when it starts. To refresh an open bar after redeploying, exit Zebar from the tray, then run `zebar start-widget-preset --pack workspaces --widget-name workspaces --preset bar` in a new Windows terminal.
+
+If you previously applied `nvim/caps-to-escape.reg`, apply `nvim/caps-to-escape-undo.reg` as administrator and restart Windows so AutoHotkey can see Caps Lock.
+
+- A Caps Lock tap sends Escape in Tern, Windows Terminal, Alacritty, and WezTerm. Caps+F forks the focused omp session and shows the result as a notification. It needs Windows Tern at `%LOCALAPPDATA%\Programs\Tern\tern.exe` and a pane registered as an omp session. Other Caps letter and digit chords are swallowed rather than translated into Windows modifier shortcuts.
+- Right Win never reaches Windows. Right Win+1–7 focus a workspace (again returns to the previous one), Right Win+Shift+1–7 move the window, and Right Win+h/j/k/l and Right Win+Shift+h/j/k/l focus and move. GlazeWM itself binds no keys, so Tern and tmux keep their Alt chords. Left Win, both Ctrl keys, and Right Alt (AltGr) are untouched.
+- Set Raycast's **Hyper Key** to **None** and its launcher to `Ctrl+Space`. If Todoist's **Quick Add** uses `Ctrl+Space`, clear that binding.
+- AutoHotkey runs unelevated, so the layer doesn't see keys while an elevated window is in front.
+- Workspaces: 1 Tern, 2 Chrome, 3 Telegram and WhatsApp, 4 Spotify. GlazeWM moves those apps to their workspaces when they open. On this display arrangement, `bind_to_monitor` in `windows/glazewm.yaml` places 1–4 on DISPLAY1 (index 1) and 5–7 on DISPLAY2 (index 0). On another arrangement, run `glazewm query monitors` and adjust those zero-based indexes to match.
+- The `workspaces` Zebar pack (`windows/zebar/workspaces`) draws a 32px strip across the top of every monitor. Each strip shows and controls only its own monitor's workspaces: DISPLAY1's shows 1–4 and DISPLAY2's shows 5–7, so 5–7 stay reserved for the alternate display. Clicking a workspace focuses it. On each strip, the workspace shown on that monitor has an outline, and the focused workspace fills blue. A workspace with exactly one managed window is labeled with that app's name; with zero or several windows it shows its default label (Tern, Chrome, Chat, Spotify for 1–4; none for 5–7).
+- GlazeWM ignores the Zebar window and keeps tiled windows below it with a 35px top gap: 32px for the strip plus the existing 3px gap.
+
 ## Agents
 
 `shared/` is the source of truth: `skills/` (canonical workflow library; tool skill dirs symlink into it), `agents/` (per-tool agent definitions), `context/agent-guidance.md` (shared instructions, symlinked as `AGENTS.md`, `CLAUDE.md`, and omp/pi `APPEND_SYSTEM.md`), and `prompts/` (legacy compatibility only).

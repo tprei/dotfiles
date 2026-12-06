@@ -52,6 +52,36 @@ tern-plugin:
     tern plugin link "{{ justfile_directory() }}/tern/extrakto"
     tern plugin link "{{ justfile_directory() }}/tern/copymode"
 
+# Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.
+windows-keyboard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    win() { wslpath "$(cmd.exe /c "echo $1" 2>/dev/null | tr -d '\r')"; }
+    startup="$(win '%APPDATA%')/Microsoft/Windows/Start Menu/Programs/Startup"
+    glaze="$(win '%USERPROFILE%')/.glzr/glazewm"
+    zebar_pack="$(win '%USERPROFILE%')/.glzr/zebar/workspaces"
+    helpers="$(win '%APPDATA%')/dotfiles"
+    glazewm="$(win '%ProgramFiles%')/glzr.io/GlazeWM/cli/glazewm.exe"
+    zebar_exe="$(win '%ProgramFiles%')/glzr.io/Zebar/zebar.exe"
+    if [[ ! -x "$glazewm" ]]; then
+        echo "Install GlazeWM with winget install glzr-io.glazewm first." >&2
+        exit 1
+    fi
+    if [[ ! -x "$zebar_exe" ]]; then
+        echo "Install Zebar with winget install glzr-io.zebar first." >&2
+        exit 1
+    fi
+    mkdir -p "$glaze" "$helpers" "$zebar_pack"
+    cp "{{ justfile_directory() }}/windows/omp-fork.ps1" "$helpers/omp-fork.ps1"
+    cp "{{ justfile_directory() }}/windows/glazewm.yaml" "$glaze/config.yaml"
+    cp "{{ justfile_directory() }}/windows/zebar/workspaces/index.html" "$zebar_pack/index.html"
+    cp "{{ justfile_directory() }}/windows/zebar/workspaces/workspace.js" "$zebar_pack/workspace.js"
+    cp "{{ justfile_directory() }}/windows/zebar/workspaces/zpack.json" "$zebar_pack/zpack.json"
+    cp "{{ justfile_directory() }}/windows/keyboard.ahk" "$startup/keyboard.ahk"
+    if powershell.exe -NoProfile -Command "if (!(Get-Process glazewm -ErrorAction SilentlyContinue)) { exit 1 }"; then "$glazewm" command wm-reload-config; fi
+    powershell.exe -NoProfile -Command "Start-Process -FilePath '$(wslpath -w "$startup/keyboard.ahk")'"
+    echo "installed keyboard.ahk into Startup, GlazeWM config into $glaze, and the Zebar workspaces pack into $zebar_pack"
+
 # Open raycast/settings.json in Raycast's Import Settings & Data, which overwrites Raycast's settings and hotkeys with it. Raycast reads an unencrypted .rayconfig as gzipped JSON.
 raycast-import:
     #!/usr/bin/env bash
