@@ -56,3 +56,5 @@ retry:
   maxDelayMs: 0
 composer:
   shape: band
+claudeResets:
+  autoRedeem: "no"
