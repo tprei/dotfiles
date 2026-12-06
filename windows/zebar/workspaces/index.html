@@ -53,11 +53,12 @@
       appearance: none;
       box-sizing: border-box;
       display: grid;
+      flex: none;
       grid-auto-flow: column;
       place-content: center;
       align-items: baseline;
       block-size: 26px;
-      min-inline-size: 34px;
+      inline-size: min(9rem, calc((100vw - 16px - 6 * 4px) / 7));
       padding: 0 8px;
       border: 1px solid transparent;
       border-radius: 4px;
@@ -84,6 +85,7 @@
 
     .workspace-name {
       margin-inline-start: 6px;
+      min-inline-size: 0;
       max-inline-size: 6rem;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -155,7 +157,7 @@
       }
 
       .workspace {
-        min-inline-size: 24px;
+        inline-size: min(40px, calc((100vw - 12px - 6 * 2px) / 7));
         padding-inline: 4px;
       }
 

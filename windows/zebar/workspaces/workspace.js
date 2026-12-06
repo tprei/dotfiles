@@ -36,7 +36,7 @@ const statusElement = document.getElementById('workspace-status');
 const focusCommands = new Map(
   buttons.map(({ name }) => [focusCommand(name), name]),
 );
-const iconSources = new Map();
+const appDetailsByProcess = new Map();
 
 let socket = null;
 let phase = 'connecting';
@@ -79,35 +79,23 @@ function findMonitor(monitors, position) {
   );
 }
 
-function workspaceApp(children) {
-  let count = 0;
-  let processName;
-  let processKey;
-  let windowHandle;
-
-  function visit(nodes) {
-    for (const node of nodes) {
-      if (node.type === 'window') {
-        if (typeof node.processName !== 'string') return false;
-        const name = node.processName.trim().replace(/\.exe$/i, '');
-        if (!name) return false;
-        const key = name.toLowerCase();
-        if (count === 0) {
-          processName = name;
-          processKey = key;
-          windowHandle = node.handle;
-        } else if (key !== processKey) {
-          return false;
-        }
-        count += 1;
-      } else if (Array.isArray(node.children) && !visit(node.children)) {
-        return false;
-      }
-    }
-    return true;
+function workspaceApp(container) {
+  if (container.type === 'window') {
+    if (typeof container.processName !== 'string') return null;
+    const processName = container.processName.trim().replace(/\.exe$/i, '');
+    return processName ? { processName, windowHandle: container.handle } : null;
   }
 
-  return visit(children) && count > 0 ? { count, processName, windowHandle } : null;
+  if (!Array.isArray(container.childFocusOrder) || !Array.isArray(container.children)) {
+    return null;
+  }
+  for (const id of container.childFocusOrder) {
+    const child = container.children.find((entry) => entry.id === id);
+    if (!child) continue;
+    const app = workspaceApp(child);
+    if (app) return app;
+  }
+  return null;
 }
 
 function displayName(processName) {
@@ -115,40 +103,63 @@ function displayName(processName) {
   return APP_NAMES.get(key) ?? processName[0].toUpperCase() + processName.slice(1);
 }
 
-function loadIcon({ processName, windowHandle }) {
+function loadAppDetails({ processName, windowHandle }) {
   const key = processName.toLowerCase();
-  const cached = iconSources.get(key);
+  const cached = appDetailsByProcess.get(key);
   if (cached !== undefined) return cached;
   if (!Number.isSafeInteger(windowHandle) || windowHandle === 0) return null;
-  iconSources.set(key, null);
-  fetchIcon(windowHandle).then(
-    (source) => {
-      if (source !== null) {
-        iconSources.set(key, source);
-        render();
-      }
+  appDetailsByProcess.set(key, null);
+  fetchAppDetails(windowHandle).then(
+    (details) => {
+      appDetailsByProcess.set(key, details);
+      render();
     },
-    (error) => console.warn(`Could not load the workspace icon for ${processName}.`, error),
+    (error) => {
+      console.warn(`Could not load the workspace app details for ${processName}.`, error);
+      appDetailsByProcess.set(key, { name: null, iconSource: null });
+      render();
+    },
   );
   return null;
 }
 
-async function fetchIcon(windowHandle) {
+async function fetchAppDetails(windowHandle) {
   const script = `& (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dotfiles\\workspace-icon.ps1') -WindowHandle ${windowHandle}`;
   const { code, stdout, stderr } = await window.__TAURI_INTERNALS__.invoke('shell_exec', {
     program: 'powershell.exe',
     args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', script],
     options: {},
   });
+  const diagnostic = stderr.trim();
   if (code !== 0) {
-    throw new Error(stderr.trim() || `PowerShell exited with code ${code}.`);
+    throw new Error(diagnostic || `PowerShell exited with code ${code}.`);
   }
-  const png = stdout.trim();
-  if (!png) return null;
-  if (!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png)) {
-    throw new Error('PowerShell returned an invalid workspace icon.');
+  if (diagnostic) {
+    console.warn('PowerShell reported a workspace icon error.', diagnostic);
   }
-  return `data:image/png;base64,${png}`;
+  const metadata = parseMessage(stdout);
+  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
+    throw new Error('PowerShell returned invalid workspace app details.');
+  }
+  return { name: decodeName(metadata.name), iconSource: decodeIcon(metadata.icon) };
+}
+
+function decodeName(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'string') return value.trim() || null;
+  console.warn('PowerShell returned an invalid workspace app name.');
+  return null;
+}
+
+function decodeIcon(value) {
+  if (value === undefined || value === null) return null;
+  const png = typeof value === 'string' ? value.trim() : null;
+  if (png === '') return null;
+  if (png !== null && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png)) {
+    return `data:image/png;base64,${png}`;
+  }
+  console.warn('PowerShell returned an invalid workspace icon.');
+  return null;
 }
 
 function statusMessage() {
@@ -194,18 +205,18 @@ function render() {
     button.toggleAttribute('data-focused', displayed && workspace.hasFocus);
 
     if (!visible) continue;
-    const app = workspace ? workspaceApp(workspace.children) : null;
-    const appName = app ? displayName(app.processName) : '';
+    const app = workspace ? workspaceApp(workspace) : null;
+    const details = app ? loadAppDetails(app) : null;
+    const appName = app ? (details?.name ?? displayName(app.processName)) : '';
     const accessibleName = appName ? `Workspace ${name}: ${appName}` : `Workspace ${name}`;
-    const iconSource = app ? loadIcon(app) : null;
+    const iconSource = details?.iconSource ?? null;
     if (icon.getAttribute('src') !== iconSource) {
       if (iconSource === null) icon.removeAttribute('src');
       else icon.setAttribute('src', iconSource);
     }
     icon.hidden = iconSource === null;
-    const labelText = app?.count === 1 ? appName : '';
-    if (label.textContent !== labelText) label.textContent = labelText;
-    label.hidden = !labelText;
+    if (label.textContent !== appName) label.textContent = appName;
+    label.hidden = !appName;
     button.setAttribute('aria-label', accessibleName);
     button.title = accessibleName;
   }
