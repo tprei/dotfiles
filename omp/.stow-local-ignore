@@ -37,10 +37,3 @@ webcache
 terminal-sessions
 custom-session-files
 browser-profiles
-
-# The state agy writes when ~/.gemini resolves into this package.
-\.gemini/antigravity-cli
-\.gemini/config/\.migrated
-\.gemini/config/config\.json
-\.gemini/config/mcp_config\.json
-\.gemini/config/projects

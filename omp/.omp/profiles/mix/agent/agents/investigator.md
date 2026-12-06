@@ -10,8 +10,6 @@ blocking: true
 tools: read, grep, glob, bash, lsp, debug, web_search
 model:
   - "anthropic/claude-opus-5-5:xhigh"
-  - "antigravity-cli/claude-opus-5-5:high"
-  - "antigravity-cli/gemini-4-neon:xhigh"
   - "openai-codex/gpt-6.2-astra:high"
 ---
 

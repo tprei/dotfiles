@@ -1,6 +1,6 @@
-mainAgent:
-  disabledProviders:
-    - antigravity-cli
+disabledProviders:
+  - google-antigravity
+  - antigravity-cli
 symbolPreset: nerd
 theme:
   dark: titanium
@@ -12,7 +12,7 @@ modelRoles:
   slow: anthropic/claude-opus-5-5:xhigh
   plan: anthropic/claude-opus-5-5:xhigh
   advisor: openai-codex/gpt-6.2-sol:max
-  commit: antigravity-cli/gemini-4-hydrogen:medium
+  commit: anthropic/claude-haiku-5-5:max
   smol: anthropic/claude-haiku-5-5:max
   tiny: anthropic/claude-haiku-5-5:low
 defaultThinkingLevel: auto
@@ -36,33 +36,23 @@ task:
     surveyor: openai-codex/gpt-6.2-sol:xhigh
     strategist: openai-codex/gpt-6.2-sol:xhigh
     triage: anthropic/claude-haiku-5-5:max
-    git-commit-specialist: antigravity-cli/gemini-4-hydrogen:medium
+    git-commit-specialist: anthropic/claude-haiku-5-5:max
 dev:
   autoqaConsent: granted
 retry:
   modelFallback: true
   fallbackChains:
     anthropic/claude-opus-5-5:
-      - antigravity-cli/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
       - openai-codex/gpt-6.2-sol:xhigh
       - anthropic/claude-sonnet-5-5:max
     anthropic/claude-sonnet-5-5:
-      - antigravity-cli/claude-sonnet-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
       - openai-codex/gpt-6.2-sol:xhigh
     anthropic/claude-haiku-5-5:
-      - antigravity-cli/gemini-4-hydrogen:high
       - zai/glm-5.3-flash:max
     openai-codex/gpt-6.2-sol:
       - anthropic/claude-opus-5-5:high
-      - antigravity-cli/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
     zai/glm-5.3:
       - anthropic/claude-haiku-5-5:max
-    antigravity-cli/*:
-      - anthropic/claude-opus-5-5:high
-      - openai-codex/gpt-6.2-sol:xhigh
   maxDelayMs: 0
 composer:
   shape: band

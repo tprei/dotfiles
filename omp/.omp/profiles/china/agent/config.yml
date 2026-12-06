@@ -1,6 +1,6 @@
-mainAgent:
-  disabledProviders:
-    - antigravity-cli
+disabledProviders:
+  - google-antigravity
+  - antigravity-cli
 providers:
   {}
 symbolPreset: nerd

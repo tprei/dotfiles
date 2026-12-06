@@ -1,3 +1,6 @@
+disabledProviders:
+  - google-antigravity
+  - antigravity-cli
 symbolPreset: nerd
 theme:
   dark: titanium

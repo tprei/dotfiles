@@ -4,7 +4,7 @@ WSL/Linux and MacBook config for shell, tmux, nvim, terminals, keyboard, and age
 
 ## Tasks
 
-`justfile` holds repeatable procedures. Run recipes from the repo root; `OMP_SRC` overrides the runtime source path. Install `just` with `cargo binstall just`, `brew install just`, or a [release binary](https://github.com/casey/just/releases).
+`justfile` holds repeatable procedures. Run recipes from the repo root. Install `just` with `cargo binstall just`, `brew install just`, or a [release binary](https://github.com/casey/just/releases).
 
 ```sh
 just                      # list recipes
@@ -12,9 +12,7 @@ just stow-check omp       # dry-run one package (omit the name for all)
 just stow omp             # link it
 just omp-verify           # prove the omp package is live in $HOME
 just omp-config-check     # parse configs, compile extensions, check GLM thinking levels
-just omp-rebuild          # bootstrap the pinned source, apply patches, rebuild, relink
-just omp-runtime-export   # regenerate omp-runtime/*.patch from the source checkout
-just omp-runtime-check    # fail on patch drift against the source checkout and PIN
+just omp-install          # install or update stock upstream omp from npm
 just raycast-import       # load raycast/settings.json into Raycast (confirm in its dialog)
 just raycast-capture FILE # rebuild raycast/settings.json from a Raycast export
 just usage                # provider usage report
@@ -151,49 +149,20 @@ Layout:
 - `omp/.omp/agent/extensions/model-balancer.ts`: rotates subagent spawns across pools (one model served by several providers). It assumes `task.perCallModel: off`, the default.
 - `omp/.omp/agent/models.yml`: model definitions merged over the bundled catalog; each profile symlinks it. Caps GPT-6.2 Astra (OpenAI Codex, OpenRouter) thinking at `low`, `medium`, and `high` with a `medium` default.
 - `omp/.omp/profiles/{mix,claude,codex,china}/agent/`: per-profile `config.yml`, `agents/`, and optional `rules/`, `APPEND_SYSTEM.md`, `WATCHDOG.md`. `codex` pins every role, agent override, and fallback chain to OpenAI Codex GPT-6.2 only.
-- `omp/.gemini/config/agents/omp-provider/agent.md`: isolated AGY transport agent.
 
-`just omp-verify` fails when `~/.omp/agent/config.yml` resolves outside the repo. `just omp-config-check` fails when a `zai/glm-5.3` or `zai/glm-5.3-flash` selector uses a level other than `max`, when a tracked file under `omp/` or `shared/` still pins `zai/glm-5.4`, or when a `shared/agents/*/*.md` pinned to a ZAI GLM model declares anything but `thinking: max`. Level-less keys under `retry.fallbackChains` name a failing route and stay level-less. Routing: `zai/glm-5.3:max` drives root, `anthropic/claude-opus-5-5` is the go-to for frontier work, `openai-codex/gpt-6.2-sol:xhigh` plans and reviews, `anthropic/claude-haiku-5-5:max` runs trivial implementation and tasking (`task`, `ui-implementer`, `triage`), and `openai-codex/gpt-6.2-astra` is reserved for tough work (`investigator`, last-resort fallbacks). `retry.fallbackChains` is keyed by model, and a model key outranks any per-spawn chain, so each model's entry is the whole fallback order: Opus falls back AGY Opus, then Gemini 4 Neon, then Sol, then Astra, and no Opus, Sol, or Astra route reaches GLM. `mainAgent.disabledProviders` keeps AGY out of the main driver, so a main session on Opus falls back Sol, then Astra. A subagent spawn on a pooled model alternates providers, and a model auto-retry just abandoned cools its quota bucket (provider plus model family) for 10 minutes. OpenCode Go routes stay inactive until `omp login opencode-go`; drop them when that plan lapses.
+`just omp-verify` fails when `~/.omp/agent/config.yml` resolves outside the repo. `just omp-config-check` fails when a `zai/glm-5.3` or `zai/glm-5.3-flash` selector uses a level other than `max`, when a tracked file under `omp/` or `shared/` still pins `zai/glm-5.4`, or when a `shared/agents/*/*.md` pinned to a ZAI GLM model declares anything but `thinking: max`. Level-less keys under `retry.fallbackChains` name a failing route and stay level-less. Routing: `zai/glm-5.3:max` drives root, `anthropic/claude-opus-5-5` is the go-to for frontier work, `openai-codex/gpt-6.2-sol:xhigh` plans and reviews, `anthropic/claude-haiku-5-5:max` runs trivial implementation and tasking (`task`, `ui-implementer`, `triage`), and `openai-codex/gpt-6.2-astra` is reserved for tough work (`investigator`, last-resort fallbacks). The advisor runs on `openai-codex/gpt-6.2-sol:max`, the commit role and `surveyor` on `zai/glm-5.3:max`, and `git-commit-specialist` on `zai/glm-5.3-flash:max` (the `claude` profile uses `anthropic/claude-haiku-5-5:max` for commit and `git-commit-specialist`). `retry.fallbackChains` is keyed by model, and a model key outranks any per-spawn chain, so each model's entry is the whole fallback order: Opus falls back Sol, then Astra; Sol falls back Opus; and no Opus, Sol, or Astra route reaches GLM. A subagent spawn on a pooled model alternates providers, and a model auto-retry just abandoned cools its quota bucket (provider plus model family) for 10 minutes. OpenCode Go routes stay inactive until `omp login opencode-go`; drop them when that plan lapses.
 
 Edit configs here, never in `~/.omp`. A real file under `~/.omp` is drift: reconcile it into the repo and re-stow. `agent.db`, `history.db`, `models.db`, `sessions/`, `logs/`, and `cache/` are untracked runtime state.
 
 A model id missing from the catalog, provider extensions, and `models.yml` resolves to nothing, and the `advisor` role only says `no model is assigned`. Check selectors with `omp models <provider>`.
 
-### AGY CLI provider
+### OMP runtime
 
-`omp/.omp/agent/extensions/antigravity-cli.ts` registers `antigravity-cli`, an `agy` stream-json bridge. AGY isn't ACP; OMP stays the agent process and AGY supplies Gemini turns with its own auth. Run `agy` once to authenticate; there's no `omp login` step. Set `AGY_BIN` when `agy` isn't on `PATH`.
+`omp` is stock upstream, installed with `just omp-install` (`bun install -g @oh-my-pi/pi-coding-agent`). Running sessions keep the executable they started with; restart them after an update.
 
-```sh
-omp models antigravity-cli
-```
-
-The bridge defines `gemini-4-hydrogen`, `gemini-4-neon`, `claude-opus-5-5`, and `claude-sonnet-5-5`; role config uses the effort suffix (`antigravity-cli/gemini-4-hydrogen:high`). Root and `mix` use it for the advisor and commit roles, for the latency-tolerant `surveyor` and `git-commit-specialist` agents, and behind Anthropic and OpenAI Codex in `retry.fallbackChains`. `model-balancer.ts` rotates subagent spawns between `anthropic/claude-opus-5-5` and `antigravity-cli/claude-opus-5-5`, and likewise for Sonnet. Interactive and planner roles keep their primary providers. `china` only moved to GLM-5.3.
-
-Upstream omp v19.2.1 ships its own `antigravity-cli` provider (ACP transport with host tools and image input, `/login antigravity-cli`). The bridge's rows shadow upstream's rows with the same id; upstream-only rows (`gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash`, `gpt-oss-120b-medium`) need that login. Without it, `omp --model antigravity-cli/<id>` fails with `Antigravity CLI credential data is not valid JSON` and walks `retry.fallbackChains`. `--model` never reaches the bridge rows; roles resolved at runtime (advisor, subagents) do.
-
-Bridge behavior:
-- The `omp-provider` agent strips AGY's default prompt components and MCP tools. AGY never gets native-tool permissions: the bridge renders OMP's tool catalog in OMP's XML dialect, parses Gemini's XML calls into OMP `toolCall` blocks, and OMP executes and approves.
-- An AGY conversation is reused only while the full OMP transcript prefix matches. Each tool batch costs one local AGY round trip. Image input is rejected.
-- OMP-specific headers are renamed only in OMP-authored system text, never in user messages, tool results, or quoted source.
-
-Profiles inherit the extension through `~/.omp/profiles/*/agent/extensions`:
-
-```sh
-readlink -f ~/.omp/agent/extensions/antigravity-cli.ts
-readlink -f ~/.omp/profiles/mix/agent/extensions/antigravity-cli.ts
-```
-
-### Patched OMP runtime
-
-`omp-runtime/` holds the patches this machine's `omp` is built from; the checkout lives outside the repo with no fork. The pinned source is upstream v19.2.1, bootstrapped into `~/.worktrees/oh-my-pi-main-driver-no-agy-v19.2.1` (`OMP_SRC` overrides the path). Building it needs Bun >= 1.4.4 (upstream CI pins 1.4.5); older Bun fails the frozen lockfile install. Running sessions keep the executable they started with; restart them to load the new runtime.
-
-- `PIN`: upstream release, baseline commit, tarball URL, ordered patch list.
-- `NNNN-*.patch`: `git format-patch` output above the baseline.
-- `0001` scopes provider bans to the main driver and stays required: upstream's only knob, the global `disabledProviders` setting, also restricts subagents. Root, `mix`, and `china` bar `antigravity-cli` for the main driver through the patch's `mainAgent.disabledProviders` key while advisor and commit side agents and the surveyor and git-commit-specialist subagents keep using it.
+`disabledProviders` lists `google-antigravity` and `antigravity-cli` in every profile, so no role, fallback chain, or `--model` routes through Antigravity. The setting gates model routing only: `/login` still lists the Antigravity OAuth providers, so never log in to them.
 
 Upstream ships a native `/effort` command that owns the slash picker and explicit levels, so the thinking-picker extension no longer registers its own; Alt+J still opens its direct effort picker. `/m` keeps fuzzy ranking and latest-version preference, and `/use` keeps session-only role lineups, unlike the persistent native `/modelpreset`.
-
-`just omp-rebuild` works on any machine: it bootstraps the pinned tarball into `~/.worktrees/oh-my-pi-main-driver-no-agy-v19.2.1` (or `OMP_SRC`), applies patches, installs dependencies, drops the pinned release's prebuilt natives from npm into `packages/natives/native/` (x64 platforms ship `-baseline` and `-modern` CPU variants, arm64 the plain name; the loader picks the fastest one the CPU supports), and relinks every launcher holding an `omp`. After committing in the checkout, run `just omp-runtime-export` then `just omp-rebuild`. `just omp-runtime-check` fails when a patch differs from its source commit (ignoring the sha line), is missing from `PIN`, or `PIN` names a missing file. Run it after upstream bumps.
 
 ## Private workspaces
 
@@ -209,7 +178,7 @@ One-time Telegram setup (token and chat id stay out of the repo; writes `~/.conf
 TELEGRAM_BOT_TOKEN=<token from @BotFather> claude-usage-check --setup-telegram
 ```
 
-`tools/.local/bin/codex-usage-check` wraps `omp usage --json --redact` for every provider authenticated in the default OMP profile (OpenAI Codex, Anthropic, OpenCode Go, ZAI). OMP pauses its Google Antigravity sign-in (Google suspended accounts that used third-party sign-in), so Gemini quotas aren't fetched and Antigravity appears only in the token section. It needs OMP auth, not a standalone `codex`. It keeps two pinned photos in the chat, **Usage** and **Predictions**, and runs on the always-on Oracle box `openclaw` via `tools/.config/systemd/user/codex-usage-report.{service,timer}`: the timer starts a run 1 minute after boot and again 1 minute after the previous run finishes, with 1s accuracy and no random delay, and the oneshot service uses `%h` paths so it works under any user, with a 300s startup timeout while the timer owns retries (the script flocks against manual overlap). Each run quietly edits both pinned messages in place, re-sending and re-pinning one when it's deleted, reading the Telegram bot token and chat from `~/.config/claude-usage/config` and keeping `message_id`, `pinned_message_id`, `forecast_message_id`, and `forecast_pinned_message_id` in `~/.config/codex-usage/state.json` (0600, untracked):
+`tools/.local/bin/codex-usage-check` wraps `omp usage --json --redact` for every provider authenticated in the default OMP profile (OpenAI Codex, Anthropic, OpenCode Go, ZAI). OMP pauses its Google sign-in (Google suspended accounts that used third-party sign-in), so Gemini quotas aren't fetched and the Google provider appears only in the token section. It needs OMP auth, not a standalone `codex`. It keeps two pinned photos in the chat, **Usage** and **Predictions**, and runs on the always-on Oracle box `openclaw` via `tools/.config/systemd/user/codex-usage-report.{service,timer}`: the timer starts a run 1 minute after boot and again 1 minute after the previous run finishes, with 1s accuracy and no random delay, and the oneshot service uses `%h` paths so it works under any user, with a 300s startup timeout while the timer owns retries (the script flocks against manual overlap). Each run quietly edits both pinned messages in place, re-sending and re-pinning one when it's deleted, reading the Telegram bot token and chat from `~/.config/claude-usage/config` and keeping `message_id`, `pinned_message_id`, `forecast_message_id`, and `forecast_pinned_message_id` in `~/.config/codex-usage/state.json` (0600, untracked):
 
 - Usage: one card per provider and account with its logo, a bar per window, used percent, reset countdown, and a pace pill, plus the 30-day token card. An alert strip on top shows the worst risk and the next reset. Flames mark heavy use (75% or more used, hot or running-out pace, top token providers); rainbow borders mark untapped quota that will reset unused.
 - Predictions: each window's 48-hour usage sparkline, now to projected percent at reset, burn rate, verdict (`EXHAUSTED`, `RUN OUT`, `HOT`, `ON PACE`, `SPARE`, `GATED`, or `NO DATA`), and advice. `tools/.local/share/codex-usage/usage_history.py` reads `usage_history` from every OMP `agent.db` on both machines, measures burn over 24 hours (3 hours for windows of 6 hours or less), and projects usage to reset. Short windows (6 hours or less) are bound to the co-moving long window (24 hours or more) with the least slack; a pooled gain ratio (excluding intervals longer than the short window or containing a dip) prices a full short burn in long-window percent, shown on `SPARE` and `ON PACE` (`~8% of 7d`), and the verdict is `GATED` when that burn exceeds the long window's remaining room. A window that reset inside the lookback counts only post-drop samples; under an hour of history reports `NO DATA`.

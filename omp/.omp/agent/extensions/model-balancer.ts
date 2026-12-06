@@ -14,8 +14,6 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { Api, Model } from "@oh-my-pi/pi-ai";
 
 const POOLS: readonly (readonly string[])[] = [
-	["anthropic/claude-opus-5-5", "antigravity-cli/claude-opus-5-5"],
-	["anthropic/claude-sonnet-5-5", "antigravity-cli/claude-sonnet-5-5"],
 	["zai/glm-5.3:max", "opencode-go/glm-5.3"],
 	["zai/glm-5.3-flash:max", "opencode-go/glm-5.3-flash"],
 ];

@@ -1,8 +1,6 @@
-mainAgent:
-  disabledProviders:
-    - antigravity-cli
 disabledProviders:
   - google-antigravity
+  - antigravity-cli
 symbolPreset: unicode
 theme:
   dark: titanium
@@ -12,10 +10,10 @@ modelRoles:
   default: anthropic/claude-opus-5-5:high
   slow: anthropic/claude-opus-5-5:high
   plan: openai-codex/gpt-6.2-sol:xhigh
-  advisor: antigravity-cli/gemini-4-hydrogen:high
+  advisor: openai-codex/gpt-6.2-sol:max
   task: anthropic/claude-haiku-5-5:max
   vision: zai/glm-5.3-flash:max
-  commit: antigravity-cli/gemini-4-hydrogen:medium
+  commit: zai/glm-5.3:max
   smol: zai/glm-5.3:max
   tiny: zai/glm-5.3:max
 defaultThinkingLevel: auto
@@ -32,7 +30,7 @@ task:
     planner: openai-codex/gpt-6.2-sol:xhigh
     technical-architect: openai-codex/gpt-6.2-sol:xhigh
     strategist: zai/glm-5.3:max
-    surveyor: antigravity-cli/gemini-4-hydrogen:high
+    surveyor: zai/glm-5.3:max
     explorer: zai/glm-5.3-flash:max
     reader: zai/glm-5.3-flash:max
     librarian: zai/glm-5.3-flash:max
@@ -41,7 +39,7 @@ task:
     enemy: anthropic/claude-opus-5-5:medium
     security-reviewer: openai-codex/gpt-6.2-sol:xhigh
     triage: anthropic/claude-haiku-5-5:max
-    git-commit-specialist: antigravity-cli/gemini-4-hydrogen:medium
+    git-commit-specialist: zai/glm-5.3-flash:max
     task: anthropic/claude-haiku-5-5:max
     ui-implementer: anthropic/claude-haiku-5-5:max
     ui-designer: openai-codex/gpt-6.2-sol:xhigh
@@ -62,40 +60,20 @@ retry:
       - anthropic/claude-opus-5-5:high
     zai/glm-5.3-flash:
       - anthropic/claude-haiku-5-5:max
-      - antigravity-cli/gemini-4-hydrogen:high
     anthropic/claude-opus-5-5:
-      - antigravity-cli/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
       - openai-codex/gpt-6.2-sol:xhigh
       - openai-codex/gpt-6.2-astra:low
     anthropic/claude-fable-5-2:
       - anthropic/claude-opus-5-5:high
-      - antigravity-cli/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
       - openai-codex/gpt-6.2-sol:xhigh
     anthropic/claude-haiku-5-5:
       - zai/glm-5.3-flash:max
-      - antigravity-cli/gemini-4-hydrogen:high
     openai-codex/gpt-6.2-sol:
       - anthropic/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
     openai-codex/gpt-6.2-astra:
-      - antigravity-cli/gemini-4-neon:xhigh
       - anthropic/claude-opus-5-5:high
-      - antigravity-cli/claude-opus-5-5:high
       - openai-codex/gpt-6.2-sol:xhigh
     openai-codex/gpt-6-luna:
-      - anthropic/claude-haiku-5-5:max
-      - zai/glm-5.3-flash:max
-    antigravity-cli/claude-opus-5-5:
-      - anthropic/claude-opus-5-5:high
-      - antigravity-cli/gemini-4-neon:xhigh
-      - openai-codex/gpt-6.2-sol:xhigh
-    antigravity-cli/gemini-4-neon:
-      - anthropic/claude-opus-5-5:medium
-      - antigravity-cli/claude-opus-5-5:high
-      - openai-codex/gpt-6.2-sol:xhigh
-    antigravity-cli/*:
       - anthropic/claude-haiku-5-5:max
       - zai/glm-5.3-flash:max
     opencode-go/glm-5.3:
@@ -103,7 +81,6 @@ retry:
     opencode-go/glm-5.3-flash:
       - zai/glm-5.3-flash:max
     opencode-go/*:
-      - antigravity-cli/gemini-4-hydrogen:high
       - zai/glm-5.3-flash:max
 composer:
   shape: box

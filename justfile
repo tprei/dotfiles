@@ -1,7 +1,6 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 home := env_var("HOME")
-omp_src := env_var_or_default("OMP_SRC", home / ".worktrees/oh-my-pi-main-driver-no-agy-v19.2.1")
 packages := "aerospace alacritty borders claude codex ghostty herdr karabiner nvim omp pi sketchybar starship tmux tools vim zsh"
 
 _default:
@@ -165,94 +164,10 @@ omp-config-check:
     fi
     echo "GLM thinking levels pinned to max"
 
-# Bootstrap the pinned omp source when missing, apply the patches, rebuild, and relink every omp launcher.
-omp-rebuild:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "{{ justfile_directory() }}"
-    src="{{ omp_src }}"
-    if [ -d "$src" ] && [ -n "$(ls -A "$src")" ] && [ ! -e "$src/.git" ]; then
-        echo "refusing to bootstrap into nonempty $src without a .git dir" >&2
-        exit 1
-    fi
-    if [ ! -e "$src/.git" ]; then
-        tarball=$(sed -n 's/^Tarball: //p' omp-runtime/PIN)
-        message=$(sed -n 's/^Baseline commit message: //p' omp-runtime/PIN)
-        mkdir -p "$src"
-        curl --fail --location "$tarball" | tar -xz -C "$src" --strip-components=1
-        git -C "$src" init -b main-driver-no-agy >/dev/null
-        git -C "$src" add -A
-        git -C "$src" commit -q -m "$message"
-        git -C "$src" tag omp-baseline
-        echo "bootstrapped $src from $(sed -n 's/^Release: //p' omp-runtime/PIN)"
-    fi
-    if [ "$(git -C "$src" rev-parse omp-baseline)" = "$(git -C "$src" rev-parse HEAD)" ]; then
-        git -C "$src" am "$PWD"/omp-runtime/[0-9][0-9][0-9][0-9]-*.patch
-    fi
-    git -C "$src" log --oneline -1
-    bun --cwd="$src" install --frozen-lockfile
-    version=$(sed -n 's/^Release: v//p' omp-runtime/PIN)
-    tag="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')"
-    natives_tmp=$(mktemp -d)
-    trap 'rm -rf "$natives_tmp"' EXIT
-    curl --fail --location "https://registry.npmjs.org/@oh-my-pi/pi-natives-$tag/-/pi-natives-$tag-$version.tgz" \
-        | tar -xz -C "$natives_tmp"
-    cp "$natives_tmp"/package/pi_natives."$tag"*.node "$src/packages/natives/native/"
-    sh "$src/scripts/link-omp.sh"
-    wrapper=$(readlink -f "$src/packages/coding-agent/scripts/omp")
-    for bin in "$HOME/.bun/bin" "$HOME/.local/bin"; do
-        if [ -e "$bin/omp" ] && [ "$(readlink -f "$bin/omp")" != "$wrapper" ]; then
-            ln -sfn "$wrapper" "$bin/omp"
-            echo "linked $bin/omp -> $wrapper"
-        fi
-    done
-    live=$(command -v omp)
-    resolved=$(readlink -f "$live")
-    case "$resolved" in
-        "$src"/*) echo "omp ($live) -> $resolved" ;;
-        *) echo "drift: $live resolves to $resolved, expected under $src" >&2; exit 1 ;;
-    esac
-    "$live" --version
-    echo "restart open omp sessions to load the rebuilt runtime"
-
-# Regenerate omp-runtime/*.patch from the source commits above the omp-baseline tag.
-omp-runtime-export:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "{{ justfile_directory() }}"
-    rm -f omp-runtime/[0-9][0-9][0-9][0-9]-*.patch
-    git -C "{{ omp_src }}" format-patch --no-signature --full-index --filename-max-length=100 omp-baseline..HEAD \
-        -o "{{ justfile_directory() }}/omp-runtime"
-    {{ just_executable() }} omp-runtime-check
-
-# Fail when the versioned patches drift from the source checkout or from PIN.
-omp-runtime-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "{{ justfile_directory() }}"
-    [ -e "{{ omp_src }}/.git" ] || { echo "no omp source at {{ omp_src }}; run: just omp-rebuild" >&2; exit 1; }
-    git -C "{{ omp_src }}" rev-parse omp-baseline >/dev/null 2>&1 || {
-        echo "no omp-baseline tag in {{ omp_src }}; run: just omp-rebuild" >&2
-        exit 1
-    }
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    git -C "{{ omp_src }}" format-patch --no-signature --full-index --filename-max-length=100 omp-baseline..HEAD -o "$tmp" >/dev/null
-    strip_sha() { sed 's/^From [0-9a-f]\{40\} Mon Sep 17 00:00:00 2001$/From <commit>/' "$1"; }
-    for generated in "$tmp"/*.patch; do
-        name=$(basename "$generated")
-        test -f "omp-runtime/$name" || { echo "untracked patch file: $name" >&2; exit 1; }
-        diff -u <(strip_sha "omp-runtime/$name") <(strip_sha "$generated")
-    done
-    for patch in omp-runtime/[0-9][0-9][0-9][0-9]-*.patch; do
-        name=$(basename "$patch")
-        test -f "$tmp/$name" || { echo "stale patch file: $name" >&2; exit 1; }
-        grep -qF "Patch file: $name" omp-runtime/PIN || { echo "PIN does not list $name" >&2; exit 1; }
-    done
-    while read -r name; do
-        test -f "omp-runtime/$name" || { echo "PIN lists missing patch: $name" >&2; exit 1; }
-    done < <(awk '/^Patch file: /{print $3}' omp-runtime/PIN)
-    echo "patches match source and PIN"
+# Install or update stock upstream omp from npm.
+omp-install:
+    bun install -g @oh-my-pi/pi-coding-agent
+    omp --version
 
 # Provider usage report across every authenticated backend.
 usage:
