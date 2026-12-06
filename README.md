@@ -44,8 +44,9 @@ just ci                   # lean CI gate: tests, ruff, shellcheck, config check,
 - Either Control key sends Command outside terminals and stays Control inside them; Tern counts as a terminal.
 - `Control-Space` sends `Command-Space` in terminals, for Raycast.
 - Left Option sends right Command, and left Command sends Option. Right Option is not remapped.
-- Physical left Option or physical right Command plus an AeroSpace key sends Ctrl+Option+Command plus that key, so Control+K reaches apps as Command+K instead of AeroSpace.
-- Holding Caps Lock sends Hyper (Command+Control+Option+Shift) in every app; tapping it alone sends Escape on release in terminals. Caps+Space sends `Command-Space` for Raycast, and Caps+W closes the focused window through AeroSpace.
+- Holding Caps Lock sends Ctrl+Option+Command, the modifier every AeroSpace binding uses, so Caps is the workspace key on the MacBook and the Sofle alike. Tapping it alone sends Escape on release in terminals.
+- Caps+Space sends `Command-Space` for Raycast. Caps+F sends Hyper+F (Command+Control+Option+Shift+F) for Raycast's **Fork focused omp session**, and Caps+Shift+F sends Ctrl+Option+Command+F for AeroSpace's fullscreen.
+- Right Command and physical left Option no longer drive AeroSpace; they act as plain Command.
 
 One-time setup: back up the live config to a unique sibling, stow, and restart Karabiner's user server once. After that, edits to the repo file reload automatically and Karabiner Settings write through the link into this repo. No import or remove-and-re-add of Complex Modifications is needed because the `Default profile` ships with the rules enabled. GUI saves also drop timestamped copies in `karabiner/.config/karabiner/automatic_backups/` (git-ignored). Rules imported through the GUI land in the repo's `assets/` directory; review those files before committing.
 
@@ -65,24 +66,24 @@ Disable macOS **Input sources** shortcuts on `Control-Space`. Re-record Raycast 
 
 `raycast/` isn't a Stow package; like `tern/`, Raycast reads it from this checkout. `raycast/settings.json` versions Raycast's preferences and every command hotkey, including `Hyper+F` (`Shift-Control-Option-Command-3`, key code 3 being F) for **Fork focused omp session**.
 
-Karabiner already sends Hyper from Caps Lock, so turn Raycast's own Hyper Key off: set **Settings > Advanced > Hyper Key** to **None**. Keep the launcher on Command+Space and `Hyper+F` as they are. Don't use the import below for this change; it overwrites the live settings and hotkeys.
+Karabiner owns Caps Lock, so turn Raycast's own Hyper Key off: set **Settings > Advanced > Hyper Key** to **None**. Keep the launcher on Command+Space and `Hyper+F` as they are; Karabiner sends both from Caps+Space and Caps+F. Don't use the import below for this change; it overwrites the live settings and hotkeys.
 
 One-time setup per Mac: in Raycast **Settings > Extensions > Script Commands**, add the script directory `~/repos/dotfiles/raycast/scripts`. Raycast keeps script directories only in its encrypted database, and its export leaves them out, so this step can't be versioned. Then run `just raycast-import` and click **Import**. The recipe gzips `settings.json` into an unencrypted `.rayconfig` and opens it in Raycast's **Import Settings & Data**. On Raycast 1.104 that import overwrites existing settings and hotkeys rather than merging them, so `settings.json` must list every hotkey you want to keep.
 
 After changing settings or hotkeys in Raycast, run **Export Settings & Data** with only **Settings** checked, then `just raycast-capture <file>.rayconfig` and enter the export passphrase. It decrypts the export, keeps only preferences and hotkeyed commands, and rewrites `settings.json`; delete the export afterward. Run the script tests with `python3 -m unittest discover -s raycast/tests`.
 
-The command uses Tern's native fork operation to open the focused omp session in a new right-hand pane without changing the source session or its unsent draft. It selects only the shown session's shown tab and refuses a non-omp pane or multiple Tern windows rather than guessing. Tern must be installed at `/Applications/Tern.app`; `TERN_DAEMON_SOCKET` overrides its default daemon socket. Physical Option+Shift+F still fullscreens through a separate AeroSpace chord, leaving Hyper+F free.
+The command uses Tern's native fork operation to open the focused omp session in a new right-hand pane without changing the source session or its unsent draft. It selects only the shown session's shown tab and refuses a non-omp pane or multiple Tern windows rather than guessing. Tern must be installed at `/Applications/Tern.app`; `TERN_DAEMON_SOCKET` overrides its default daemon socket. Caps+Shift+F fullscreens through a separate AeroSpace chord, leaving Hyper+F free.
 
 ## AeroSpace
 
-`aerospace/.aerospace.toml` binds only Ctrl+Option+Command chords, which the Karabiner rule sends for physical left Option or physical right Command, so Herdr keeps its Alt chords and Control keeps app shortcuts. AeroSpace can't tell left from right Command, so the rule does it. Without a config file, AeroSpace's default Alt bindings shadow Herdr's.
+`aerospace/.aerospace.toml` binds only Ctrl+Option+Command chords, which the Karabiner rule sends while Caps Lock is held, so Herdr keeps its Alt chords and Control keeps app shortcuts. Without a config file, AeroSpace's default Alt bindings shadow Herdr's.
 
-- Option+h/j/k/l focuses, Option+Shift+h/j/k/l moves, Option+-/=/0 shrinks, grows, and balances, Option+Shift+F fullscreens, and Option+Shift+Space toggles floating.
-- Option+/ and Option+, switch to tiles and accordion; pressing again toggles horizontal and vertical.
-- Option+1–7 switch workspaces and return to the previous one when already there; Option+Tab returns to the previously focused window, across workspaces, and Option+Shift+1–7 move the window.
-- Workspaces 1–4 stay on the main monitor and 5–7 on the other one, or on the main monitor when only one is connected. Option+M focuses the other monitor, and Option+Shift+M moves the window there and follows it.
-- Option+Z toggles workspace Z, where new Zoom windows open. Finder, System Settings, and Calculator open floating.
-- Option+Shift+; enters service mode: `Esc` reloads the config and `r` flattens the workspace tree.
+- Caps+h/j/k/l focuses, Caps+Shift+h/j/k/l moves, Caps+-/=/0 shrinks, grows, and balances, Caps+Shift+F fullscreens, Caps+Shift+Space toggles floating, and Caps+W closes the focused window.
+- Caps+/ and Caps+, switch to tiles and accordion; pressing again toggles horizontal and vertical.
+- Caps+1–7 switch workspaces and return to the previous one when already there, and Caps+Shift+1–7 send the focused window there. Caps+P and Caps+N go to the previous and next workspace on the focused monitor, wrapping at the ends. Caps+Tab returns to the previously focused window, across workspaces.
+- Workspaces 1–4 stay on the main monitor and 5–7 on the other one, or on the main monitor when only one is connected. Caps+M focuses the other monitor, and Caps+Shift+M moves the window there and follows it.
+- Caps+Z toggles workspace Z, where new Zoom windows open. Finder, System Settings, and Calculator open floating.
+- Caps+Shift+; enters service mode: `Esc` reloads the config and `r` flattens the workspace tree.
 - AeroSpace starts at login with 6-point inner gaps, 3-point outer gaps, and a 29-point top gap that leaves room for the SketchyBar strip. Turn on **Group windows by application** under **Desktop & Dock** > **Mission Control** so Mission Control doesn't shrink windows parked on hidden workspaces.
 
 ## MacBook workspace strip

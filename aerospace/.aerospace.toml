@@ -44,6 +44,7 @@ exec-on-workspace-change = ['/bin/bash', '-c',
     ctrl-alt-cmd-0 = 'balance-sizes'
     ctrl-alt-cmd-f = 'fullscreen'
     ctrl-alt-cmd-shift-space = 'layout floating tiling'
+    ctrl-alt-cmd-w = 'close'
     ctrl-alt-cmd-shift-w = 'close'
 
     ctrl-alt-cmd-slash = 'layout tiles horizontal vertical'
@@ -59,6 +60,8 @@ exec-on-workspace-change = ['/bin/bash', '-c',
     ctrl-alt-cmd-z = 'workspace --auto-back-and-forth Z'
     ctrl-alt-cmd-tab = 'focus-back-and-forth'
     ctrl-alt-cmd-m = 'focus-monitor --wrap-around next'
+    ctrl-alt-cmd-p = 'workspace --wrap-around prev'
+    ctrl-alt-cmd-n = 'workspace --wrap-around next'
 
     ctrl-alt-cmd-shift-1 = 'move-node-to-workspace 1'
     ctrl-alt-cmd-shift-2 = 'move-node-to-workspace 2'
@@ -68,6 +71,8 @@ exec-on-workspace-change = ['/bin/bash', '-c',
     ctrl-alt-cmd-shift-6 = 'move-node-to-workspace 6'
     ctrl-alt-cmd-shift-7 = 'move-node-to-workspace 7'
     ctrl-alt-cmd-shift-m = 'move-node-to-monitor --focus-follows-window --wrap-around next'
+    ctrl-alt-cmd-shift-p = 'workspace --wrap-around prev'
+    ctrl-alt-cmd-shift-n = 'workspace --wrap-around next'
 
     ctrl-alt-cmd-shift-semicolon = 'mode service'
 
