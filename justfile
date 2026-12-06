@@ -88,6 +88,7 @@ windows-keyboard:
     fi
     mkdir -p "$glaze" "$helpers" "$zebar_pack"
     cp "{{ justfile_directory() }}/windows/omp-fork.ps1" "$helpers/omp-fork.ps1"
+    cp "{{ justfile_directory() }}/windows/workspace-icon.ps1" "$helpers/workspace-icon.ps1"
     cp "{{ justfile_directory() }}/windows/glazewm.yaml" "$glaze/config.yaml"
     cp "{{ justfile_directory() }}/windows/zebar/workspaces/index.html" "$zebar_pack/index.html"
     cp "{{ justfile_directory() }}/windows/zebar/workspaces/workspace.js" "$zebar_pack/workspace.js"

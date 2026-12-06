@@ -36,6 +36,7 @@ const statusElement = document.getElementById('workspace-status');
 const focusCommands = new Map(
   buttons.map(({ name }) => [focusCommand(name), name]),
 );
+const iconSources = new Map();
 
 let socket = null;
 let phase = 'connecting';
@@ -78,27 +79,35 @@ function findMonitor(monitors, position) {
   );
 }
 
-function scanWorkspace(children) {
-  const apps = new Map();
+function workspaceApp(children) {
   let count = 0;
+  let processName;
+  let processKey;
+  let windowHandle;
 
   function visit(nodes) {
     for (const node of nodes) {
       if (node.type === 'window') {
-        count += 1;
-        if (typeof node.processName === 'string') {
-          const name = node.processName.replace(/\.exe$/i, '').trim();
-          const key = name.toLowerCase();
-          if (name && key && !apps.has(key)) apps.set(key, name);
+        if (typeof node.processName !== 'string') return false;
+        const name = node.processName.trim().replace(/\.exe$/i, '');
+        if (!name) return false;
+        const key = name.toLowerCase();
+        if (count === 0) {
+          processName = name;
+          processKey = key;
+          windowHandle = node.handle;
+        } else if (key !== processKey) {
+          return false;
         }
-      } else if (Array.isArray(node.children)) {
-        visit(node.children);
+        count += 1;
+      } else if (Array.isArray(node.children) && !visit(node.children)) {
+        return false;
       }
     }
+    return true;
   }
 
-  visit(children);
-  return { count, processNames: new Set(apps.values()) };
+  return visit(children) && count > 0 ? { count, processName, windowHandle } : null;
 }
 
 function displayName(processName) {
@@ -106,38 +115,40 @@ function displayName(processName) {
   return APP_NAMES.get(key) ?? processName[0].toUpperCase() + processName.slice(1);
 }
 
-function loadIcon(processName) {
-  const cached = iconCache.get(processName);
-  if (cached) return cached;
-  const pending = fetchIcon(processName).then((source) => {
-    iconSources.set(processName, source);
-    render();
-    return source;
-  });
-  iconCache.set(processName, pending);
-  return pending;
+function loadIcon({ processName, windowHandle }) {
+  const key = processName.toLowerCase();
+  const cached = iconSources.get(key);
+  if (cached !== undefined) return cached;
+  if (!Number.isSafeInteger(windowHandle) || windowHandle === 0) return null;
+  iconSources.set(key, null);
+  fetchIcon(windowHandle).then(
+    (source) => {
+      if (source !== null) {
+        iconSources.set(key, source);
+        render();
+      }
+    },
+    (error) => console.warn(`Could not load the workspace icon for ${processName}.`, error),
+  );
+  return null;
 }
 
-async function fetchIcon(processName) {
-  const script =
-    `Add-Type -AssemblyName System.Drawing;` +
-    `$p = Get-Process -Name '${processName}' -ErrorAction SilentlyContinue | ` +
-    `Where-Object { $_.Path } | Select-Object -First 1;` +
-    `if ($p) { $i = [System.Drawing.Icon]::ExtractAssociatedIcon($p.Path);` +
-    `$m = New-Object System.IO.MemoryStream;` +
-    `$i.ToBitmap().Save($m, [System.Drawing.Imaging.ImageFormat]::Png);` +
-    `[Convert]::ToBase64String($m.ToArray()) }`;
-  try {
-    const output = await window.__TAURI_INTERNALS__.invoke('shell_exec', {
-      program: 'powershell.exe',
-      args: ['-NoProfile', '-NonInteractive', '-Command', script],
-      options: {},
-    });
-    if (output?.code === 0 && typeof output.stdout === 'string' && output.stdout) {
-      return `data:image/png;base64,${output.stdout.trim()}`;
-    }
-  } catch {}
-  return null;
+async function fetchIcon(windowHandle) {
+  const script = `& (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'dotfiles\\workspace-icon.ps1') -WindowHandle ${windowHandle}`;
+  const { code, stdout, stderr } = await window.__TAURI_INTERNALS__.invoke('shell_exec', {
+    program: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-Command', script],
+    options: {},
+  });
+  if (code !== 0) {
+    throw new Error(stderr.trim() || `PowerShell exited with code ${code}.`);
+  }
+  const png = stdout.trim();
+  if (!png) return null;
+  if (!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png)) {
+    throw new Error('PowerShell returned an invalid workspace icon.');
+  }
+  return `data:image/png;base64,${png}`;
 }
 
 function statusMessage() {
@@ -183,30 +194,18 @@ function render() {
     button.toggleAttribute('data-focused', displayed && workspace.hasFocus);
 
     if (!visible) continue;
-    const scan = workspace
-      ? scanWorkspace(workspace.children)
-      : { count: 0, processNames: new Set() };
-    const [processName] = scan.processNames;
-    const appName = processName ? displayName(processName) : null;
-    const accessibleName = appName
-      ? `Workspace ${name}: ${appName}`
-      : `Workspace ${name}`;
-    let iconSource = null;
-    if (appName) {
-      loadIcon(processName);
-      iconSource = iconSources.get(processName) ?? null;
-    }
-    if (iconSource !== null && icon.getAttribute('src') !== iconSource) {
-      icon.setAttribute('src', iconSource);
+    const app = workspace ? workspaceApp(workspace.children) : null;
+    const appName = app ? displayName(app.processName) : '';
+    const accessibleName = appName ? `Workspace ${name}: ${appName}` : `Workspace ${name}`;
+    const iconSource = app ? loadIcon(app) : null;
+    if (icon.getAttribute('src') !== iconSource) {
+      if (iconSource === null) icon.removeAttribute('src');
+      else icon.setAttribute('src', iconSource);
     }
     icon.hidden = iconSource === null;
-    if (scan.count === 1 && appName !== null) {
-      if (label.textContent !== appName) label.textContent = appName;
-      label.hidden = false;
-    } else {
-      if (label.textContent !== '') label.textContent = '';
-      label.hidden = true;
-    }
+    const labelText = app?.count === 1 ? appName : '';
+    if (label.textContent !== labelText) label.textContent = labelText;
+    label.hidden = !labelText;
     button.setAttribute('aria-label', accessibleName);
     button.title = accessibleName;
   }
