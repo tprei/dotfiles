@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GlazeWM Workspaces</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --rail: #191d23;
+      --hover: #303a48;
+      --ink: #f0f4fa;
+      --secondary-ink: #b7c1ce;
+      --current: #8dbcff;
+      --current-ink: #141d2a;
+      background: var(--rail);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      line-height: 1.25;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --rail: #f2f5f9;
+        --hover: #dce5ef;
+        --ink: #18212d;
+        --secondary-ink: #526073;
+        --current: #25528a;
+        --current-ink: #fff;
+      }
+    }
+
+    body {
+      margin: 0;
+    }
+
+    .workspace-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      block-size: 32px;
+      padding-inline: 8px;
+      white-space: nowrap;
+    }
+
+    .workspaces {
+      display: flex;
+      flex: none;
+      gap: 4px;
+    }
+
+    .workspace {
+      appearance: none;
+      box-sizing: border-box;
+      display: grid;
+      grid-auto-flow: column;
+      place-content: center;
+      align-items: baseline;
+      block-size: 26px;
+      min-inline-size: 34px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.8125rem;
+      text-align: center;
+    }
+
+    .workspace-number {
+      font-size: 0.9375rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .workspace-name {
+      margin-inline-start: 6px;
+      max-inline-size: 6rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .workspace[hidden],
+    .workspace-name[hidden],
+    .workspaces:not(:has(> .workspace:not([hidden]))) {
+      display: none;
+    }
+
+    .workspace-name,
+    .workspace:disabled,
+    #workspace-status {
+      color: var(--secondary-ink);
+    }
+
+    .workspace:enabled {
+      cursor: pointer;
+    }
+
+    .workspace:enabled:not([aria-current="true"][data-focused]):hover {
+      background: var(--hover);
+    }
+
+    .workspace[aria-current="true"]:not([data-focused]) {
+      border-color: var(--secondary-ink);
+    }
+
+    .workspace[aria-current="true"][data-focused] {
+      background: var(--current);
+      color: var(--current-ink);
+    }
+
+    .workspace[aria-current="true"][data-focused] .workspace-name {
+      color: inherit;
+    }
+
+    .workspace[aria-current="true"] .workspace-number {
+      text-decoration: underline 2px;
+      text-underline-offset: 2px;
+    }
+
+    .workspace:enabled:active {
+      border-color: currentColor;
+    }
+
+    .workspace:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 1px;
+    }
+
+    #workspace-status {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 0.8125rem;
+    }
+
+    @media (max-width: 36rem) {
+      .workspace-bar {
+        gap: 8px;
+        padding-inline: 6px;
+      }
+
+      .workspaces {
+        gap: 2px;
+      }
+
+      .workspace {
+        min-inline-size: 24px;
+        padding-inline: 4px;
+      }
+
+      .workspace:focus-visible {
+        outline-offset: 0;
+      }
+
+      .workspace-name {
+        display: none;
+      }
+    }
+
+    @media (forced-colors: active) {
+      .workspace[aria-current="true"][data-focused] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+      }
+
+      .workspace[aria-current="true"]:not([data-focused]) {
+        border-color: ButtonText;
+      }
+
+      .workspace:focus-visible {
+        outline-color: CanvasText;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="workspace-bar">
+    <div class="workspaces" role="group" aria-label="Workspaces">
+      <button class="workspace" type="button" data-workspace="1" aria-label="Workspace 1: Tern" disabled hidden>
+        <span class="workspace-number">1</span><span class="workspace-name">Tern</span>
+      </button>
+      <button class="workspace" type="button" data-workspace="2" aria-label="Workspace 2: Chrome" disabled hidden>
+        <span class="workspace-number">2</span><span class="workspace-name">Chrome</span>
+      </button>
+      <button class="workspace" type="button" data-workspace="3" aria-label="Workspace 3: Chat (Telegram and WhatsApp)" disabled hidden>
+        <span class="workspace-number">3</span><span class="workspace-name">Chat</span>
+      </button>
+      <button class="workspace" type="button" data-workspace="4" aria-label="Workspace 4: Spotify" disabled hidden>
+        <span class="workspace-number">4</span><span class="workspace-name">Spotify</span>
+      </button>
+      <button class="workspace" type="button" data-workspace="5" aria-label="Workspace 5" disabled hidden>
+        <span class="workspace-number">5</span><span class="workspace-name" hidden></span>
+      </button>
+      <button class="workspace" type="button" data-workspace="6" aria-label="Workspace 6" disabled hidden>
+        <span class="workspace-number">6</span><span class="workspace-name" hidden></span>
+      </button>
+      <button class="workspace" type="button" data-workspace="7" aria-label="Workspace 7" disabled hidden>
+        <span class="workspace-number">7</span><span class="workspace-name" hidden></span>
+      </button>
+    </div>
+    <span id="workspace-status" role="status">Connecting to GlazeWM…</span>
+  </main>
+  <script type="module" src="./workspace.js"></script>
+</body>
+</html>
