@@ -4,6 +4,10 @@ start-at-login = true
 
 persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7"]
 
+exec-on-workspace-change = ['/bin/bash', '-c',
+    'sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE'
+]
+
 [workspace-to-monitor-force-assignment]
     1 = 'main'
     2 = 'main'
@@ -21,7 +25,7 @@ persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7"]
     inner.vertical = 6
     outer.left = 3
     outer.bottom = 3
-    outer.top = 3
+    outer.top = 29
     outer.right = 3
 
 [mode.main.binding]
