@@ -3,7 +3,7 @@ general:
   shutdown_commands: []
   config_reload_commands: []
   focus_follows_cursor: false
-  toggle_workspace_on_refocus: true
+  toggle_workspace_on_refocus: false
   cursor_jump:
     enabled: true
     trigger: 'monitor_focus'
