@@ -14,8 +14,7 @@ GroupAdd "Terminals", "ahk_exe WindowsTerminal.exe"
 GroupAdd "Terminals", "ahk_exe alacritty.exe"
 GroupAdd "Terminals", "ahk_exe wezterm-gui.exe"
 
-if !ProcessExist("glazewm.exe")
-    Run '"' GlazeWM '" start',, "Hide"
+StartGlazeWM()
 
 *CapsLock::
 {
@@ -80,5 +79,55 @@ l::Glaze "focus --direction right"
 +k::Glaze "move --direction up"
 +l::Glaze "move --direction right"
 #HotIf
+
+StartGlazeWM() {
+    static previousMonitor := 0
+    if GlazeWMRunning()
+        return
+    monitor := ReadyGlazeMonitor()
+    if !monitor || monitor != previousMonitor {
+        previousMonitor := monitor
+        SetTimer StartGlazeWM, -1000
+        return
+    }
+    if !GlazeWMRunning()
+        Run '"' GlazeWM '" start',, "Hide"
+}
+
+GlazeWMRunning() {
+    static mutexName := "Global\325d0ed7-7f60-4925-8d1b-aa287b26b218"
+    mutex := DllCall("Kernel32\OpenMutexW", "UInt", 0x100000, "Int", false, "WStr", mutexName, "Ptr")
+    if !mutex
+        return A_LastError = 5
+    DllCall("Kernel32\CloseHandle", "Ptr", mutex)
+    return true
+}
+
+ReadyGlazeMonitor() {
+    static match := Buffer(A_PtrSize)
+    static visitMonitor := CallbackCreate(ProbeGlazeMonitor, "F")
+    NumPut("Ptr", 0, match)
+    DllCall("User32\EnumDisplayMonitors", "Ptr", 0, "Ptr", 0, "Ptr", visitMonitor, "Ptr", match)
+    return NumGet(match, "Ptr")
+}
+
+ProbeGlazeMonitor(monitor, _dc, _rect, match) {
+    static info := Buffer(104)
+    static device := Buffer(840)
+    NumPut("UInt", info.Size, info)
+    if !DllCall("User32\GetMonitorInfoW", "Ptr", monitor, "Ptr", info)
+        return true
+    if DllCall("Shcore\GetDpiForMonitor", "Ptr", monitor, "Int", 0, "UInt*", &dpiX := 0, "UInt*", &dpiY := 0)
+        return true
+    Loop {
+        NumPut("UInt", device.Size, device)
+        if !DllCall("User32\EnumDisplayDevicesW", "Ptr", info.Ptr + 40, "UInt", A_Index - 1, "Ptr", device, "UInt", 1)
+            return true
+        if NumGet(device, 324, "UInt") & 1 {
+            NumPut("Ptr", monitor, match)
+            return false
+        }
+    }
+}
 
 Glaze(command) => Run('"' GlazeWM '" command ' command,, "Hide")

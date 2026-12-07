@@ -113,6 +113,8 @@ Prerequisites (pinned): AutoHotkey 2.0.33 (`winget install AutoHotkey.AutoHotkey
 
 From WSL, run `just windows-keyboard`. It stops before copying anything if GlazeWM or Zebar is missing. Otherwise it copies `keyboard.ahk` into the Startup folder so the layer starts at Windows login, copies `omp-fork.ps1` and `workspace-icon.ps1` into `%APPDATA%\dotfiles`, copies the GlazeWM config to `~\.glzr\glazewm\config.yaml`, copies `index.html`, `workspace.js`, and `zpack.json` to `~\.glzr\zebar\workspaces`, reloads GlazeWM's config if GlazeWM is running, and starts the keyboard layer, replacing any running copy.
 
+At Windows login, the Caps layer starts right away. It waits for one active display to settle before starting GlazeWM.
+
 GlazeWM starts the bar when it starts. To refresh an open bar after redeploying, exit Zebar from the tray, then run `zebar start-widget-preset --pack workspaces --widget-name workspaces --preset bar` in a new Windows terminal.
 
 If you previously applied `nvim/caps-to-escape.reg`, apply `nvim/caps-to-escape-undo.reg` as administrator and restart Windows so AutoHotkey can see Caps Lock.
