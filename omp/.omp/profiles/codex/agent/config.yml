@@ -47,7 +47,7 @@ retry:
       - openai-codex/gpt-6-luna:max
     openai-codex/gpt-6-luna:
       - openai-codex/gpt-6.2-sol:medium
-    openai-codex/gpt-6.2-astra:
+    openai-codex/gpt-6.3-astra:
       - openai-codex/gpt-6.2-sol:xhigh
   maxDelayMs: 0
 composer:

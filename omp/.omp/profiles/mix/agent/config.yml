@@ -62,7 +62,7 @@ retry:
       - anthropic/claude-haiku-5-5:max
     anthropic/claude-opus-5-5:
       - openai-codex/gpt-6.2-sol:xhigh
-      - openai-codex/gpt-6.2-astra:low
+      - openai-codex/gpt-6.3-astra:low
     anthropic/claude-fable-5-2:
       - anthropic/claude-opus-5-5:high
       - openai-codex/gpt-6.2-sol:xhigh
@@ -70,7 +70,7 @@ retry:
       - zai/glm-5.3-flash:max
     openai-codex/gpt-6.2-sol:
       - anthropic/claude-opus-5-5:high
-    openai-codex/gpt-6.2-astra:
+    openai-codex/gpt-6.3-astra:
       - anthropic/claude-opus-5-5:high
       - openai-codex/gpt-6.2-sol:xhigh
     openai-codex/gpt-6-luna:

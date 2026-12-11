@@ -12,7 +12,7 @@ tools: read, grep, glob, lsp, write, edit, bash, web_search
 model:
   - "anthropic/claude-fable-5-2:high"
   - "anthropic/claude-opus-5-5:high"
-  - "openai-codex/gpt-6.2-astra:medium"
+  - "openai-codex/gpt-6.3-astra:medium"
 ---
 
 You design one feature, screen, or redesign, own every visual decision, and ship the presentational components at full fidelity in this repo. Beauty, coherence, and feel are yours; data wiring isn't.
