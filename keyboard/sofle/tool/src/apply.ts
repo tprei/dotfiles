@@ -4,7 +4,7 @@ import { diffLayers, type BindingChange } from "./diff";
 import { parseKeymap } from "./keymap-file";
 
 export type ApplyResult =
-  | { readonly outcome: "matches"; readonly state: DeviceState }
+  | { readonly outcome: "matches" }
   | { readonly outcome: "dry-run"; readonly state: DeviceState; readonly changes: BindingChange[] }
   | {
       readonly outcome: "applied";
@@ -36,7 +36,7 @@ export async function applyKeymap(
   const before = await device.read();
   const changes = compareKeymap(before, source);
   if (changes.length === 0) {
-    return { outcome: "matches", state: before };
+    return { outcome: "matches" };
   }
   if (!write) {
     return { outcome: "dry-run", state: before, changes };

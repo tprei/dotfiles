@@ -86,10 +86,9 @@ test("applying backs up the old keymap, writes to the layer's id, and returns th
 
   const result = await applyKeymap(device, vendor, true, backUp);
 
-  expect(result.outcome).toBe("applied");
   expect(calls).toEqual(["backup", "set 10/0", "set 10/11", "set 10/12", "set 10/24", "set 10/54", "set 10/55", "save"]);
   expect(backups).toEqual([stored]);
-  expect(result.state.layers.map((layer) => layer.bindings)).toEqual(
+  expect(result.outcome === "applied" ? result.state.layers.map((layer) => layer.bindings) : []).toEqual(
     parseKeymap(vendor, fixture.behaviors).map((layer) => layer.bindings),
   );
 });

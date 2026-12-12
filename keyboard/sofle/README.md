@@ -28,12 +28,14 @@ The file can also be written back, which is how a rollback or a replay onto a re
 
 ```sh
 just sofle-apply         # dry run: lists the bindings that would change
-just sofle-apply --yes   # writes those bindings, saves, reads the keymap back, compares, records it, and redraws the diagram
+just sofle-apply --yes   # writes those bindings, saves, reads the keymap back, compares, and redraws the diagram
 ```
 
 The read side of the tool has run against this keyboard. The write side has only run against a fake device in the tests, so make your first few changes in Studio and treat the first `--yes` as a trial: start with one binding you can check at once.
 
-`just sofle-diff` compares the file with the keyboard and exits 1 when they differ. Both recipes take `--file PATH`, relative to the repo root. `--yes` first copies the keyboard's current keymap to `~/.local/state/sofle/backup-<timestamp>.keymap`. If a write or the save fails, the tool tells the keyboard to discard what it wrote. To roll back, check out an older `sofle.keymap` (or pass a backup with `--file`) and apply it. Every `--yes` run that verifies ends by writing the keymap it read back from the keyboard to `sofle.keymap`, also when `--file` named another file, so the file, the diagram, and the trainer's `just sync` follow the keyboard after a rollback. Keep notes out of `sofle.keymap`; they don't survive that.
+`just sofle-diff` compares the file with the keyboard and exits 1 when they differ. Both recipes take `--file PATH`, relative to the repo root. Before it writes anything, `--yes` copies the keyboard's current keymap to `~/.local/state/sofle/backup-<timestamp>.keymap`. If a write or the save fails, the tool tells the keyboard to discard what it wrote. After a verified apply of `sofle.keymap` the tool rewrites that file with canonical key names, so keep notes out of it.
+
+To roll back, check out an older `sofle.keymap` and apply it. You can also apply a backup directly with `--file`. The tool then leaves `sofle.keymap` alone, because it may hold edits you haven't committed, so that file, the diagram, and the trainer still describe the old keymap. Run `just sofle-dump` afterwards to record what the keyboard holds, then `just sync` in the trainer.
 
 The tool changes key bindings only. It can't add, remove, rename, or reorder layers, change encoders, or touch Bluetooth bonds. It refuses a keyboard whose name isn't `Sofle`, and one with unsaved ZMK Studio edits. Bindings use ZMK names (`&kp MINUS`, `&mo 1`, `&bt BT_SEL 0`), one canonical name per key; a key code it has no name for is written as a hex literal that applies back unchanged. A key bound to a behavior the tool doesn't know (the encoder behavior, an RGB color command) makes the dump stop with the behavior's name instead of guessing.
 

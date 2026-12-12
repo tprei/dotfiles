@@ -85,11 +85,6 @@ async function writeBackup(state: DeviceState): Promise<string> {
   return path;
 }
 
-async function recordKeymap(state: DeviceState): Promise<void> {
-  await Bun.write(DEFAULT_KEYMAP, formatKeymap(state.layers, state.behaviors));
-  console.log(`Wrote the keyboard's keymap to ${DEFAULT_KEYMAP}.`);
-}
-
 async function runDump(command: DumpCommand): Promise<void> {
   const dir = resolve(command.dir ?? KEYBOARD_DIR);
   const keymapPath = join(dir, "sofle.keymap");
@@ -133,9 +128,6 @@ async function runApply(command: ApplyCommand): Promise<void> {
     switch (result.outcome) {
       case "matches":
         console.log(`Keyboard already matches ${file}.`);
-        if (command.yes) {
-          await recordKeymap(result.state);
-        }
         return;
       case "dry-run":
         printChanges(result.changes, result.state.behaviors);
@@ -148,7 +140,12 @@ async function runApply(command: ApplyCommand): Promise<void> {
         return;
       case "applied":
         console.log(`Applied ${result.changes.length} binding(s). Backup: ${result.backupPath}.`);
-        await recordKeymap(result.state);
+        if (file === DEFAULT_KEYMAP) {
+          await Bun.write(file, formatKeymap(result.state.layers, result.state.behaviors));
+          console.log(`Rewrote ${file} in canonical form.`);
+        } else {
+          console.log(`${DEFAULT_KEYMAP} still describes the previous keymap. Run \`just sofle-dump\` to record this one.`);
+        }
         return;
     }
   } finally {
