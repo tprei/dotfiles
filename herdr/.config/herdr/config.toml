@@ -16,10 +16,10 @@ shell_mode = "non_login"
 
 [keys]
 prefix = "ctrl+a"
-split_vertical = ["prefix+v", "prefix+minus", "alt+minus"]
-split_horizontal = ["prefix+=", "alt+="]
-help = ["prefix+?", "alt+?", "alt+shift+/"]
-copy_mode = ["prefix+[", "alt+]", "alt+}", "alt+{", "alt+shift+[", "alt+shift+]"]
+split_vertical = ["prefix+v", "prefix+minus", "alt+minus", "alt+v"]
+split_horizontal = ["prefix+=", "alt+=", "alt+s"]
+help = ["prefix+?", "alt+?", "alt+shift+/", "alt+shift+h"]
+copy_mode = ["prefix+[", "alt+]", "alt+}", "alt+{", "alt+shift+[", "alt+shift+]", "alt+y"]
 next_tab = ["prefix+n", "alt+n", "alt+j"]
 previous_tab = ["prefix+p", "alt+p", "alt+k"]
 close_pane = "prefix+x"
