@@ -114,7 +114,7 @@ sofle-diff *args:
     bun install --frozen-lockfile --cwd keyboard/sofle/tool
     bun keyboard/sofle/tool/src/cli.ts diff "$@"
 
-# Dry-run keyboard/sofle/sofle.keymap against the Sofle over USB. Without --yes it only prints the changes; with --yes it writes and saves the changed bindings to the keyboard, then redraws the diagram. WSL only.
+# Dry-run keyboard/sofle/sofle.keymap (or --file PATH) against the Sofle over USB. Without --yes it only prints the changes; with --yes it writes and saves the changed bindings to the keyboard, records the keymap it reads back in sofle.keymap, and redraws the diagram. WSL only.
 [positional-arguments]
 sofle-apply *args:
     #!/usr/bin/env bash

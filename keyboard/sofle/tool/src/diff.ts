@@ -2,6 +2,7 @@ import { formatBinding, type Behavior, type Binding, type Layer } from "./codec"
 import { SOFLE_ROWS } from "./keymap-file";
 
 export type BindingChange = {
+  readonly layerId: number;
   readonly layerIndex: number;
   readonly layerName: string;
   readonly keyPosition: number;
@@ -46,6 +47,7 @@ export function diffLayers(from: readonly Layer[], to: readonly Layer[]): Bindin
         (after.behaviorId !== before.behaviorId || after.param1 !== before.param1 || after.param2 !== before.param2)
       ) {
         changes.push({
+          layerId: source.id,
           layerIndex,
           layerName: source.name,
           keyPosition,

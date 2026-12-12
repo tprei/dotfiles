@@ -2,11 +2,11 @@ import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { writeChanges } from "./apply";
+import { applyKeymap, compareKeymap } from "./apply";
 import type { Behavior } from "./codec";
 import { findPort, openDevice, type Device, type DeviceState } from "./device";
-import { diffLayers, formatChange, type BindingChange } from "./diff";
-import { formatKeymap, parseKeymap } from "./keymap-file";
+import { formatChange, type BindingChange } from "./diff";
+import { formatKeymap } from "./keymap-file";
 
 const KEYBOARD_DIR = resolve(import.meta.dir, "..", "..");
 const DEFAULT_KEYMAP = join(KEYBOARD_DIR, "sofle.keymap");
@@ -62,11 +62,6 @@ async function connect(port: string | undefined): Promise<Device> {
   return openDevice(port ?? (await findPort()));
 }
 
-function compare(state: DeviceState, source: string): BindingChange[] {
-  const stored = parseKeymap(formatKeymap(state.layers, state.behaviors), state.behaviors);
-  return diffLayers(stored, parseKeymap(source, state.behaviors));
-}
-
 function printChanges(changes: readonly BindingChange[], behaviors: Behavior[]): void {
   for (const change of changes) {
     console.log(formatChange(change, behaviors));
@@ -86,7 +81,13 @@ async function writeBackup(state: DeviceState): Promise<string> {
   await mkdir(dir, { recursive: true });
   const path = join(dir, `backup-${timestamp(new Date())}.keymap`);
   await Bun.write(path, formatKeymap(state.layers, state.behaviors));
+  console.log(`Backup written to ${path}.`);
   return path;
+}
+
+async function recordKeymap(state: DeviceState): Promise<void> {
+  await Bun.write(DEFAULT_KEYMAP, formatKeymap(state.layers, state.behaviors));
+  console.log(`Wrote the keyboard's keymap to ${DEFAULT_KEYMAP}.`);
 }
 
 async function runDump(command: DumpCommand): Promise<void> {
@@ -111,7 +112,7 @@ async function runDiff(command: DiffCommand): Promise<void> {
   const device = await connect(command.port);
   try {
     const state = await device.read();
-    const changes = compare(state, source);
+    const changes = compareKeymap(state, source);
     if (changes.length === 0) {
       console.log(`Keyboard matches ${file}.`);
       return;
@@ -128,32 +129,27 @@ async function runApply(command: ApplyCommand): Promise<void> {
   const source = await Bun.file(file).text();
   const device = await connect(command.port);
   try {
-    const before = await device.read();
-    const changes = compare(before, source);
-    if (changes.length === 0) {
-      console.log(`Keyboard already matches ${file}.`);
-      return;
-    }
-    if (!command.yes) {
-      printChanges(changes, before.behaviors);
-      console.log(`Dry run. Re-run with --yes to write ${changes.length} binding(s) to the keyboard.`);
-      return;
-    }
-    const backupPath = await writeBackup(before);
-    console.log(`Backup written to ${backupPath}.`);
-    await writeChanges(device, changes);
-    const after = await device.read();
-    const remaining = compare(after, source);
-    if (remaining.length > 0) {
-      printChanges(remaining, after.behaviors);
-      console.log("Verification failed.");
-      process.exitCode = 1;
-      return;
-    }
-    console.log(`Applied ${changes.length} binding(s). Backup: ${backupPath}.`);
-    if (file === DEFAULT_KEYMAP) {
-      await Bun.write(file, formatKeymap(after.layers, after.behaviors));
-      console.log(`Rewrote ${file} in canonical form.`);
+    const result = await applyKeymap(device, source, command.yes, writeBackup);
+    switch (result.outcome) {
+      case "matches":
+        console.log(`Keyboard already matches ${file}.`);
+        if (command.yes) {
+          await recordKeymap(result.state);
+        }
+        return;
+      case "dry-run":
+        printChanges(result.changes, result.state.behaviors);
+        console.log(`Dry run. Re-run with --yes to write ${result.changes.length} binding(s) to the keyboard.`);
+        return;
+      case "unverified":
+        printChanges(result.remaining, result.state.behaviors);
+        console.log(`Verification failed. Backup: ${result.backupPath}.`);
+        process.exitCode = 1;
+        return;
+      case "applied":
+        console.log(`Applied ${result.changes.length} binding(s). Backup: ${result.backupPath}.`);
+        await recordKeymap(result.state);
+        return;
     }
   } finally {
     await device.close();
