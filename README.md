@@ -15,6 +15,8 @@ just omp-config-check     # parse configs, compile extensions, check GLM thinkin
 just omp-install          # install or update stock upstream omp from npm
 just raycast-import       # load raycast/settings.json into Raycast (confirm in its dialog)
 just raycast-capture FILE # rebuild raycast/settings.json from a Raycast export
+just sofle-dump           # read the Sofle's keymap over USB into keyboard/sofle/
+just sofle-apply          # dry run of writing keyboard/sofle/sofle.keymap to the keyboard (--yes writes)
 just usage                # provider usage report
 just ci                   # lean CI gate: tests, ruff, shellcheck, config check, secret scan
 ```
@@ -127,6 +129,10 @@ If you previously applied `nvim/caps-to-escape.reg`, apply `nvim/caps-to-escape-
 - Workspaces: 1 Tern, 2 Chrome, 3 Telegram and WhatsApp, 4 Spotify. GlazeWM moves those apps to their workspaces when they open. On this display arrangement, `bind_to_monitor` in `windows/glazewm.yaml` places 1–4 on DISPLAY1 (index 1) and 5–7 on DISPLAY2 (index 0). On another arrangement, run `glazewm query monitors` and adjust those zero-based indexes to match.
 - The `workspaces` Zebar pack (`windows/zebar/workspaces`) draws a 32px strip across the top of every monitor. Each strip shows and controls only its own monitor's workspaces: DISPLAY1 shows 1–4 and DISPLAY2 shows 5–7. Clicking a workspace focuses it. On each strip, the workspace shown on that monitor has an outline, and the focused workspace fills blue. Each occupied workspace names its last-focused app by Windows display name, or by process name when Windows has none, and shows that app's Windows icon when available, even with other apps open. Empty workspaces show only their number.
 - GlazeWM ignores the Zebar window and keeps tiled windows below it with a 35px top gap: 32px for the strip plus the existing 3px gap.
+
+## Sofle keyboard
+
+`keyboard/sofle/sofle.keymap` is the Sofle V2's keymap as stored on the keyboard. `just sofle-dump` reads it over USB through the ZMK Studio RPC, `just sofle-diff` compares, and `just sofle-apply --yes` writes changed bindings back, so a layout change is a reviewed commit and a rollback is an older file applied again. Nothing flashes firmware. `keyboard/sofle/README.md` covers the workflow, recovery, what each modifier does per OS, and the layout trials still open; `keyboard/sofle/CHANGELOG.md` records each change.
 
 ## Agents
 

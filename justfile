@@ -98,6 +98,37 @@ windows-keyboard:
     powershell.exe -NoProfile -Command "Start-Process -FilePath '$(wslpath -w "$startup/keyboard.ahk")'"
     echo "installed keyboard.ahk into Startup, GlazeWM config into $glaze, and the Zebar workspaces pack into $zebar_pack"
 
+# Read the Sofle's live keymap over USB through ZMK Studio (read-only) into keyboard/sofle/sofle.keymap and redraw the diagram. WSL only; connect the left half by cable.
+sofle-dump:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bun install --frozen-lockfile --cwd keyboard/sofle/tool
+    bun keyboard/sofle/tool/src/cli.ts dump
+    {{ just_executable() }} sofle-draw
+
+# Show the bindings where the Sofle over USB differs from keyboard/sofle/sofle.keymap (or --file PATH). Read-only; exits 1 when they differ, 2 on an error. WSL only.
+[positional-arguments]
+sofle-diff *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bun install --frozen-lockfile --cwd keyboard/sofle/tool
+    bun keyboard/sofle/tool/src/cli.ts diff "$@"
+
+# Dry-run keyboard/sofle/sofle.keymap against the Sofle over USB. Without --yes it only prints the changes; with --yes it writes and saves the changed bindings to the keyboard. WSL only.
+[positional-arguments]
+sofle-apply *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bun install --frozen-lockfile --cwd keyboard/sofle/tool
+    bun keyboard/sofle/tool/src/cli.ts apply "$@"
+
+# Redraw keyboard/sofle/diagrams/sofle.svg from keyboard/sofle/sofle.keymap with keymap-drawer 0.23.0.
+sofle-draw:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p keyboard/sofle/diagrams
+    uvx --from keymap-drawer==0.23.0 keymap parse -z keyboard/sofle/sofle.keymap | uvx --from keymap-drawer==0.23.0 keymap draw -z sofle -o keyboard/sofle/diagrams/sofle.svg -
+
 # Open raycast/settings.json in Raycast's Import Settings & Data, which overwrites Raycast's settings and hotkeys with it. Raycast reads an unencrypted .rayconfig as gzipped JSON.
 raycast-import:
     #!/usr/bin/env bash
@@ -193,7 +224,7 @@ ci:
     for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
-    bun test tools/tests
+    bun test tools/tests keyboard/sofle/tool/test
     mapfile -d '' -t tracked < <(git ls-files -z)
     py_files=()
     sh_files=()
