@@ -3,7 +3,7 @@
 #UseHook
 
 A_MenuMaskKey := "vkE8"
-SetCapsLockState "AlwaysOff"
+SetCapsLockState "Off"
 
 GlazeWM := A_ProgramFiles "\glzr.io\GlazeWM\cli\glazewm.exe"
 OmpFork := A_AppData "\dotfiles\omp-fork.ps1"
