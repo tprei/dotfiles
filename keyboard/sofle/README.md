@@ -73,18 +73,21 @@ The Karabiner rules have no device filter, so they apply to the Sofle on a Mac a
 Counted from `sofle.keymap`; the trainer's per-key timings show which ones hurt in practice.
 
 - `_` takes three keys: Shift, Lower, and `X`.
-- `` ` `` is the top-right corner key or Lower plus the Tab key; `~` is Shift plus the corner key.
-- `-`, `=`, and `+` are Lower plus `X`, `Z`, and `C`: thumb and bottom-row fingers of the same hand.
+- `-`, `+`, `=`, `` ` ``, and `~` are Lower plus `Y`, `U`, `I`, `O`, and `P`: left thumb holds Lower, right hand types. `~` is on the pinky.
+- The older positions still work: Lower plus `X`, `Z`, and `C` for `-`, `=`, and `+`, and the top-right corner key for `` ` ``.
 - Backspace is a right-pinky reach above `;`, or Raise plus `'`.
 - Arrows are Raise plus `I`, `J`, `K`, `L`, an inverted T, while Vim and the pane keys use `H`, `J`, `K`, `L`.
-- Lower repeats the number row on `Q` to `P`; those ten slots are free for symbols.
+- Lower repeats `1` to `5` on `Q` to `T`; those five slots are free for symbols.
+
+## Trial in progress
+
+Since 2026-12-12 the right top row of `lower` types `-`, `+`, `=`, `` ` ``, and `~` (see `CHANGELOG.md`). Keep it only if the trainer's timings and your hands agree after a few days. `P` is a pinky key; if `~` there strains, swap it with a key you type less. In Studio's key list, `=` is **Keyboard Equals and Plus**, and `+` is that same key with **L Shift** selected. **Keypad Plus**, **Keypad Equals**, and **Keypad Equal Sign** are different keys: the first dump of this trial had two of them, and the tool shows such a key as a hex code like `&kp 0x00070057`.
 
 ## Trials not applied yet
 
 Try one at a time: set the keys in ZMK Studio, check that each one types what you expect on Windows and macOS, then run `just sofle-dump` here and `just sync` in the trainer. Type on it for a few days and keep it only if the trainer's timings and your hands agree. The binding names below are what the dump will show.
 
-1. Symbols on the right top row of `lower` (left thumb holds Lower, right hand types): in the `lower` layer set the `Y`, `U`, `I`, `O`, `P` positions, now `6 7 8 9 0`, to `-`, `=`, `+`, `` ` ``, `~` (`&kp MINUS &kp EQUAL &kp PLUS &kp GRAVE &kp TILDE`). The old positions stay, so nothing is lost. `P` is a pinky key; if `~` there strains, swap it with a key you type less.
-2. Underscore without Shift: put `_` (`&kp UNDER`) on a free `lower` slot under a strong finger, for example the `T` position, now `5`.
-3. Thumb Backspace, reversible form: in `lower`, set the right inner thumb, now transparent and so Enter, to Backspace (`&kp BSPC`). Left thumb holds Lower, right thumb taps Backspace, and the base layer stays as it is on every other keyboard you use.
-4. Thumb Backspace, full swap: in `default`, set the right inner thumb to Backspace and the key above `;` to Enter (`&kp RET`). More comfortable for long edits, but Enter moves away from where a laptop has it.
-5. Arrows on `H`, `J`, `K`, `L` in `raise`: move Left, Down, Up, Right there and put Page Up and Page Down on `Y` and `N`, with Home and End on `U` and `O`.
+1. Underscore without Shift: put `_` (`&kp UNDER`) on a free `lower` slot under a strong finger, for example the `T` position, now `5`.
+2. Thumb Backspace, reversible form: in `lower`, set the right inner thumb, now transparent and so Enter, to Backspace (`&kp BSPC`). Left thumb holds Lower, right thumb taps Backspace, and the base layer stays as it is on every other keyboard you use.
+3. Thumb Backspace, full swap: in `default`, set the right inner thumb to Backspace and the key above `;` to Enter (`&kp RET`). More comfortable for long edits, but Enter moves away from where a laptop has it, and the old Backspace reflex then presses Enter.
+4. Arrows on `H`, `J`, `K`, `L` in `raise`: move Left, Down, Up, Right there and put Page Up and Page Down on `Y` and `N`, with Home and End on `U` and `O`.
