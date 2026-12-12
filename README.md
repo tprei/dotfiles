@@ -132,7 +132,7 @@ If you previously applied `nvim/caps-to-escape.reg`, apply `nvim/caps-to-escape-
 
 ## Sofle keyboard
 
-`keyboard/sofle/sofle.keymap` is the Sofle V2's keymap as stored on the keyboard. `just sofle-dump` reads it over USB through the ZMK Studio RPC, `just sofle-diff` compares, and `just sofle-apply --yes` writes changed bindings back, so a layout change is a reviewed commit and a rollback is an older file applied again. Nothing flashes firmware. `keyboard/sofle/README.md` covers the workflow, recovery, what each modifier does per OS, and the layout trials still open; `keyboard/sofle/CHANGELOG.md` records each change.
+`keyboard/sofle/sofle.keymap` is the Sofle V2's keymap as stored on the keyboard. Change keys in ZMK Studio, then `just sofle-dump` reads the result over USB through the ZMK Studio RPC so a layout change is a reviewed commit. `just sofle-diff` compares the file with the keyboard, and `just sofle-apply --yes` writes the file's bindings back, so a rollback is an older file applied again. Nothing flashes firmware. `keyboard/sofle/README.md` covers the workflow, recovery, what each modifier does per OS, and the layout trials still open; `keyboard/sofle/CHANGELOG.md` records each change.
 
 ## Agents
 

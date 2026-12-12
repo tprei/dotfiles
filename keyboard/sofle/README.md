@@ -17,19 +17,21 @@ The Mechboards wireless Sofle V2 runs ZMK with ZMK Studio enabled. `sofle.keymap
 
 The left half must be on a USB cable to the Windows PC, the recipes run in WSL, and no browser tab may have ZMK Studio connected (the serial port is exclusive).
 
-Either edit in ZMK Studio, then record it:
+ZMK Studio is the way to change keys. Edit and save there, type on the change on each OS you use, then record it:
 
 ```sh
 just sofle-dump          # keyboard -> sofle.keymap, physical-layout.json, diagrams/sofle.svg
 git diff keyboard/sofle  # review, add a CHANGELOG entry, commit
 ```
 
-Or edit `sofle.keymap`, then write it:
+The file can also be written back, which is how a rollback or a replay onto a reset keyboard works without clicking through Studio:
 
 ```sh
 just sofle-apply         # dry run: lists the bindings that would change
-just sofle-apply --yes   # writes those bindings, saves, then reads the keymap back and compares
+just sofle-apply --yes   # writes those bindings, saves, reads the keymap back, compares, and redraws the diagram
 ```
+
+The read side of the tool has run against this keyboard. The write side has only run against a fake device in the tests, so make your first few changes in Studio and treat the first `--yes` as a trial: start with one binding you can check at once.
 
 `just sofle-diff` compares the file with the keyboard and exits 1 when they differ. Both recipes take `--file PATH`, relative to the repo root. `--yes` first copies the keyboard's current keymap to `~/.local/state/sofle/backup-<timestamp>.keymap`. If a write or the save fails, the tool tells the keyboard to discard what it wrote. To roll back, check out an older `sofle.keymap` (or pass a backup with `--file`) and apply it. After a successful apply of `sofle.keymap` the tool rewrites that file with canonical key names, so keep notes out of it.
 
@@ -77,10 +79,10 @@ Counted from `sofle.keymap`; the trainer's per-key timings show which ones hurt 
 
 ## Trials not applied yet
 
-Apply one at a time, type on it for a few days, and keep it only if the trainer's timings and your hands agree. Each is a small edit to `sofle.keymap` followed by `just sofle-apply --yes`.
+Try one at a time: set the keys in ZMK Studio, check that each one types what you expect on Windows and macOS, then run `just sofle-dump` here and `just sync` in the trainer. Type on it for a few days and keep it only if the trainer's timings and your hands agree. The binding names below are what the dump will show.
 
-1. Symbols on the right top row of `lower` (left thumb holds Lower, right hand types): replace `&kp N6 &kp N7 &kp N8 &kp N9 &kp N0` with `&kp MINUS &kp EQUAL &kp PLUS &kp GRAVE &kp TILDE`. The old positions stay, so nothing is lost. `P` is a pinky key; if `~` there strains, swap it with a key you type less.
-2. Underscore without Shift: put `&kp UNDER` on a free `lower` slot under a strong finger, for example the `T` position (`&kp N5`).
-3. Thumb Backspace, reversible form: bind the right inner thumb on `lower` (now `&trans`, so Enter) to `&kp BSPC`. Left thumb holds Lower, right thumb taps Backspace, and the base layer stays as it is on every other keyboard you use.
-4. Thumb Backspace, full swap: right inner thumb `&kp BSPC`, and `&kp RET` where Backspace is now. More comfortable for long edits, but Enter moves away from where a laptop has it.
+1. Symbols on the right top row of `lower` (left thumb holds Lower, right hand types): in the `lower` layer set the `Y`, `U`, `I`, `O`, `P` positions, now `6 7 8 9 0`, to `-`, `=`, `+`, `` ` ``, `~` (`&kp MINUS &kp EQUAL &kp PLUS &kp GRAVE &kp TILDE`). The old positions stay, so nothing is lost. `P` is a pinky key; if `~` there strains, swap it with a key you type less.
+2. Underscore without Shift: put `_` (`&kp UNDER`) on a free `lower` slot under a strong finger, for example the `T` position, now `5`.
+3. Thumb Backspace, reversible form: in `lower`, set the right inner thumb, now transparent and so Enter, to Backspace (`&kp BSPC`). Left thumb holds Lower, right thumb taps Backspace, and the base layer stays as it is on every other keyboard you use.
+4. Thumb Backspace, full swap: in `default`, set the right inner thumb to Backspace and the key above `;` to Enter (`&kp RET`). More comfortable for long edits, but Enter moves away from where a laptop has it.
 5. Arrows on `H`, `J`, `K`, `L` in `raise`: move Left, Down, Up, Right there and put Page Up and Page Down on `Y` and `N`, with Home and End on `U` and `O`.

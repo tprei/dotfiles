@@ -114,13 +114,18 @@ sofle-diff *args:
     bun install --frozen-lockfile --cwd keyboard/sofle/tool
     bun keyboard/sofle/tool/src/cli.ts diff "$@"
 
-# Dry-run keyboard/sofle/sofle.keymap against the Sofle over USB. Without --yes it only prints the changes; with --yes it writes and saves the changed bindings to the keyboard. WSL only.
+# Dry-run keyboard/sofle/sofle.keymap against the Sofle over USB. Without --yes it only prints the changes; with --yes it writes and saves the changed bindings to the keyboard, then redraws the diagram. WSL only.
 [positional-arguments]
 sofle-apply *args:
     #!/usr/bin/env bash
     set -euo pipefail
     bun install --frozen-lockfile --cwd keyboard/sofle/tool
     bun keyboard/sofle/tool/src/cli.ts apply "$@"
+    for arg in "$@"; do
+        if [[ $arg == --yes ]]; then
+            {{ just_executable() }} sofle-draw
+        fi
+    done
 
 # Redraw keyboard/sofle/diagrams/sofle.svg from keyboard/sofle/sofle.keymap with keymap-drawer 0.23.0.
 sofle-draw:
