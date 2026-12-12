@@ -144,7 +144,8 @@ async function runApply(command: ApplyCommand): Promise<void> {
           await Bun.write(file, formatKeymap(result.state.layers, result.state.behaviors));
           console.log(`Rewrote ${file} in canonical form.`);
         } else {
-          console.log(`${DEFAULT_KEYMAP} still describes the previous keymap. Run \`just sofle-dump\` to record this one.`);
+          console.log(`${DEFAULT_KEYMAP} still describes the previous keymap.`);
+          console.log("`just sofle-dump` records this one and overwrites that file: commit or stash edits to it first.");
         }
         return;
     }
