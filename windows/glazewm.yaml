@@ -75,6 +75,7 @@ window_rules:
       - window_process: { equals: 'POWERPNT' }
         window_class: { not_regex: 'PPTFrameClass' }
       - window_process: { equals: 'zebar' }
+      - window_process: { regex: '^(League ?Client.*|League of Legends|Riot ?Client.*|RiotClientServices)$' }
   - commands: ['move --workspace 1']
     match:
       - window_process: { equals: 'tern' }

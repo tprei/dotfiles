@@ -14,8 +14,18 @@ GroupAdd "Terminals", "ahk_exe WindowsTerminal.exe"
 GroupAdd "Terminals", "ahk_exe alacritty.exe"
 GroupAdd "Terminals", "ahk_exe wezterm-gui.exe"
 
+GroupAdd "Riot", "ahk_exe League of Legends.exe"
+GroupAdd "Riot", "ahk_exe LeagueClient.exe"
+GroupAdd "Riot", "ahk_exe LeagueClientUx.exe"
+GroupAdd "Riot", "ahk_exe LeagueClientUxRender.exe"
+GroupAdd "Riot", "ahk_exe Riot Client.exe"
+GroupAdd "Riot", "ahk_exe RiotClientServices.exe"
+GroupAdd "Riot", "ahk_exe RiotClientUx.exe"
+GroupAdd "Riot", "ahk_exe RiotClientUxRender.exe"
+
 StartGlazeWM()
 
+#HotIf !WinActive("ahk_group Riot")
 *CapsLock::
 {
     global CapsPressedAt
@@ -31,13 +41,14 @@ StartGlazeWM()
     if pressedAt && A_TickCount - pressedAt <= 1000 && A_PriorKey = "CapsLock" && WinActive("ahk_group Terminals")
         Send "{Esc}"
 }
+#HotIf
 
-HotIf (*) => GetKeyState("CapsLock", "P")
+HotIf (*) => GetKeyState("CapsLock", "P") && !WinActive("ahk_group Riot")
 Loop Parse "abcdegimoqrstuvxyz089"
     Hotkey "*" A_LoopField, (*) => ""
 HotIf
 
-#HotIf GetKeyState("CapsLock", "P")
+#HotIf GetKeyState("CapsLock", "P") && !WinActive("ahk_group Riot")
 *f::
 {
     output := A_Temp "\dotfiles-omp-fork-" DllCall("GetCurrentProcessId", "UInt") ".txt"
