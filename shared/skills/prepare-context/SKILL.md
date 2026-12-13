@@ -1,9 +1,30 @@
 ---
 name: prepare-context
-description: Map the smallest relevant set of repo files before planning or implementing. Use when exploring or planning a change.
+description: Map repo files before planning or editing, or give a brief of changed files, failed checks, and log links.
 ---
 
 # Prepare context
+
+## Brief
+
+When asked for a brief or handing check evidence to another agent:
+
+1. Get paths with `git status --short --untracked-files=normal`, or `git diff --name-status <range>` if a range was supplied. Cap either command's output with `| awk 'NR <= 12; END { if (NR > 12) printf "+%d more paths\n", NR - 12 }'`.
+2. Include known failures for this repo and revision. Use the check name, exit code, and full-log path from the completed `off` or `proc://` job, or the `local://` spill. For relevant GitHub CI, query the committed `HEAD` and filter before returning output:
+
+   ```sh
+   set -o pipefail
+   head=$(git rev-parse --verify HEAD) &&
+     gh api --paginate "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" \
+       --jq '.check_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "action_required" or .conclusion == "startup_failure") | [.name, .conclusion, (.details_url // .html_url)] | @tsv' |
+     awk 'NR <= 5; END { if (NR > 5) printf "+%d more failures\n", NR - 5 }'
+   ```
+
+3. Return up to five failures with links and a count of the rest. Label CI findings with the commit they cover. If metadata is absent, say what is unknown. Don't run checks or open logs for a brief.
+
+If a brief is all the user asked for, stop here.
+
+## Map the code
 
 Skip this if the conversation already has the key files and entry points.
 
