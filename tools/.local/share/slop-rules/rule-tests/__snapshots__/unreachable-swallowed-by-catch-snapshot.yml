@@ -1,0 +1,120 @@
+id: unreachable-swallowed-by-catch
+snapshots:
+  "try { await f(); expect.unreachable(); } catch (error) { expect(String(error)).not.toContain(\"secret\"); }":
+    labels:
+    - source: expect.unreachable()
+      style: primary
+      start: 17
+      end: 37
+    - source: catch (error) { expect(String(error)).not.toContain("secret"); }
+      style: secondary
+      start: 41
+      end: 105
+    - source: >-
+        try { await f(); expect.unreachable(); } catch (error) {
+        expect(String(error)).not.toContain("secret"); }
+      style: secondary
+      start: 0
+      end: 105
+    - source: "{ await f(); expect.unreachable(); }"
+      style: secondary
+      start: 4
+      end: 40
+  "try { const r = await f(); if (r.ok) { expect.unreachable(); } } catch (e) { expect(e).toBeInstanceOf(Error); }":
+    labels:
+    - source: expect.unreachable()
+      style: primary
+      start: 39
+      end: 59
+    - source: catch (e) { expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 65
+      end: 111
+    - source: >-
+        try { const r = await f(); if (r.ok) { expect.unreachable(); } } catch (e) {
+        expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 0
+      end: 111
+    - source: "{ const r = await f(); if (r.ok) { expect.unreachable(); } }"
+      style: secondary
+      start: 4
+      end: 64
+  "try { f(); assert.fail(\"x\"); } catch {}":
+    labels:
+    - source: assert.fail("x")
+      style: primary
+      start: 11
+      end: 27
+    - source: catch {}
+      style: secondary
+      start: 31
+      end: 39
+    - source: try { f(); assert.fail("x"); } catch {}
+      style: secondary
+      start: 0
+      end: 39
+    - source: "{ f(); assert.fail(\"x\"); }"
+      style: secondary
+      start: 4
+      end: 30
+  "try { f(); expect.fail(\"should throw\"); } catch (e) { expect(e).toBeInstanceOf(Error); }":
+    labels:
+    - source: expect.fail("should throw")
+      style: primary
+      start: 11
+      end: 38
+    - source: catch (e) { expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 42
+      end: 88
+    - source: >-
+        try { f(); expect.fail("should throw"); } catch (e) {
+        expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 0
+      end: 88
+    - source: "{ f(); expect.fail(\"should throw\"); }"
+      style: secondary
+      start: 4
+      end: 41
+  "try { try { await f(); expect.unreachable(); } finally { cleanup(); } } catch (e) { expect(e).toBeInstanceOf(Error); }":
+    labels:
+    - source: expect.unreachable()
+      style: primary
+      start: 23
+      end: 43
+    - source: catch (e) { expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 72
+      end: 118
+    - source: >-
+        try { try { await f(); expect.unreachable(); } finally { cleanup(); } } catch
+        (e) { expect(e).toBeInstanceOf(Error); }
+      style: secondary
+      start: 0
+      end: 118
+    - source: "{ try { await f(); expect.unreachable(); } finally { cleanup(); } }"
+      style: secondary
+      start: 4
+      end: 71
+  "try { try { await f(); } catch (e) { expect.fail(\"inner\"); } } catch (e) { log(e); }":
+    labels:
+    - source: expect.fail("inner")
+      style: primary
+      start: 37
+      end: 57
+    - source: catch (e) { log(e); }
+      style: secondary
+      start: 63
+      end: 84
+    - source: >-
+        try { try { await f(); } catch (e) { expect.fail("inner"); } } catch (e) {
+        log(e); }
+      style: secondary
+      start: 0
+      end: 84
+    - source: "{ try { await f(); } catch (e) { expect.fail(\"inner\"); } }"
+      style: secondary
+      start: 4
+      end: 62

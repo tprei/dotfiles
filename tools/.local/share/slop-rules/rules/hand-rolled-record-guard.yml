@@ -1,0 +1,11 @@
+id: hand-rolled-record-guard
+language: Tsx
+severity: error
+message: Hand-rolled object shape check; decode data from outside once at the boundary with the repo's schema validator (zod, valibot) and pass the typed value inward.
+rule:
+  any:
+    - pattern: isRecord($$$ARGS)
+    - pattern: typeof $X === "object"
+    - pattern: typeof $X === 'object'
+    - pattern: typeof $X !== "object"
+    - pattern: typeof $X !== 'object'

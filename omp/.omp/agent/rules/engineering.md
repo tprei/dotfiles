@@ -25,3 +25,7 @@ Plans are specs a small model executes without choosing architecture, interfaces
 - No dead code, debug prints, unused imports, or untracked `TODO`s.
 - Prefer `rg`, `fd`, and non-interactive commands.
 - Edit source with `edit`, `ast_edit` for codemods, or `lsp` rename for symbols; never edit source from shell, including heredocs and redirects.
+- A test's expected value is a literal or comes from an independent source, never from the code under test.
+- A test whose assertions can all be skipped (behind an `if`, inside a `catch`, or absent) is a failing test.
+- Code that validates with a decoder uses the decoded value afterwards, never the raw input.
+- Decode data from outside with the repo's schema validator (zod, valibot, pydantic). Never hand-roll `isRecord` or `typeof x === "object"` shape checks.

@@ -1,0 +1,9 @@
+id: cast-through-unknown-or-never
+valid:
+  - 'const a = value as Foo;'
+  - 'const b: unknown = value;'
+  - 'function assertNever(x: never): never { throw new Error(String(x)); }'
+  - 'const c = { a: 1 } satisfies Foo;'
+invalid:
+  - 'const a = value as unknown as Foo;'
+  - 'client.rpc(name, args as never);'

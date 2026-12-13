@@ -1,0 +1,76 @@
+id: conditional-expect-on-visibility
+snapshots:
+  "if (await banner.isHidden()) { await menu.click(); } else { expect(await banner.textContent()).toBe(\"x\"); }":
+    labels:
+    - source: expect(await banner.textContent())
+      style: primary
+      start: 60
+      end: 94
+    - source: banner.isHidden()
+      style: secondary
+      start: 10
+      end: 27
+    - source: >-
+        if (await banner.isHidden()) { await menu.click(); } else { expect(await
+        banner.textContent()).toBe("x"); }
+      style: secondary
+      start: 0
+      end: 107
+  "if (await banner.isVisible()) { await expect.poll(() => banner.count()).toBe(1); }":
+    labels:
+    - source: expect.poll(() => banner.count())
+      style: primary
+      start: 38
+      end: 71
+    - source: banner.isVisible()
+      style: secondary
+      start: 10
+      end: 28
+    - source: >-
+        if (await banner.isVisible()) { await expect.poll(() =>
+        banner.count()).toBe(1); }
+      style: secondary
+      start: 0
+      end: 82
+  "if (await banner.isVisible()) { await expect.soft(banner).toHaveText(\"x\"); }":
+    labels:
+    - source: expect.soft(banner)
+      style: primary
+      start: 38
+      end: 57
+    - source: banner.isVisible()
+      style: secondary
+      start: 10
+      end: 28
+    - source: if (await banner.isVisible()) { await expect.soft(banner).toHaveText("x"); }
+      style: secondary
+      start: 0
+      end: 76
+  "if (await banner.isVisible()) { expect(await banner.textContent()).toBe(\"x\"); }":
+    labels:
+    - source: expect(await banner.textContent())
+      style: primary
+      start: 32
+      end: 66
+    - source: banner.isVisible()
+      style: secondary
+      start: 10
+      end: 28
+    - source: if (await banner.isVisible()) { expect(await banner.textContent()).toBe("x"); }
+      style: secondary
+      start: 0
+      end: 79
+  "if (await page.getByRole(\"radio\", { name: \"Percentual\" }).isVisible().catch(() => false)) { await expect(page.getByText(\"50%\")).toBeVisible(); }":
+    labels:
+    - source: expect(page.getByText("50%"))
+      style: primary
+      start: 98
+      end: 127
+    - source: "page.getByRole(\"radio\", { name: \"Percentual\" }).isVisible()"
+      style: secondary
+      start: 10
+      end: 69
+    - source: "if (await page.getByRole(\"radio\", { name: \"Percentual\" }).isVisible().catch(() => false)) { await expect(page.getByText(\"50%\")).toBeVisible(); }"
+      style: secondary
+      start: 0
+      end: 144

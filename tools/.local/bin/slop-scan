@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+config="$(dirname "$(readlink -f "$0")")/../share/slop-rules/sgconfig.yml"
+options=()
+targets=()
+for arg in "$@"; do
+  case "$arg" in
+    -*) options+=("$arg") ;;
+    *) targets+=("$arg") ;;
+  esac
+done
+if [[ ${#targets[@]} -eq 0 ]]; then
+  targets=(.)
+fi
+status=0
+for target in "${targets[@]}"; do
+  target="$(readlink -f "$target")"
+  if [[ -d $target ]]; then
+    dir="$target"
+  else
+    dir="$(dirname "$target")"
+  fi
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$dir")"
+  if [[ $target == "$root" ]]; then
+    relative=.
+  else
+    relative="${target#"$root"/}"
+  fi
+  (cd "$root" && uvx --from ast-grep-cli@0.51.4 ast-grep scan --config "$config" ${options[@]+"${options[@]}"} "$relative") || status=$?
+done
+exit "$status"

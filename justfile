@@ -222,6 +222,9 @@ private name:
     [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: just private <name> (letters, digits, underscore, hyphen)" >&2; exit 64; }
     exec "{{ justfile_directory() }}/private/$1/bin/launch"
 
+slop-rules-test:
+    uvx --from ast-grep-cli@0.51.4 ast-grep test --config tools/.local/share/slop-rules/sgconfig.yml
+
 # Lean CI gate: Python and Bun tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
@@ -253,6 +256,7 @@ ci:
     uvx ruff@0.17.6 check --isolated --no-cache --select E4,E7,E9,F "${py_files[@]}"
     uvx mypy@2.4.1 --strict --cache-dir=/dev/null tools/.local/share/off/offload
     uvx --from shellcheck-py@0.11.0.1 shellcheck "${sh_files[@]}"
+    {{ just_executable() }} slop-rules-test
     {{ just_executable() }} omp-config-check
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT

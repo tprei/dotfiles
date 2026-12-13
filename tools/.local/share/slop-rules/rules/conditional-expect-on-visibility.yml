@@ -1,0 +1,21 @@
+id: conditional-expect-on-visibility
+language: Tsx
+severity: error
+message: This assertion runs only when an isVisible or isHidden check takes one branch, so the test passes silently on the other; assert the element's visibility unconditionally first.
+rule:
+  any:
+    - pattern: expect($$$ARGS)
+    - pattern: expect.soft($$$ARGS)
+    - pattern: expect.poll($$$ARGS)
+  inside:
+    kind: if_statement
+    stopBy: end
+    has:
+      field: condition
+      stopBy: end
+      matches: visibility-check
+utils:
+  visibility-check:
+    any:
+      - pattern: $LOC.isVisible($$$CHECK)
+      - pattern: $LOC.isHidden($$$CHECK)

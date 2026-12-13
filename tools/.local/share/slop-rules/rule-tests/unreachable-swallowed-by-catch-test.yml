@@ -1,0 +1,16 @@
+id: unreachable-swallowed-by-catch
+valid:
+  - 'await expect(f()).rejects.toThrow();'
+  - 'try { await f(); } catch (e) { expect(e).toBeInstanceOf(E); return; } expect.unreachable("expected E");'
+  - 'try { await f(); expect.unreachable(); } finally { cleanup(); }'
+  - 'try { await f(); } catch (e) { expect(e).toBeInstanceOf(E); } expect.unreachable();'
+  - 'try { await f(); } catch (e) { if (!(e instanceof E)) expect.fail("wrong error"); }'
+  - 'try { await f(); } finally { if (!done) expect.fail("not done"); }'
+  - 'try { await run(function* () { expect.fail("lazy"); }); } catch (e) { expect(e).toBeInstanceOf(E); }'
+invalid:
+  - 'try { await f(); expect.unreachable(); } catch (error) { expect(String(error)).not.toContain("secret"); }'
+  - 'try { f(); expect.fail("should throw"); } catch (e) { expect(e).toBeInstanceOf(Error); }'
+  - 'try { f(); assert.fail("x"); } catch {}'
+  - 'try { const r = await f(); if (r.ok) { expect.unreachable(); } } catch (e) { expect(e).toBeInstanceOf(Error); }'
+  - 'try { try { await f(); expect.unreachable(); } finally { cleanup(); } } catch (e) { expect(e).toBeInstanceOf(Error); }'
+  - 'try { try { await f(); } catch (e) { expect.fail("inner"); } } catch (e) { log(e); }'
