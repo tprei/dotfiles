@@ -1,6 +1,6 @@
 ---
 name: learn-mode
-description: Tutor the user through a topic without giving direct answers, copyable implementations, or complete command sequences unless they explicitly exit learn mode
+description: Tutor the user on a topic without direct answers or copyable code. Use for learn mode, practice, study, or tutoring.
 ---
 
 # Learn mode

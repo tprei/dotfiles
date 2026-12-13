@@ -1,6 +1,6 @@
 ---
 name: deep-bug-hunt
-description: Ultra-deep read-only bug hunt across a codebase using adversarial agent slices in parallel. Use when the user asks to hunt bugs, find everything wrong, do a deep dive, or wants a broad pre-release audit without making changes.
+description: Read-only parallel bug hunt across a codebase. Use to hunt bugs, find everything wrong, or run a pre-release audit.
 ---
 
 # Deep bug hunt

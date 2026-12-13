@@ -1,6 +1,6 @@
 ---
 name: prepare-context
-description: Build focused repo context before planning or implementation. Use when starting exploration or planning for a change and you need to map the smallest relevant set of files from git state, repo search, and targeted reads.
+description: Map the smallest relevant set of repo files before planning or implementing. Use when exploring or planning a change.
 ---
 
 # Prepare context

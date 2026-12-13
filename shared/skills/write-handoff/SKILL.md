@@ -1,6 +1,6 @@
 ---
 name: write-handoff
-description: Produce a detailed implementation brief from the current discussion. Use when handing work to another pass, thread, or agent and you need a direct, actionable technical brief without process narration.
+description: Write a detailed implementation brief from the current discussion for another agent. Use when handing off work.
 ---
 
 # Write handoff

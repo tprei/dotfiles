@@ -1,6 +1,6 @@
 ---
 name: commit-scope
-description: Isolate and commit a safe logical change. Use when the user asks to commit current work, split commit scope, or safely stage only the relevant files before delegating to the git-commit-specialist workflow.
+description: Isolate and commit a safe logical change, staging only in-scope files. Use to commit current work or split commit scope.
 ---
 
 # Commit scope

@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: Audit a repo for slop (lint/typecheck suppressions, advisory CI gates, silenced errors, dead code, debug leftovers, redundant type guards, tautological tests, unconsumed error types and metrics) and remove it by fixing root causes, never by re-suppressing. Use for "deslop", "remove ignores/suppressions", "make mypy/tsc/eslint blocking", or a post-change cleanliness sweep.
+description: Fix slop at root (suppressions, advisory gates, silenced errors, dead code). Use for deslop or blocking tsc/eslint/mypy.
 ---
 
 # Deslop

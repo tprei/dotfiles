@@ -1,6 +1,6 @@
 ---
 name: offload
-description: Run a repo's declared tasks through the off CLI on Sprite workers. Use when a repo has an offload.toml, or before running heavy tests, builds, typechecks, or soak runs. Also use when the user says "offload X".
+description: Run declared tasks via the off CLI on Sprite workers. Use if offload.toml exists, before heavy tests, or to offload X.
 ---
 
 # Offload

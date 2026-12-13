@@ -1,6 +1,6 @@
 ---
 name: add-skill
-description: Scaffold a new shared skill in this dotfiles repo. Use when creating or bootstrapping a reusable skill that should work across Codex, Claude, and Pi.
+description: Scaffold a new shared skill in the dotfiles repo for Codex, Claude, and Pi. Use when creating or bootstrapping a skill.
 ---
 
 # Add skill

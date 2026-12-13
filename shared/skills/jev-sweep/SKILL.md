@@ -1,6 +1,6 @@
 ---
 name: jev-sweep
-description: Classify a repo-wide inventory (suppressions, casts, catches, dead-code findings, review hits) with omp's eval `judge_batch` (jev), audit the verdicts, and land the fixes as a stack of PRs. Use with `jevify`, deslop, or any sweep of 20+ homogeneous hits across a repo.
+description: Classify repo-wide hits with judge_batch, audit verdicts, land PR stacks. Use for jevify, deslop, or 20+ hit sweeps.
 ---
 
 # Jev sweep

@@ -1,6 +1,6 @@
 ---
 name: ci-loop
-description: Get a pushed branch or PR stack to green CI. Watch the checks, read failed logs through `reader`, classify each failure, fix, push, and repeat. Use after pushing, when CI fails, or when asked to babysit CI.
+description: Get a pushed branch or PR stack to green CI by fixing failures. Use after pushing, when CI fails, or to babysit CI.
 ---
 
 # CI loop

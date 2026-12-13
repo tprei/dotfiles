@@ -1,6 +1,6 @@
 ---
 name: resume-work
-description: Resume an ongoing workstream by surfacing recent repo state and next steps. Use when picking up where work left off, onboarding to active repo work, or summarizing what was just done before continuing.
+description: Resume ongoing work from recent repo state and next steps. Use when picking up where work left off or onboarding.
 ---
 
 # Resume work

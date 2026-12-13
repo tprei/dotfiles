@@ -1,6 +1,6 @@
 ---
 name: tern
-description: Tern terminal (Stencil) reference. Use when configuring Tern or writing for it: settings.json, keybinds, keymaps, plugins, Luau window/host plugins, CSS styling, layout, routing, lenses, blocks, remote hosts, or the Surface Protocol.
+description: Tern terminal reference for settings.json, keybinds, plugins, Luau, CSS, remote hosts. Use when configuring Tern.
 ---
 
 # Tern

@@ -1,6 +1,6 @@
 ---
 name: dumb
-description: Explain the full issue from the current thread in concise, friendly, plain language with concrete pointers. Use when the user invokes `$dumb`, asks for an end-to-end explanation, wants the thread simplified, or doesn't want a wall of text.
+description: Explain this thread's full issue concisely in plain language with pointers. Use for $dumb or end-to-end explanations.
 ---
 
 # Dumb

@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: Design, redesign, critique, audit, or polish any visual surface, including web, native and desktop apps, dashboards, generated SVG or PNG reports, games, and terminal UIs. Use before visual edits, even small ones. Skip backend-only work.
+description: Design, critique, or polish visual surfaces (web, native, dashboards, SVG/PNG, games, TUIs). Use before any visual edit.
 ---
 
 # Frontend design

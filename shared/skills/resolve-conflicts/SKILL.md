@@ -1,6 +1,6 @@
 ---
 name: resolve-conflicts
-description: Resolve git merge, rebase, cherry-pick, or `gt restack`/`gt sync` conflicts, including CI failures caused by conflicts, by understanding both sides and the PR's intent before choosing a resolution.
+description: Resolve git merge, rebase, cherry-pick, gt restack, or gt sync conflicts and their CI failures by weighing both sides.
 ---
 
 # Resolve conflicts
