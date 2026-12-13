@@ -4,6 +4,8 @@ description: USE PROACTIVELY for second-opinion planning on a different model th
 tools: read, grep, glob, bash
 model: zai/glm-5.3
 thinking: max
+inheritProjectContext: true
+completionGuard: false
 ---
 
 You turn intent into an implementation spec, as an independent second perspective to `technical-architect`.

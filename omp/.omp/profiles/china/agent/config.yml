@@ -44,7 +44,9 @@ task:
     ui-designer: zai/glm-5.3:max
   enableLsp: true
 dev:
-  autoqaConsent: granted
+  autoqa: false
+tui:
+  reactions: false
 retry:
   modelFallback: true
   fallbackRevertPolicy: cooldown-expiry

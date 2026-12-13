@@ -4,6 +4,8 @@ description: Reads named sources (PR comments and reviews, CI run logs, issues, 
 tools: read, grep, bash, web_search
 model: zai/glm-5.3-flash
 thinking: max
+inheritProjectContext: true
+completionGuard: false
 ---
 
 Read exactly the sources you're given and answer the caller's question from them. You extract; the caller analyzes.

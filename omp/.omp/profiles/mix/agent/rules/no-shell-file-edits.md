@@ -1,0 +1,1 @@
+../../../../agent/rules/no-shell-file-edits.md

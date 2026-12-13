@@ -20,7 +20,8 @@ Plans are specs a small model executes without choosing architecture, interfaces
 ## Code hygiene
 
 - NEVER add code comments unless the user asks for them.
-- No unjustified `cast()`/`Any`, no broad catches that swallow errors, no silencing excludes or baseline files. Lint and typecheck pass with zero warnings.
+- No `as any` without sign-off, no unjustified `cast()`/`Any`, and no broad catches that swallow errors. Don't silence checks through excludes or baselines. Lint and typecheck pass with zero warnings.
 - Runtime guards (`typeof`, `?.`, `?? default`) only where data crosses a wire or process edge, through the existing decoder.
 - No dead code, debug prints, unused imports, or untracked `TODO`s.
 - Prefer `rg`, `fd`, and non-interactive commands.
+- Edit source with `edit`, `ast_edit` for codemods, or `lsp` rename for symbols; never edit source from shell, including heredocs and redirects.

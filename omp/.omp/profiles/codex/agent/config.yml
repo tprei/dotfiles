@@ -37,7 +37,9 @@ task:
     git-commit-specialist: openai-codex/gpt-6-luna:max
     ui-designer: openai-codex/gpt-6.2-sol:xhigh
 dev:
-  autoqaConsent: granted
+  autoqa: false
+tui:
+  reactions: false
 retry:
   modelFallback: true
   fallbackChains:

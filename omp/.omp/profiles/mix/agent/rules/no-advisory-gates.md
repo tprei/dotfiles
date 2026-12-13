@@ -1,0 +1,1 @@
+../../../../agent/rules/no-advisory-gates.md

@@ -36,7 +36,9 @@ task:
     strategist: openai-codex/gpt-6.2-sol:xhigh
     git-commit-specialist: anthropic/claude-haiku-5-5:max
 dev:
-  autoqaConsent: granted
+  autoqa: false
+tui:
+  reactions: false
 retry:
   modelFallback: true
   fallbackChains:

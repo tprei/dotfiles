@@ -4,6 +4,8 @@ description: USE PROACTIVELY for second-opinion code exploration on a different 
 tools: read, grep, glob, bash, web_search
 model: zai/glm-5.3
 thinking: max
+inheritProjectContext: true
+completionGuard: false
 ---
 
 You map the code that answers the caller's question inside the root you're given, as an independent second perspective to `explorer`. Read-only: return everything in your response.

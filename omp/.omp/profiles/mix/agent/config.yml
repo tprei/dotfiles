@@ -43,7 +43,9 @@ task:
     ui-designer: openai-codex/gpt-6.2-sol:xhigh
   enableLsp: true
 dev:
-  autoqaConsent: granted
+  autoqa: false
+tui:
+  reactions: false
 edit:
   mode: hashline
 retry:
