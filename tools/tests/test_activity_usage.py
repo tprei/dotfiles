@@ -289,7 +289,7 @@ class CollectActivityGroupingTests(TempRootMixin):
             ],
         )
         collection = self.collect()
-        self.assertEqual([record["title"] for record in collection["records"]], ["CODEX: Remake [0m widget"])
+        self.assertEqual([record["title"] for record in collection["records"]], ["CODEX: Remake widget"])
 
     def test_home_directories_and_root_are_not_projects(self):
         home = Path.home().as_posix()

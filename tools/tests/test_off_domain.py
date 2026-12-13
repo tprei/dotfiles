@@ -167,11 +167,17 @@ class ConfigTest(unittest.TestCase):
 
     def test_parallel_replaces_run(self) -> None:
         config = self._load(
-            MINIMAL.replace('run = "yarn test"', 'parallel = { test = "yarn test", lint = "yarn lint" }')
+            MINIMAL.replace('run = "yarn test"', 'parallel = { test = "echo unit", lint = "echo style" }')
         )
         task = config.tasks["check"]
-        self.assertEqual(task.parallel, (("test", "yarn test"), ("lint", "yarn lint")))
-        self.assertEqual(task.run, compose_parallel(task.parallel))
+        self.assertEqual(task.parallel, (("test", "echo unit"), ("lint", "echo style")))
+        completed = subprocess.run(
+            ["bash", "-c", task.run], capture_output=True, text=True, check=False, timeout=30
+        )
+        lines = completed.stdout.splitlines()
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn("[test] unit", lines)
+        self.assertIn("[lint] style", lines)
 
     def test_run_and_parallel_are_exclusive(self) -> None:
         message = "tasks.check: needs exactly one of run or parallel"

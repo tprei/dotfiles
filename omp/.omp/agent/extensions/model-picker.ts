@@ -136,7 +136,8 @@ async function pick(pi: ExtensionAPI, ctx: ExtensionContext, items: Model[], foc
 		ctx.ui.notify("No models available — run /setup providers to authenticate.", "warning");
 		return;
 	}
-	const currentSelector = ctx.models.current() ? selector(ctx.models.current() as Model) : undefined;
+	const current = ctx.models.current();
+	const currentSelector = current ? selector(current) : undefined;
 
 	// Fall back to the full selector as the label only when an id collides across providers.
 	const dupes = new Set<string>();

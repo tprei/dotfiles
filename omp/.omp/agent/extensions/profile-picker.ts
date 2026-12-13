@@ -18,12 +18,20 @@ interface Profile {
 	rest: string;
 }
 
-const PROFILES: Record<string, Profile> = {
+type ProfileKey = "cld" | "glm" | "oc" | "gpt";
+
+const PROFILES: Record<ProfileKey, Profile> = {
 	cld: { name: "Claude (Anthropic)", plan: "anthropic/claude-opus-5-5:high", rest: "anthropic/claude-sonnet-5-5:high" },
 	glm: { name: "GLM (Z.AI)",        plan: "zai/glm-5.3:max",          rest: "zai/glm-5.3:max"            },
 	oc:  { name: "OpenCode",          plan: "opencode-go/glm-5.3:high", rest: "opencode-go/deepseek-v4-pro:high" },
 	gpt: { name: "Codex (OpenAI)",    plan: "openai-codex/gpt-6.2-sol:high", rest: "openai-codex/gpt-6-luna:medium" },
 };
+
+function isProfileKey(key: string): key is ProfileKey {
+	return Object.hasOwn(PROFILES, key);
+}
+
+const PROFILE_KEYS = Object.keys(PROFILES).filter(isProfileKey);
 
 /** One-line model summary — provider prefix stripped so it fits the picker column. */
 function summary(p: Profile): string {
@@ -44,9 +52,8 @@ function currentKey(pi: ExtensionAPI): string | undefined {
 	return undefined;
 }
 
-async function apply(pi: ExtensionAPI, ctx: ExtensionContext, key: string): Promise<void> {
+async function apply(pi: ExtensionAPI, ctx: ExtensionContext, key: ProfileKey): Promise<void> {
 	const p = PROFILES[key];
-	if (!p) return;
 
 	const planModel = ctx.models.resolve(p.plan);
 	const restModel = ctx.models.resolve(p.rest);
@@ -87,7 +94,7 @@ async function pick(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const chosen = await ctx.ui.select("Switch profile", options, { initialIndex });
 	if (chosen === undefined) return;
 	const key = chosen.slice(0, chosen.indexOf(" "));
-	if (!PROFILES[key]) return;
+	if (!isProfileKey(key)) return;
 	await apply(pi, ctx, key);
 }
 
@@ -98,7 +105,7 @@ export default function profilePicker(pi: ExtensionAPI) {
 		description: "Switch model-role profile (cld, glm, oc, gpt)",
 		getArgumentCompletions: prefix => {
 			const q = prefix.trim().toLowerCase();
-			const keys = Object.keys(PROFILES).filter(k => k.startsWith(q));
+			const keys = PROFILE_KEYS.filter(k => k.startsWith(q));
 			if (keys.length === 0) return null;
 			return keys.map(k => ({
 				value: k,
@@ -112,11 +119,11 @@ export default function profilePicker(pi: ExtensionAPI) {
 				await pick(pi, ctx);
 				return;
 			}
-			if (PROFILES[q]) {
+			if (isProfileKey(q)) {
 				await apply(pi, ctx, q);
 				return;
 			}
-			const matches = Object.keys(PROFILES).filter(k => k.startsWith(q));
+			const matches = PROFILE_KEYS.filter(k => k.startsWith(q));
 			if (matches.length === 1) {
 				await apply(pi, ctx, matches[0]);
 				return;
