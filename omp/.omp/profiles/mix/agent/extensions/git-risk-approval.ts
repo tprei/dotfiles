@@ -1,0 +1,1 @@
+../../../../agent/extensions/git-risk-approval.ts

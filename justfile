@@ -230,7 +230,8 @@ ci:
     for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
-    bun test tools/tests keyboard/sofle/tool/test
+    bun install --frozen-lockfile --cwd omp-tests
+    bun test tools/tests keyboard/sofle/tool/test omp-tests
     mapfile -d '' -t tracked < <(git ls-files -z)
     py_files=()
     sh_files=()
