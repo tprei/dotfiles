@@ -9,12 +9,14 @@ description: Map repo files before planning or editing, or give a brief of chang
 
 When asked for a brief or handing check evidence to another agent:
 
-1. Get paths with `git status --short --untracked-files=normal`, or `git diff --name-status <range>` if a range was supplied. Cap either command's output with `| awk 'NR <= 12; END { if (NR > 12) printf "+%d more paths\n", NR - 12 }'`.
-2. Include known failures for this repo and revision. Use the check name, exit code, and full-log path from the completed `off` or `proc://` job, or the `local://` spill. For relevant GitHub CI, query the committed `HEAD` and filter before returning output:
+1. Get paths with `git status --short --untracked-files=normal`, or `git diff --name-status <range>` if a two- or three-dot range was supplied. Cap either command's output with `| awk 'NR <= 12; END { if (NR > 12) printf "+%d more paths\n", NR - 12 }'`.
+2. Include known failures for this repo and revision. Use the check name, exit code, and full-log path from the completed `off` or `proc://` job, or the `local://` spill. For GitHub CI, set `range` to the same diff range or leave it unset for a worktree brief. Query the range's right endpoint, using `HEAD` when omitted:
 
    ```sh
    set -o pipefail
-   head=$(git rev-parse --verify HEAD) &&
+   range=${range-}
+   revision=${range##*..}
+   head=$(git rev-parse --verify --end-of-options "${revision:-HEAD}^{commit}") &&
      gh api --paginate "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" \
        --jq '.check_runs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "action_required" or .conclusion == "startup_failure") | [.name, .conclusion, (.details_url // .html_url)] | @tsv' |
      awk 'NR <= 5; END { if (NR > 5) printf "+%d more failures\n", NR - 5 }'
