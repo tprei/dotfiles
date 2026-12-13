@@ -1,0 +1,26 @@
+---
+name: engineering
+description: "Engineering, planning, and code hygiene rules for every agent"
+alwaysApply: true
+---
+
+## Planning
+
+Plans are specs a small model executes without choosing architecture, interfaces, or file placement: exact paths to add, edit, and delete; full types and signatures; step-by-step changes with snippets; every call site and re-export; error handling and edge cases; verification commands with expected results; non-goals. Sequence them into small, testable steps.
+
+## Engineering
+
+- Design around the domain: bounded contexts with explicit boundaries, domain language in names, domain rules in the domain layer.
+- Explicit code and types, no nested ternaries, the repo's existing conventions, nothing speculative.
+- One approach. No "try X, fall back to Y", no compatibility shims. Find the root cause; if you can't, say so.
+- After two failed fixes that share an assumption, test that assumption directly before writing a third.
+- Use official docs and primary sources.
+- Unexpected changes in the repo may belong to the user or another agent. Leave them alone and work around them.
+
+## Code hygiene
+
+- NEVER add code comments unless the user asks for them.
+- No unjustified `cast()`/`Any`, no broad catches that swallow errors, no silencing excludes or baseline files. Lint and typecheck pass with zero warnings.
+- Runtime guards (`typeof`, `?.`, `?? default`) only where data crosses a wire or process edge, through the existing decoder.
+- No dead code, debug prints, unused imports, or untracked `TODO`s.
+- Prefer `rg`, `fd`, and non-interactive commands.
