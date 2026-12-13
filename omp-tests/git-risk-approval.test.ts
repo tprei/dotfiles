@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { ExtensionApprovalAnswer, ExtensionApprovalPrompt } from "@oh-my-pi/pi-coding-agent";
-import { approveGitRisk, gitRisk } from "../../omp/.omp/agent/extensions/git-risk-approval";
+import * as parser from "@oh-my-pi/pi-natives";
+import { approveGitRisk, bashGitRisk, gitRisk } from "../omp/.omp/agent/extensions/git-risk-approval";
 
 type Risk = Parameters<typeof approveGitRisk>[0];
 
@@ -92,6 +93,53 @@ test("asks again on a later call after a once approval", async () => {
 	expect(await approveGitRisk(forcePushOnly, command, cwd, asked.approve)).toBeUndefined();
 	expect(await approveGitRisk(forcePushOnly, command, cwd, asked.approve)).toEqual(blocked);
 	expect(asked.prompts).toHaveLength(2);
+});
+
+describe("full Bash commands through the native parser", () => {
+	const risky: [string, Risk][] = [
+		["git -C repo commit --no-verify -m 'test'", skipHooksOnly],
+		["git commit -m '' --no-verify", skipHooksOnly],
+		["git commit -nm 'test'", skipHooksOnly],
+		["printf 'git commit --no-verify'; (git push --force origin topic)", forcePushOnly],
+		["git push origin +HEAD:refs/heads/topic", forcePushOnly],
+		["git push --force-with-lease --no-verify origin HEAD", skipHooksOnly],
+		["printf '%s' \"$(git push --force origin topic)\"", forcePushOnly],
+		["/usr/bin/git push -f origin topic", forcePushOnly],
+		["git push >/tmp/push.log --force origin main", forcePushOnly],
+		["git commit -m x 2>&1 --no-verify", skipHooksOnly],
+		["time git push -f origin main", forcePushOnly],
+		["for b in a b; do git push -f origin \"$b\"; done", forcePushOnly],
+		["git commit --no-verify -m x && git push -f", skipHooksAndForcePush],
+	];
+	const safe = [
+		"git commit -m '--no-verify'",
+		"git commit -m 'mentions --no-verify (no hook bypass)'",
+		"git commit -mn",
+		"git status && git push --force-with-lease origin HEAD",
+		"printf 'git commit --no-verify'; git push --force-with-lease origin HEAD",
+		"git commit -m 'fix; git push -f' >/tmp/log",
+		"git push --force-with-lease origin HEAD >/tmp/log 2>&1",
+		"git commit -m \"$(cat <<'EOF'\nfix: thing\n\nbody --no-verify -n\nEOF\n)\"",
+		"git commit -F - <<'EOF'\nmsg --no-verify\nEOF",
+		"for b in a b; do git push origin \"$b\"; done",
+		"while read -r sha; do git show \"$sha\"; done < <(git rev-list HEAD)",
+		"if git diff --quiet; then git commit -am x; fi",
+		"git log --oneline | while read -r l; do echo \"$l\"; done",
+		"git push origin \"$(git branch --show-current)\"",
+		"echo 'unbalanced",
+	];
+
+	test.each(risky)("flags %p", async (command, risk) => {
+		expect(await bashGitRisk(command, parser)).toEqual(risk);
+	});
+
+	test.each(safe)("allows %p", async (command) => {
+		expect(await bashGitRisk(command, parser)).toBeUndefined();
+	});
+
+	test("refuses unparseable Bash that mentions git", async () => {
+		expect(await bashGitRisk("git commit -m 'unbalanced", parser)).toBe("unparsed");
+	});
 });
 
 test("blocks when no approval dialog is available", async () => {

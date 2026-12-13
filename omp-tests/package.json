@@ -1,0 +1,8 @@
+{
+  "name": "omp-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@oh-my-pi/pi-natives": "19.5.1"
+  }
+}

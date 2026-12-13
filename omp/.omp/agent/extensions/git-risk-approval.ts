@@ -1,7 +1,9 @@
 import type { ExtensionAPI, ExtensionApprovalAnswer, ExtensionApprovalPrompt } from "@oh-my-pi/pi-coding-agent";
+import type * as Natives from "@oh-my-pi/pi-natives";
 import { basename } from "node:path";
 
 export type GitRisk = { skipHooks: boolean; forcePush: boolean };
+export type BashParser = Pick<typeof Natives, "analyzeBashApproval" | "astMatch">;
 
 type Block = { block: true; reason: string };
 type Approve = (prompt: ExtensionApprovalPrompt) => Promise<ExtensionApprovalAnswer>;
@@ -114,47 +116,52 @@ export async function approveGitRisk(risk: GitRisk, command: string, cwd: string
 	return { block: true, reason };
 }
 
-export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
-	const { analyzeBashApproval, astMatch } = await import("@oh-my-pi/pi-natives");
-	pi.on("tool_call", async (event, ctx) => {
-		if (event.toolName !== "bash" || typeof event.input.command !== "string") return;
-		const command = event.input.command;
-		const mentionsGit = /\bgit\b/.test(command);
-		let skipHooks = false;
-		let forcePush = false;
-		const exact = new Set<string>();
-		const limit = 128;
-		try {
-			const whole = analyzeBashApproval(command);
-			if (!whole.valid || whole.restrictionIncomplete) return mentionsGit ? PARSE_BLOCK : undefined;
-			for (let offset = 0, total = limit; offset < total; offset += limit) {
-				const result = await astMatch({ source: command, lang: "bash", patterns: COMMAND_PATTERNS, limit, offset });
-				if (result.parseErrors?.length) return mentionsGit ? PARSE_BLOCK : undefined;
-				total = result.totalMatches;
-				for (const match of result.matches) {
-					const argv = analyzeBashApproval(match.text).single?.argv;
-					if (!argv) continue;
-					exact.add(argv.join(" "));
-					const found = gitRisk(argv);
-					if (!found) continue;
-					skipHooks ||= found.skipHooks;
-					forcePush ||= found.forcePush;
-				}
-			}
-			for (const segment of whole.restrictionSegments) {
-				if (exact.has(segment)) continue;
-				const argv = analyzeBashApproval(segment).single?.argv;
-				const found = argv && gitRisk(argv);
+export async function bashGitRisk(command: string, parser: BashParser): Promise<GitRisk | "unparsed" | undefined> {
+	const unparsed = /\bgit\b/.test(command) ? "unparsed" : undefined;
+	let skipHooks = false;
+	let forcePush = false;
+	const exact = new Set<string>();
+	const limit = 128;
+	try {
+		const whole = parser.analyzeBashApproval(command);
+		if (!whole.valid || whole.restrictionIncomplete) return unparsed;
+		for (let offset = 0, total = limit; offset < total; offset += limit) {
+			const result = await parser.astMatch({ source: command, lang: "bash", patterns: COMMAND_PATTERNS, limit, offset });
+			if (result.parseErrors?.length) return unparsed;
+			total = result.totalMatches;
+			for (const match of result.matches) {
+				const argv = parser.analyzeBashApproval(match.text).single?.argv;
+				if (!argv) continue;
+				exact.add(argv.join(" "));
+				const found = gitRisk(argv);
 				if (!found) continue;
 				skipHooks ||= found.skipHooks;
 				forcePush ||= found.forcePush;
 			}
-		} catch {
-			return mentionsGit ? PARSE_BLOCK : undefined;
 		}
-		if (skipHooks || forcePush) {
-			const approve = ctx.hasUI ? ctx.ui.approve?.bind(ctx.ui) : undefined;
-			return approveGitRisk({ skipHooks, forcePush }, command, ctx.cwd, approve);
+		for (const segment of whole.restrictionSegments) {
+			if (exact.has(segment)) continue;
+			const argv = parser.analyzeBashApproval(segment).single?.argv;
+			const found = argv && gitRisk(argv);
+			if (!found) continue;
+			skipHooks ||= found.skipHooks;
+			forcePush ||= found.forcePush;
 		}
+	} catch {
+		return unparsed;
+	}
+	if (skipHooks || forcePush) return { skipHooks, forcePush };
+}
+
+export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
+	const parser = await import("@oh-my-pi/pi-natives");
+	pi.on("tool_call", async (event, ctx) => {
+		if (event.toolName !== "bash" || typeof event.input.command !== "string") return;
+		const command = event.input.command;
+		const risk = await bashGitRisk(command, parser);
+		if (risk === "unparsed") return PARSE_BLOCK;
+		if (!risk) return;
+		const approve = ctx.hasUI ? ctx.ui.approve?.bind(ctx.ui) : undefined;
+		return approveGitRisk(risk, command, ctx.cwd, approve);
 	});
 }
