@@ -43,6 +43,7 @@ test("flags unconditional force pushes", () => {
 	expect(gitRisk(["git", "push", "--repo=origin", "--force"])).toEqual(forcePushOnly);
 	expect(gitRisk(["git", "push", "--", "origin", "+main"])).toEqual(forcePushOnly);
 	expect(gitRisk(["git", "push", "--mirror", "origin"])).toEqual(forcePushOnly);
+	expect(gitRisk(["git", "push", "--mirro", "origin"])).toEqual(forcePushOnly);
 	expect(gitRisk(["git", "push", "--force-with-lease", "--force", "origin", "feature"])).toEqual(forcePushOnly);
 });
 
@@ -53,6 +54,7 @@ test("ignores option-like data, quoted text, and non-force operands", () => {
 	expect(gitRisk(["git", "commit", "-m--no-verify"])).toBeUndefined();
 	expect(gitRisk(["git", "commit", "-mn"])).toBeUndefined();
 	expect(gitRisk(["git", "commit", "-Sn"])).toBeUndefined();
+	expect(gitRisk(["git", "commit", "-uno", "-m", "x"])).toBeUndefined();
 	expect(gitRisk(["git", "commit", "--", "--no-verify"])).toBeUndefined();
 	expect(gitRisk(["git", "push", "-n", "origin", "main"])).toBeUndefined();
 	expect(gitRisk(["git", "push", "-o", "--force", "origin", "main"])).toBeUndefined();

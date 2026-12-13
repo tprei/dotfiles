@@ -71,7 +71,7 @@ export function gitRisk(argv: readonly string[]): GitRisk | undefined {
 		} else if (options && arg.startsWith("--")) {
 			if (Object.hasOwn(longValues, arg)) index++;
 			else if (arg.startsWith("--no-ver") && "--no-verify".startsWith(arg)) skipHooks = true;
-			else if (verb === "push" && (arg === "--force" || arg === "--mirror")) forcePush = true;
+			else if (verb === "push" && (arg === "--force" || (arg.length >= 3 && "--mirror".startsWith(arg)))) forcePush = true;
 		} else if (options && arg.startsWith("-") && arg.length > 1) {
 			for (let short = 1; short < arg.length; short++) {
 				const flag = arg[short];
@@ -79,7 +79,7 @@ export function gitRisk(argv: readonly string[]): GitRisk | undefined {
 					if (short === arg.length - 1) index++;
 					break;
 				}
-				if (verb === "commit" && flag === "S") break;
+				if (verb === "commit" && (flag === "S" || flag === "u")) break;
 				if (verb === "commit" && flag === "n") skipHooks = true;
 				if (verb === "push" && flag === "f") forcePush = true;
 			}
@@ -119,26 +119,38 @@ export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash" || typeof event.input.command !== "string") return;
 		const command = event.input.command;
+		const mentionsGit = /\bgit\b/.test(command);
 		let skipHooks = false;
 		let forcePush = false;
+		const exact = new Set<string>();
 		const limit = 128;
 		try {
+			const whole = analyzeBashApproval(command);
+			if (!whole.valid || whole.restrictionIncomplete) return mentionsGit ? PARSE_BLOCK : undefined;
 			for (let offset = 0, total = limit; offset < total; offset += limit) {
 				const result = await astMatch({ source: command, lang: "bash", patterns: COMMAND_PATTERNS, limit, offset });
-				if (result.parseErrors?.length) return PARSE_BLOCK;
+				if (result.parseErrors?.length) return mentionsGit ? PARSE_BLOCK : undefined;
 				total = result.totalMatches;
 				for (const match of result.matches) {
-					const { single } = analyzeBashApproval(match.text);
-					if (!single) continue;
-					const found = gitRisk(single.argv);
+					const argv = analyzeBashApproval(match.text).single?.argv;
+					if (!argv) continue;
+					exact.add(argv.join(" "));
+					const found = gitRisk(argv);
 					if (!found) continue;
 					skipHooks ||= found.skipHooks;
 					forcePush ||= found.forcePush;
 				}
-				if (skipHooks && forcePush) break;
+			}
+			for (const segment of whole.restrictionSegments) {
+				if (exact.has(segment)) continue;
+				const argv = analyzeBashApproval(segment).single?.argv;
+				const found = argv && gitRisk(argv);
+				if (!found) continue;
+				skipHooks ||= found.skipHooks;
+				forcePush ||= found.forcePush;
 			}
 		} catch {
-			return PARSE_BLOCK;
+			return mentionsGit ? PARSE_BLOCK : undefined;
 		}
 		if (skipHooks || forcePush) {
 			const approve = ctx.hasUI ? ctx.ui.approve?.bind(ctx.ui) : undefined;
