@@ -30,7 +30,6 @@ task:
     - scout
     - sonic
   agentModelOverrides:
-    planner: zai/glm-5.3:max
     technical-architect: zai/glm-5.3:max
     strategist: zai/glm-5.3:max
     surveyor: zai/glm-5.3:max
@@ -39,7 +38,6 @@ task:
     reviewer: zai/glm-5.3:max
     enemy: opencode-go/kimi-k3.1-pro:high
     security-reviewer: zai/glm-5.3:max
-    triage: opencode-go/muse-spark-1.3-contributor:minimal
     git-commit-specialist: opencode-go/muse-spark-1.3-contributor:minimal
     task: zai/glm-5.3-flash:max
     ui-implementer: zai/glm-5.3-flash:max

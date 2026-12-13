@@ -1,7 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 const MAX_CONCURRENT_BY_AGENT: Record<string, number> = {
-	investigator: 1,
 	"ui-designer": 1,
 };
 // A tool_call handler that blocks or throws after this one prevents the

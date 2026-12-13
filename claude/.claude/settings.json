@@ -20,7 +20,6 @@
       "mcp__web_reader__*",
       "Read(Plan*)",
       "Agent(explorer)",
-      "Agent(planner)",
       "Agent(technical-architect)",
       "Bash(git status*)",
       "Bash(git diff*)",

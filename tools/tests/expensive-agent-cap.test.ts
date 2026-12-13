@@ -44,17 +44,14 @@ afterEach(async () => {
 	for (const id of calls) await finish(id, { agent: "ui-designer", task: "cleanup" });
 });
 
-test("caps each expensive agent independently and leaves implementers uncapped", async () => {
+test("caps ui-designer and leaves implementers uncapped", async () => {
 	const designer = await call({ agent: "ui-designer", task: "design" });
 	expect(isBlocked(designer.results)).toBe(false);
-	const investigator = await call({ agent: "investigator", task: "investigate" });
-	expect(isBlocked(investigator.results)).toBe(false);
 	const secondDesigner = await call({ agent: "ui-designer", task: "design again" });
 	expect(isBlocked(secondDesigner.results)).toBe(true);
 	const implementers = await call({ tasks: [{ agent: "ui-implementer", task: "wire one" }, { agent: "ui-implementer", task: "wire two" }] });
 	expect(isBlocked(implementers.results)).toBe(false);
 	await finish(designer.id, { agent: "ui-designer", task: "design" });
-	await finish(investigator.id, { agent: "investigator", task: "investigate" });
 	await finish(implementers.id, { tasks: [{ agent: "ui-implementer", task: "wire one" }, { agent: "ui-implementer", task: "wire two" }] });
 });
 

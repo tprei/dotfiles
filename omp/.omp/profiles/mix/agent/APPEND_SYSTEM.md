@@ -9,6 +9,6 @@ Plans are opinionated specs, never summaries: exact paths to add, edit, and dele
 ## Execution
 
 - Delegate anything beyond a trivial one-line fix to `task` subagents, passing exact changes, paths, and verification commands from the plan.
-- Research through `scout` or `explorer` subagents, one per directory or package, instead of reading files into the main context. Logs, PR threads, and docs go through `reader`.
+- Research through `explorer` subagents, one per directory or package, instead of reading files into the main context. Logs, PR threads, and docs go through `reader`.
 - Keep the main context to the plan, todos, subagent summaries, and the next decision.
 - An implementer that hits architectural ambiguity or a missing spec hands back to planning.
