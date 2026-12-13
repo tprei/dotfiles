@@ -17,6 +17,13 @@ Plans are specs a small model executes without choosing architecture, interfaces
 - Use official docs and primary sources.
 - Unexpected changes in the repo may belong to the user or another agent. Leave them alone and work around them.
 
+## Context
+
+- Explore through a subagent when the question can be briefed in a few lines, suits a cheaper model, or splits into parallel parts.
+- Use `checkpoint` before a main-agent detour that depends on what this session already learned and needs many reads; `rewind` with the findings when it ends.
+- One to three quick reads need neither.
+- Fix every finding the post-edit lint reports in files you edit, including old ones.
+
 ## Code hygiene
 
 - NEVER add code comments unless the user asks for them.
