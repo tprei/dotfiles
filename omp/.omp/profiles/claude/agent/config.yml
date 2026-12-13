@@ -37,6 +37,8 @@ task:
     git-commit-specialist: anthropic/claude-haiku-5-5:max
 dev:
   autoqa: false
+checkpoint:
+  enabled: true
 tui:
   reactions: false
 retry:

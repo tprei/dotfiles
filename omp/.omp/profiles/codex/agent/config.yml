@@ -38,6 +38,8 @@ task:
     ui-designer: openai-codex/gpt-6.2-sol:xhigh
 dev:
   autoqa: false
+checkpoint:
+  enabled: true
 tui:
   reactions: false
 retry:
