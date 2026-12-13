@@ -222,6 +222,11 @@ private name:
     [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: just private <name> (letters, digits, underscore, hyphen)" >&2; exit 64; }
     exec "{{ justfile_directory() }}/private/$1/bin/launch"
 
+# Cache the pinned ruff and shellcheck that omp's post-edit lint runs offline.
+lint-tools:
+    uvx ruff@0.17.6 --version
+    uvx --from shellcheck-py@0.11.0.1 shellcheck --version
+
 # Lean CI gate: Python and Bun tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
@@ -230,6 +235,7 @@ ci:
     for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
+    "{{ just_executable() }}" lint-tools
     bun install --frozen-lockfile --cwd omp-tests
     bun test tools/tests keyboard/sofle/tool/test omp-tests
     mapfile -d '' -t tracked < <(git ls-files -z)

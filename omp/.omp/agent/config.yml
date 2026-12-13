@@ -44,6 +44,8 @@ task:
   enableLsp: true
 dev:
   autoqa: false
+checkpoint:
+  enabled: true
 tui:
   reactions: false
 retry:
