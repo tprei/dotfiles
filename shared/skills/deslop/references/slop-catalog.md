@@ -35,6 +35,7 @@ Case-sensitive `rg` regexes. Scan source dirs; exclude `node_modules`, `dist`, `
 | swallowed promise | `\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}\|undefined\|null\|void 0)\s*\)` |
 | every type assertion | `npx -y -p @ast-grep/cli ast-grep run -p '$E as $T' -l ts <absolute root>`, again with `-l tsx`; catches `x as string` on nullables and `data as T`, which no regex above does |
 | non-null assertion | `npx -y -p @ast-grep/cli ast-grep scan --inline-rules '{id: non-null, language: ts, rule: {kind: non_null_expression}}' <absolute root>`, again with `language: tsx` (`npx -p` resolves a relative path from the nearest `package.json`) |
+| structural scan | `slop-scan <paths>` runs the ast-grep rules `unreachable-swallowed-by-catch`, `conditional-expect-on-visibility`, `cast-through-unknown-or-never`, and `hand-rolled-record-guard` on `.ts`, `.tsx`, `.mts`, and `.cts`; with no path it scans `.` |
 
 ## CI / config gates
 

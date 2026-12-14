@@ -1,0 +1,13 @@
+id: hand-rolled-record-guard
+valid:
+  - 'const user = UserSchema.parse(raw);'
+  - 'if (typeof value === "string") { use(value); }'
+  - 'if (value !== null) { use(value); }'
+  - 'if (error instanceof HttpError) { report(error.status); }'
+invalid:
+  - 'if (!isRecord(raw)) return fail(path);'
+  - 'function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }'
+  - "if (typeof raw !== 'object' || raw === null) continue;"
+  - 'if (err && typeof err === "object" && err !== null) { report(err); }'
+  - 'const ok = value !== null && typeof value === "object";'
+  - 'if (value === null || typeof value !== "object") return null;'

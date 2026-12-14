@@ -1,0 +1,26 @@
+id: unreachable-swallowed-by-catch
+language: Tsx
+severity: error
+message: The failure this assertion throws is caught by the surrounding catch clause, so the test fails only if the catch block's own assertions happen to reject it; capture the error and assert on it outside the try block, or use `await expect(promise).rejects`.
+rule:
+  any:
+    - pattern: expect.unreachable($$$ARGS)
+    - pattern: expect.fail($$$ARGS)
+    - pattern: assert.fail($$$ARGS)
+  inside:
+    kind: statement_block
+    inside:
+      kind: try_statement
+      field: body
+      has:
+        field: handler
+        kind: catch_clause
+    stopBy:
+      any:
+        - kind: arrow_function
+        - kind: function_expression
+        - kind: function_declaration
+        - kind: generator_function
+        - kind: generator_function_declaration
+        - kind: method_definition
+        - kind: class_static_block

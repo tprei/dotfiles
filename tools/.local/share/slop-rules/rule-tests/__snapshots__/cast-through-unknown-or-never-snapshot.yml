@@ -1,0 +1,14 @@
+id: cast-through-unknown-or-never
+snapshots:
+  "client.rpc(name, args as never);":
+    labels:
+    - source: args as never
+      style: primary
+      start: 17
+      end: 30
+  const a = value as unknown as Foo;:
+    labels:
+    - source: value as unknown as Foo
+      style: primary
+      start: 10
+      end: 33

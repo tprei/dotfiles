@@ -1,0 +1,38 @@
+id: hand-rolled-record-guard
+snapshots:
+  const ok = value !== null && typeof value === "object";:
+    labels:
+    - source: typeof value === "object"
+      style: primary
+      start: 29
+      end: 54
+  "function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === \"object\" && value !== null && !Array.isArray(value); }":
+    labels:
+    - source: typeof value === "object"
+      style: primary
+      start: 77
+      end: 102
+  if (!isRecord(raw)) return fail(path);:
+    labels:
+    - source: isRecord(raw)
+      style: primary
+      start: 5
+      end: 18
+  "if (err && typeof err === \"object\" && err !== null) { report(err); }":
+    labels:
+    - source: typeof err === "object"
+      style: primary
+      start: 11
+      end: 34
+  if (typeof raw !== 'object' || raw === null) continue;:
+    labels:
+    - source: typeof raw !== 'object'
+      style: primary
+      start: 4
+      end: 27
+  if (value === null || typeof value !== "object") return null;:
+    labels:
+    - source: typeof value !== "object"
+      style: primary
+      start: 22
+      end: 47

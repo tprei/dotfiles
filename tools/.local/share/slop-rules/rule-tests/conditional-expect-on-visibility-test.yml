@@ -1,0 +1,11 @@
+id: conditional-expect-on-visibility
+valid:
+  - 'if (await menuButton.isVisible()) { await menuButton.click(); } await expect(page.getByRole("navigation")).toBeVisible();'
+  - 'await expect(banner).toBeVisible(); expect(await banner.textContent()).toBe("x");'
+  - 'if (isMobile) { await expect(drawer).toBeVisible(); }'
+invalid:
+  - 'if (await page.getByRole("radio", { name: "Percentual" }).isVisible().catch(() => false)) { await expect(page.getByText("50%")).toBeVisible(); }'
+  - 'if (await banner.isVisible()) { expect(await banner.textContent()).toBe("x"); }'
+  - 'if (await banner.isVisible()) { await expect.soft(banner).toHaveText("x"); }'
+  - 'if (await banner.isVisible()) { await expect.poll(() => banner.count()).toBe(1); }'
+  - 'if (await banner.isHidden()) { await menu.click(); } else { expect(await banner.textContent()).toBe("x"); }'

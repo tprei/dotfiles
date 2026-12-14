@@ -23,6 +23,7 @@ run = [
   "uvx ruff@0.17.6 --version",
   "uvx mypy@2.4.1 --version",
   "uvx --from shellcheck-py@0.11.0.1 shellcheck --version",
+  "uvx --from ast-grep-cli@0.51.4 ast-grep --version",
 ]
 
 [tasks.unit]
@@ -66,4 +67,8 @@ uvx --from shellcheck-py@0.11.0.1 shellcheck "${sh[@]}"
 [tasks.omp-config]
 run = "just omp-config-check"
 where = "local"
+timeout = "5m"
+
+[tasks.slop-rules]
+run = "just slop-rules-test"
 timeout = "5m"

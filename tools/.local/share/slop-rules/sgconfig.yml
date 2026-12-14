@@ -1,0 +1,10 @@
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests
+languageGlobs:
+  Tsx:
+    - "*.ts"
+    - "*.tsx"
+    - "*.mts"
+    - "*.cts"

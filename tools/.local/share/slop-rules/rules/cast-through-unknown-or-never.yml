@@ -1,0 +1,17 @@
+id: cast-through-unknown-or-never
+language: Tsx
+severity: error
+message: Casting through unknown or never silently disables type checking for this value; narrow it with a type guard or decode it with a validator instead.
+ignores:
+  - "**/*.test.*"
+  - "**/*.spec.*"
+  - "**/__tests__/**"
+  - "**/__mocks__/**"
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/e2e/**"
+  - "**/*.d.ts"
+rule:
+  any:
+    - pattern: $A as unknown as $T
+    - pattern: $A as never
