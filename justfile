@@ -225,6 +225,11 @@ private name:
 slop-rules-test:
     uvx --from ast-grep-cli@0.51.4 ast-grep test --config tools/.local/share/slop-rules/sgconfig.yml
 
+# Cache the pinned ruff and shellcheck that omp's post-edit lint runs offline.
+lint-tools:
+    uvx ruff@0.17.6 --version
+    uvx --from shellcheck-py@0.11.0.1 shellcheck --version
+
 # Lean CI gate: Python and Bun tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
@@ -233,7 +238,9 @@ ci:
     for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
-    bun test tools/tests keyboard/sofle/tool/test
+    "{{ just_executable() }}" lint-tools
+    bun install --frozen-lockfile --cwd omp-tests
+    bun test tools/tests keyboard/sofle/tool/test omp-tests
     mapfile -d '' -t tracked < <(git ls-files -z)
     py_files=()
     sh_files=()
