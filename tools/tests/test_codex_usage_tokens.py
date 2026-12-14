@@ -2126,9 +2126,43 @@ class WidgetExportTests(TempRootMixin):
         self.assertEqual(manifest["schema"], 2)
         self.assertEqual(set(manifest), {"schema", "generated_at_ms", "lock", "windows", "recent", "usage"})
         self.assertEqual(manifest["generated_at_ms"], FIXED_NOW_MS)
-        self.assertEqual(manifest["lock"], json.loads(json.dumps(dashboard.widget_summary(self.view))))
-        self.assertEqual(manifest["windows"], json.loads(json.dumps(dashboard.windows_summary(self.view))))
-        self.assertEqual(manifest["recent"], json.loads(json.dumps(dashboard.recent_summary(self.view))))
+        self.assertEqual(
+            manifest["lock"],
+            {
+                "updated_ms": FIXED_NOW_MS - 60_000,
+                "issue": None,
+                "focus": {
+                    "provider": "Codex",
+                    "window": "7d",
+                    "used": 24.0,
+                    "state": "on_pace",
+                    "heat": 0,
+                    "projected": 60.0,
+                    "out_ms": None,
+                    "reset_ms": FIXED_NOW_MS + DAY_MS,
+                },
+                "next": [],
+            },
+        )
+        self.assertEqual(
+            manifest["windows"],
+            [
+                {
+                    "provider": "openai-codex",
+                    "account": "",
+                    "label": "7 days",
+                    "short": "7d",
+                    "used": 24.0,
+                    "reset_ms": FIXED_NOW_MS + DAY_MS,
+                    "cutoff_ms": None,
+                    "window_ms": None,
+                    "signal": "normal",
+                    "state": "on_pace",
+                    "projected": 60.0,
+                }
+            ],
+        )
+        self.assertEqual(manifest["recent"], [])
         self.assertIsNone(manifest["usage"])
         self.assertEqual(stat.S_IMODE(self.widget_dir.stat().st_mode), 0o700)
         self.assertEqual(

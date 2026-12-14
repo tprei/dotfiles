@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import unicodedata
 from collections.abc import Iterable, Iterator
@@ -71,12 +72,14 @@ def _count_phrase(count: int, singular: str, plural: str | None = None) -> str:
 
 
 _UNPRINTABLE = frozenset({"Cc", "Co", "Cs"})
+_ANSI_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def _clean_text(value: object, limit: int = _TEXT_MAX_CHARS) -> str | None:
     if not isinstance(value, str):
         return None
-    printable = "".join(" " if unicodedata.category(char) in _UNPRINTABLE else char for char in value)
+    stripped = _ANSI_CSI.sub("", value)
+    printable = "".join(" " if unicodedata.category(char) in _UNPRINTABLE else char for char in stripped)
     text = " ".join(printable.split())
     if not text:
         return None

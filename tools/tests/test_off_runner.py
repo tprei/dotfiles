@@ -414,9 +414,32 @@ class RunnerEndToEndTest(unittest.TestCase):
             self.assertEqual(self.off("run", "ok")[0], 0)
         self.assertIn(["GET", "/checkpoints", self.workers[0]], self.calls()[before:])
 
-    def test_sync_compresses_the_stream(self) -> None:
-        argv = runner.sync_argv(load_config(self.repo), "sh", by_content=False)
-        self.assertEqual(argv[:3], ["rsync", "-a", "-z"])
+    def test_sync_compresses_the_stream_and_feeds_the_file_list(self) -> None:
+        sprites = mock.Mock(spec=Sprites)
+        sprites.rsync_shell.return_value = "sh"
+        calls: list[tuple[list[str], str | None]] = []
+
+        def fake_rsync(argv: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+            calls.append((argv, stdin))
+            return subprocess.CompletedProcess(argv, 0, stdout="Number of regular files transferred: 2\n", stderr="")
+
+        emit = mock.Mock()
+        with mock.patch.object(runner, "_rsync", fake_rsync):
+            runner._sync_up(
+                sprites,
+                load_config(self.repo),
+                "worker",
+                ["package.json", "offload.toml"],
+                emit,
+                by_content=False,
+            )
+        [(argv, stdin)] = calls
+        emit.assert_not_called()
+        self.assertEqual(argv[0], "rsync")
+        self.assertIn("-a", argv)
+        self.assertIn("-z", argv)
+        self.assertIn("--files-from=-", argv)
+        self.assertEqual(stdin, "package.json\0offload.toml")
 
     def test_setup_change_rebuilds_the_worker(self) -> None:
         self.assertEqual(self.off("run", "ok")[0], 0)
