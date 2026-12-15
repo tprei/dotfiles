@@ -1,0 +1,14 @@
+[
+  { "keys": "enter", "action": "copy", "about": "Copy the match and close" },
+  { "keys": "tab", "action": "insert", "about": "Insert the match into the terminal without Enter" },
+  { "keys": "ctrl-o", "action": "open", "about": "Open the match with open" },
+  { "keys": "ctrl-e", "action": "edit", "about": "Edit the match in nvim in a new tab" },
+  { "keys": "ctrl-f", "action": "filter", "about": "Next filter" },
+  { "keys": "ctrl-g", "action": "scope", "about": "Toggle pane and tab scope" },
+  { "keys": "up", "action": "up", "about": "Previous match" },
+  { "keys": "ctrl-p", "action": "up", "about": "Previous match" },
+  { "keys": "down", "action": "down", "about": "Next match" },
+  { "keys": "ctrl-n", "action": "down", "about": "Next match" },
+  { "keys": "ctrl-l", "action": "help", "about": "Show the cheatsheet" },
+  { "keys": "escape", "action": "close", "about": "Close" }
+]

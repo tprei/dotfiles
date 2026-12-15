@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Hub",
+  "palette": [
+    { "title": "New space, named first", "command": "hub.new_space", "words": "create space name" },
+    { "title": "New tab, named first", "command": "hub.new_tab", "words": "create tab name" }
+  ]
+}

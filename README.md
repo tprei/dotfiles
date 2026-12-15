@@ -44,6 +44,11 @@ update omp. Restart running sessions to pick up the new version.
   and JetBrains Mono Nerd Font via Homebrew. Run `just stow sketchybar` and
   `brew services start sketchybar`. Enable **Displays have separate Spaces** for
   multiple displays. `just mac-hide-menu-bar` takes effect at the next login.
+- **Herdr app:** Run `just herdr-app` to link the [keys](herdr-app/keys.json),
+  settings, theme, layout, bufos, and [mods](herdr-app/mods/) into
+  `~/.config/herdr-app`. Edited files don't hot-reload, so run
+  `just herdr-app reload` afterward. `just stow claude` adds the hook that
+  labels Claude terminals for the Reader. See the [mod guide](herdr-app/AGENTS.local.md).
 
 ### Windows and WSL
 

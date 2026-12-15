@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Reader",
+  "focusable": true,
+  "overlay": { "kind": "dialog", "width": 0.92, "height": 0.92 },
+  "palette": [{ "title": "Claude reader", "command": "mod.open", "args": { "name": "claude-reader" }, "words": "claude transcript markdown comments review" }]
+}

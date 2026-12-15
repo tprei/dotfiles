@@ -1,0 +1,15 @@
+[
+  { "keys": "j", "action": "down", "about": "Next annotation" },
+  { "keys": "down", "action": "down", "about": "Next annotation" },
+  { "keys": "k", "action": "up", "about": "Previous annotation" },
+  { "keys": "up", "action": "up", "about": "Previous annotation" },
+  { "keys": "e", "action": "edit", "about": "Edit the note" },
+  { "keys": "x", "action": "delete", "about": "Delete the annotation" },
+  { "keys": "enter", "action": "paste", "about": "Paste all to the prompt" },
+  { "keys": "ctrl-enter", "action": "paste", "about": "Paste all to the prompt" },
+  { "keys": "shift-enter", "action": "send", "about": "Paste all and press Enter" },
+  { "keys": "shift-x", "action": "clear", "about": "Clear all annotations" },
+  { "keys": "?", "action": "help", "about": "Show these keys" },
+  { "keys": "escape", "action": "leave", "about": "Back to the terminal" },
+  { "keys": "q", "action": "leave", "about": "Back to the terminal" }
+]
