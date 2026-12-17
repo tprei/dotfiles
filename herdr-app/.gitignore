@@ -1,0 +1,5 @@
+mods/*/gpui-kit.d.ts
+mods/*/jsconfig.json
+*.error
+themes/atom-one-dark.json
+themes/win98.json

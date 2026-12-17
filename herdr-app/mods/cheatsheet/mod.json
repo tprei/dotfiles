@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "Keys",
+  "overlay": { "kind": "dialog", "width": 680, "height": 0.8 },
+  "palette": [{ "title": "Keys", "command": "mod.open", "args": { "name": "cheatsheet" }, "words": "help shortcuts hotkeys cheatsheet" }]
+}

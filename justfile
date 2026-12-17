@@ -30,6 +30,11 @@ stow pkg="":
 unstow pkg:
     cd "{{ justfile_directory() }}" && stow -D -v -t ~ "{{ pkg }}"
 
+# Link the Herdr desktop app's keys, settings, theme, layout, bufos, and mods into ~/.config/herdr-app one entry at a time, since the app writes its socket and data there; `reload` makes the running app pick up edits.
+[macos]
+herdr-app action="link":
+    herdr-app/setup.sh {{ action }}
+
 # Auto-hide the macOS menu bar so the SketchyBar strip is the only top bar. Takes effect after logging out and back in.
 mac-hide-menu-bar:
     defaults write -g _HIHideMenuBar -bool true
@@ -230,17 +235,18 @@ lint-tools:
     uvx ruff@0.17.6 --version
     uvx --from shellcheck-py@0.11.0.1 shellcheck --version
 
-# Lean CI gate: Python and Bun tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
+# Lean CI gate: Python, Bun, and Node tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ justfile_directory() }}"
-    for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests; do
+    for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests herdr-app/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
     "{{ just_executable() }}" lint-tools
     bun install --frozen-lockfile --cwd omp-tests
     bun test tools/tests keyboard/sofle/tool/test omp-tests
+    node --test herdr-app/tests/*.test.mjs
     mapfile -d '' -t tracked < <(git ls-files -z)
     py_files=()
     sh_files=()

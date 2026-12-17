@@ -88,6 +88,17 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.claude/hooks/herdr-app-session.py",
+            "async": true
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
