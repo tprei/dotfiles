@@ -21,6 +21,25 @@ CREATED = "2026-12-18T10:00:00.000Z"
 ISSUE_URL = "https://linear.app/acme/issue/ENG-1"
 
 
+def history_entry(
+    *,
+    updated: bool | None,
+    editors: list[dict[str, str]] | None,
+    actor: str | None = None,
+    bot: str | None = None,
+) -> dict[str, object]:
+    return {
+        "updatedDescription": updated,
+        "actor": None if actor is None else {"id": actor},
+        "botActor": None if bot is None else {"id": bot},
+        "descriptionUpdatedBy": editors,
+    }
+
+
+def history_page(nodes: list[dict[str, object]], *, has_next: bool, cursor: str | None = None) -> dict[str, object]:
+    return {"nodes": nodes, "pageInfo": {"hasNextPage": has_next, "endCursor": cursor}}
+
+
 @dataclass(frozen=True)
 class Request:
     method: str
@@ -34,6 +53,33 @@ class Reply:
     status: int
     body: bytes = b""
     headers: Mapping[str, str] = field(default_factory=dict)
+
+
+def session_reply(history: Mapping[str, object]) -> Reply:
+    return data_reply(
+        {
+            "agentSession": {
+                "id": "s-1",
+                "status": "active",
+                "creator": {"id": "u-1"},
+                "appUser": {"id": "app-1"},
+                "sourceComment": None,
+                "issue": {
+                    "id": "i-1",
+                    "identifier": "ENG-1",
+                    "title": "Fix",
+                    "description": None,
+                    "url": ISSUE_URL,
+                    "team": {"id": "t-1"},
+                    "project": None,
+                    "labels": {"nodes": []},
+                    "state": {"type": "started"},
+                    "creator": {"id": "u-1"},
+                    "history": history,
+                },
+            }
+        }
+    )
 
 
 @dataclass
@@ -346,7 +392,8 @@ class LinearClientTest(unittest.TestCase):
                                     {"descriptionUpdatedBy": [{"id": "u-1"}, {"id": "u-3"}]},
                                     {"descriptionUpdatedBy": None},
                                     {"descriptionUpdatedBy": [{"id": "u-1"}]},
-                                ]
+                                ],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
                             },
                         },
                     }
@@ -378,6 +425,7 @@ class LinearClientTest(unittest.TestCase):
                 issue_creator_id="u-2",
                 description_editor_ids=("u-1", "u-3"),
                 source_comment_author_id="u-4",
+                description_edits_attributed=True,
             ),
         )
 
@@ -416,7 +464,10 @@ class LinearClientTest(unittest.TestCase):
                             "labels": {"nodes": []},
                             "state": {"type": "backlog"},
                             "creator": None,
-                            "history": {"nodes": []},
+                            "history": {
+                                "nodes": [],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            },
                         },
                     }
                 }
@@ -436,6 +487,7 @@ class LinearClientTest(unittest.TestCase):
                 issue_creator_id=None,
                 description_editor_ids=(),
                 source_comment_author_id=None,
+                description_edits_attributed=True,
             ),
         )
         self.assertEqual(
@@ -460,8 +512,99 @@ class LinearClientTest(unittest.TestCase):
                 issue_creator_id=None,
                 description_editor_ids=(),
                 source_comment_author_id=None,
+                description_edits_attributed=True,
             ),
         )
+
+    def test_fetch_session_reads_later_history_pages(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script(
+            "AgentSession",
+            session_reply(
+                history_page(
+                    [history_entry(updated=True, editors=[{"id": "u-1"}])],
+                    has_next=True,
+                    cursor="cursor-1",
+                )
+            ),
+        )
+        self.router.script(
+            "IssueHistory",
+            data_reply(
+                {
+                    "issue": {
+                        "history": history_page(
+                            [history_entry(updated=True, editors=[{"id": "u-9"}])],
+                            has_next=False,
+                        )
+                    }
+                }
+            ),
+        )
+
+        session = self.make_client().fetch_session("s-1")
+
+        self.assertEqual(session.description_editor_ids, ("u-1", "u-9"))
+        self.assertTrue(session.description_edits_attributed)
+        self.assertEqual(
+            [variables_of(request) for request in self.requests_for("IssueHistory")],
+            [{"id": "i-1", "after": "cursor-1"}],
+        )
+
+    def test_description_edit_by_actor_is_attributed_to_the_actor(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script(
+            "AgentSession",
+            session_reply(
+                history_page([history_entry(updated=True, editors=None, actor="user-9")], has_next=False)
+            ),
+        )
+
+        session = self.make_client().fetch_session("s-1")
+
+        self.assertEqual(session.description_editor_ids, ("user-9",))
+        self.assertTrue(session.description_edits_attributed)
+
+    def test_bot_only_description_edit_is_not_attributed(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script(
+            "AgentSession",
+            session_reply(history_page([history_entry(updated=True, editors=[], bot="bot-1")], has_next=False)),
+        )
+
+        session = self.make_client().fetch_session("s-1")
+
+        self.assertEqual(session.description_editor_ids, ())
+        self.assertFalse(session.description_edits_attributed)
+
+    def test_history_reads_at_most_twenty_pages(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script("AgentSession", session_reply(history_page([], has_next=True, cursor="cursor-1")))
+        self.router.script(
+            "IssueHistory",
+            *(
+                data_reply({"issue": {"history": history_page([], has_next=True, cursor=f"cursor-{page}")}})
+                for page in range(2, 21)
+            ),
+        )
+
+        session = self.make_client().fetch_session("s-1")
+
+        self.assertEqual(len(self.requests_for("AgentSession")), 1)
+        self.assertEqual(len(self.requests_for("IssueHistory")), 19)
+        self.assertFalse(session.description_edits_attributed)
+
+    def test_history_entry_without_description_update_keeps_attribution(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script(
+            "AgentSession",
+            session_reply(history_page([history_entry(updated=None, editors=[])], has_next=False)),
+        )
+
+        session = self.make_client().fetch_session("s-1")
+
+        self.assertEqual(session.description_editor_ids, ())
+        self.assertTrue(session.description_edits_attributed)
 
     def test_fetch_activity_decodes_prompt_author(self) -> None:
         self.router.script("token", token_reply("tok-1"))

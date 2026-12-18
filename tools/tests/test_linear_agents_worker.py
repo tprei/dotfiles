@@ -61,6 +61,7 @@ SESSION = linear_api.SessionInfo(
     issue_creator_id="user-1",
     description_editor_ids=(),
     source_comment_author_id=None,
+    description_edits_attributed=True,
 )
 TOOL_LINE = json.dumps(
     {
@@ -717,6 +718,10 @@ class WorkerTest(unittest.TestCase):
             (
                 replace(SESSION, description_editor_ids=("stranger",)),
                 "the description was edited by someone who is not allowed",
+            ),
+            (
+                replace(SESSION, description_edits_attributed=False),
+                "the description has an edit that cannot be attributed to an allowed user",
             ),
             (
                 replace(

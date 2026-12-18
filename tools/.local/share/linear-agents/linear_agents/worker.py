@@ -495,6 +495,8 @@ class Worker:
             raise Rejected("the issue was created by someone who is not allowed", post=True)
         if any(editor not in self._allowed for editor in session.description_editor_ids):
             raise Rejected("the description was edited by someone who is not allowed", post=True)
+        if not session.description_edits_attributed:
+            raise Rejected("the description has an edit that cannot be attributed to an allowed user", post=True)
         if session.source_comment_body is not None and (
             session.source_comment_author_id is None or session.source_comment_author_id not in self._allowed
         ):

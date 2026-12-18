@@ -20,6 +20,7 @@ RENEW_BEFORE_SECONDS = 86400
 TIMEOUT_SECONDS = 60
 UPLOADS_HOST = "uploads.linear.app"
 CHUNK_BYTES = 65536
+HISTORY_MAX_PAGES = 20
 CACHE_CONTROL = "public, max-age=31536000"
 FORM_HEADERS: Mapping[str, str] = {"Content-Type": "application/x-www-form-urlencoded"}
 
@@ -68,7 +69,14 @@ mutation FileUpload($contentType: String!, $filename: String!, $size: Int!) {
 }
 """
 
-SESSION_QUERY = """
+HISTORY_FRAGMENT = """
+fragment HistoryFields on IssueHistoryConnection {
+  nodes { updatedDescription actor { id } botActor { id } descriptionUpdatedBy { id } }
+  pageInfo { hasNextPage endCursor }
+}
+"""
+
+SESSION_QUERY = HISTORY_FRAGMENT + """
 query AgentSession($id: String!) {
   agentSession(id: $id) {
     id
@@ -87,9 +95,15 @@ query AgentSession($id: String!) {
       labels { nodes { name } }
       state { type }
       creator { id }
-      history(first: 50) { nodes { descriptionUpdatedBy { id } } }
+      history(first: 50) { ...HistoryFields }
     }
   }
+}
+"""
+
+ISSUE_HISTORY_QUERY = HISTORY_FRAGMENT + """
+query IssueHistory($id: String!, $after: String!) {
+  issue(id: $id) { history(first: 50, after: $after) { ...HistoryFields } }
 }
 """
 
@@ -167,6 +181,7 @@ class SessionInfo:
     issue_creator_id: str | None
     description_editor_ids: tuple[str, ...]
     source_comment_author_id: str | None
+    description_edits_attributed: bool
 
 
 @dataclass(frozen=True)
@@ -271,7 +286,29 @@ class LinearClient:
         _require_success(_object(data, "issueUnarchive"), "issueUnarchive")
 
     def fetch_session(self, session_id: str) -> SessionInfo:
-        return _session(_object(self.graphql(SESSION_QUERY, {"id": session_id}), "agentSession"))
+        data = _object(self.graphql(SESSION_QUERY, {"id": session_id}), "agentSession")
+        issue = _optional_object(data, "issue")
+        if issue is None:
+            return _session(data, (), True)
+        history, complete = self._issue_history(_string(issue, "id"), _object(issue, "history"))
+        editor_ids, attributed = _description_editors(history)
+        return _session(data, editor_ids, complete and attributed)
+
+    def _issue_history(self, issue_id: str, first: Mapping[str, object]) -> tuple[list[Mapping[str, object]], bool]:
+        entries: list[Mapping[str, object]] = []
+        page = first
+        pages = 1
+        while True:
+            entries.extend(_objects(page, "nodes"))
+            page_info = _object(page, "pageInfo")
+            if not _bool(page_info, "hasNextPage"):
+                return entries, True
+            if pages == HISTORY_MAX_PAGES:
+                return entries, False
+            cursor = _string(page_info, "endCursor")
+            data = self.graphql(ISSUE_HISTORY_QUERY, {"id": issue_id, "after": cursor})
+            page = _object(_object(data, "issue"), "history")
+            pages += 1
 
     def fetch_activity(self, activity_id: str) -> ActivityInfo:
         node = _object(self.graphql(ACTIVITY_QUERY, {"id": activity_id}), "agentActivity")
@@ -608,7 +645,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
     return min(seconds, MAX_BACKOFF_SECONDS)
 
 
-def _session(data: Mapping[str, object]) -> SessionInfo:
+def _session(data: Mapping[str, object], editor_ids: tuple[str, ...], edits_attributed: bool) -> SessionInfo:
     issue = _optional_object(data, "issue")
     comment = _optional_object(data, "sourceComment")
     return SessionInfo(
@@ -619,18 +656,25 @@ def _session(data: Mapping[str, object]) -> SessionInfo:
         issue=_issue(data),
         source_comment_body=_optional_child_string(data, "sourceComment", "body"),
         issue_creator_id=None if issue is None else _optional_child_string(issue, "creator", "id"),
-        description_editor_ids=() if issue is None else _description_editor_ids(issue),
+        description_editor_ids=editor_ids,
         source_comment_author_id=None if comment is None else _optional_child_string(comment, "user", "id"),
+        description_edits_attributed=edits_attributed,
     )
 
 
-def _description_editor_ids(issue: Mapping[str, object]) -> tuple[str, ...]:
-    editors = [
-        _string(editor, "id")
-        for entry in _objects(_object(issue, "history"), "nodes")
-        for editor in _optional_objects(entry, "descriptionUpdatedBy")
-    ]
-    return tuple(dict.fromkeys(editors))
+def _description_editors(history: Sequence[Mapping[str, object]]) -> tuple[tuple[str, ...], bool]:
+    editors: list[str] = []
+    attributed = True
+    for entry in history:
+        ids = [_string(editor, "id") for editor in _optional_objects(entry, "descriptionUpdatedBy")]
+        if not ids and _optional_bool(entry, "updatedDescription") is True:
+            actor_id = _optional_child_string(entry, "actor", "id")
+            if actor_id is None:
+                attributed = False
+            else:
+                ids = [actor_id]
+        editors.extend(ids)
+    return tuple(dict.fromkeys(editors)), attributed
 
 
 def _issue(session: Mapping[str, object]) -> IssueInfo | None:
@@ -709,6 +753,22 @@ def _optional_string(parent: Mapping[str, object], key: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
+        raise _malformed(key)
+    return value
+
+
+def _bool(parent: Mapping[str, object], key: str) -> bool:
+    value = parent.get(key)
+    if not isinstance(value, bool):
+        raise _malformed(key)
+    return value
+
+
+def _optional_bool(parent: Mapping[str, object], key: str) -> bool | None:
+    value = parent.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, bool):
         raise _malformed(key)
     return value
 
