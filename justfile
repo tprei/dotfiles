@@ -337,8 +337,6 @@ linear-agents-bootstrap:
     omp_version="$(omp --version)"
     omp_version="${omp_version#omp/}"
     tern_bin="$(readlink -f "$(command -v tern)")"
-    git_name="$(git config --global user.name)" || { echo "linear-agents: set git config --global user.name first; agent commits reuse it" >&2; exit 1; }
-    git_email="$(git config --global user.email)" || { echo "linear-agents: set git config --global user.email first; agent commits reuse it" >&2; exit 1; }
     sprite_bin="$(readlink -f "$(command -v sprite)")" || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
     [ -d "$HOME/.sprites" ] && [ -s "$HOME/.config/off/org" ] || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
     id -u linear-worker >/dev/null 2>&1 || sudo useradd --system --shell /usr/sbin/nologin --no-create-home linear-worker
@@ -369,7 +367,7 @@ linear-agents-bootstrap:
         (cd / && sudo -u agent -H sh -c 'umask 077; mkdir -p "$HOME/.config/tern"; cat > "$HOME/.config/tern/authorized_keys"') < "$HOME/.config/tern/authorized_keys"
     fi
     sudo bash "$src/whisper-install.sh" "$whisper_model"
-    (cd / && sudo -u agent -H bash -s -- "$omp_version" "$git_name" "$git_email") < "$src/agent-toolchain.sh"
+    (cd / && sudo -u agent -H bash -s -- "$omp_version") < "$src/agent-toolchain.sh"
     echo "linear-agents: bootstrap done on $box"
 
 # Copies the package to /opt, installs egress rules, sudo rule, AppArmor profile and units, then starts them.
@@ -390,6 +388,10 @@ linear-agents-setup:
     for file in "${credentials[@]}"; do
         sudo test -s "$file" || { echo "linear-agents: $file is missing; write it (root, 0600) before setup" >&2; exit 1; }
     done
+    github_identity="$(cd / && sudo -u agent -H gh api user -q '"\(.login)\t\(.id)+\(.login)@users.noreply.github.com"')" || { echo "linear-agents: agent has no GitHub login; run: sudo -u agent -H gh auth login --with-token" >&2; exit 1; }
+    (cd / && sudo -u agent -H gh auth setup-git)
+    (cd / && sudo -u agent -H git config --global user.name "${github_identity%%$'\t'*}")
+    (cd / && sudo -u agent -H git config --global user.email "${github_identity##*$'\t'}")
     stage="$(mktemp -d)"
     trap 'rm -rf "$stage"' EXIT
     tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=.mypy_cache -C "$src" -cf - . | tar -C "$stage" -xf -
@@ -446,7 +448,7 @@ linear-agents-setup:
     if [ "$box" = openclaw ]; then
         sudo systemctl enable linear-agent-hub.service
         sudo systemctl restart linear-agent-hub.service
-        sudo tailscale funnel --bg --https=10000 http://127.0.0.1:3390
         sudo tailscale serve --bg --https=8445 http://127.0.0.1:3391
+        sudo tailscale funnel --bg --https=10000 http://127.0.0.1:3390
     fi
     echo "linear-agents: setup done on $box"
