@@ -203,6 +203,13 @@ local ICONS: { [string]: string } = {
 	note = svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
 	back = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
 	plus = svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+	branch = svg('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
+	folder = svg(
+		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
+	),
+	folderOpen = svg(
+		'<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>'
+	),
 }
 
 local MORE = "hd/more"
@@ -588,28 +595,54 @@ local function pinned(p: Pass)
 end
 
 local function details(p: Pass, a: Agent, key: string)
-	local facts: { string } = {}
-	if a.fork_of then
-		table.insert(facts, "fork of " .. a.fork_of)
+	local code = a.branch ~= nil or a.pr ~= nil or a.changes ~= nil
+	local run = a.model ~= nil or a.fork_of ~= nil or a.pinned or a.notes > 0
+	if code or run then
+		local m = el(p, key .. "/m", key, "span", { class = "meta" })
+		if code then
+			local c = el(p, m .. "/c", m, "span", { class = "ml ml-code" })
+			local branch = a.branch
+			if branch then
+				el(p, c .. "/b", c, "span", { class = "mb", attrs = { title = branch } })
+				icon(p, c .. "/b/i", c .. "/b", "branch")
+				label(p, c .. "/b/t", c .. "/b", "mt", branch)
+			end
+			local pr = a.pr
+			if pr then
+				label(p, c .. "/p", c, "mf", pr)
+			end
+			local changes = a.changes
+			if changes then
+				label(p, c .. "/x", c, "mf", changes)
+			end
+		end
+		if run then
+			local r = el(p, m .. "/r", m, "span", { class = "ml ml-run" })
+			local model = a.model
+			if model then
+				label(p, r .. "/m", r, "mf", model)
+			end
+			local fork = a.fork_of
+			if fork then
+				local f = el(p, key .. "/fork", r, "span", { class = "mf mk", attrs = { title = "Fork of " .. fork } })
+				icon(p, f .. "/i", f, "fork")
+				label(p, f .. "/t", f, "mt", fork)
+			end
+			if a.pinned then
+				glyph(p, key .. "/pin", r, "pin", "Pinned")
+			end
+			if a.notes > 0 then
+				glyph(p, key .. "/n", r, "note", a.notes .. (if a.notes == 1 then " pending comment" else " pending comments"), a.notes)
+			end
+		end
 	end
-	if a.model then
-		table.insert(facts, a.model)
+	if #a.subs == 0 then
+		return
 	end
-	if a.branch then
-		table.insert(facts, a.branch)
-	end
-	if a.pr then
-		table.insert(facts, a.pr)
-	end
-	if a.changes then
-		table.insert(facts, a.changes)
-	end
-	if #facts > 0 then
-		label(p, key .. "/m", key, "meta", table.concat(facts, " · "))
-	end
+	local tree = el(p, key .. "/tree", key, "span", { class = "tree" })
 	for i, s in a.subs do
 		local k = key .. "/sub/" .. i
-		el(p, k, key, "span", { class = "sub" })
+		el(p, k, tree, "span", { class = "sub st-" .. s.state })
 		el(p, k .. "/dot", k, "span", { class = "dot st-" .. s.state, attrs = { title = WORD[s.state] } })
 		label(p, k .. "/n", k, "sn", s.name)
 		if s.doing then
@@ -632,33 +665,38 @@ local function agentRow(p: Pass, a: Agent, parent: string)
 	p.targets[key] = { kind = "agent", id = a.id, title = a.title, pinned = a.pinned, locked = false }
 	local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
 	titled(p, key, l1, a.title)
-	if a.pinned then
-		glyph(p, key .. "/pin", l1, "pin", "Pinned")
-	end
-	if a.fork_of then
-		glyph(p, key .. "/fork", l1, "fork", "Fork of " .. a.fork_of)
-	end
-	if a.notes > 0 then
-		glyph(p, key .. "/n", l1, "note", a.notes .. (if a.notes == 1 then " pending comment" else " pending comments"), a.notes)
-	end
 	local n = #a.subs
-	if n > 0 and not (a.focused and open) then
-		glyph(p, key .. "/subs", l1, "subs", n .. (if n == 1 then " subagent" else " subagents"), n)
+	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
+		local marks = el(p, key .. "/marks", l1, "span", { class = "marks" })
+		if a.notes > 0 then
+			glyph(p, key .. "/n", marks, "note", a.notes .. (if a.notes == 1 then " pending comment" else " pending comments"), a.notes)
+		end
+		if n > 0 then
+			glyph(p, key .. "/subs", marks, "subs", n .. (if n == 1 then " subagent" else " subagents"), n)
+		end
+		if a.pinned then
+			glyph(p, key .. "/pin", marks, "pin", "Pinned")
+		end
+		if a.fork_of then
+			glyph(p, key .. "/fork", marks, "fork", "Fork of " .. a.fork_of)
+		end
 	end
-	slot(p, key .. "/s", l1, a.state, a.since)
+	local question = if open and a.state == "waiting" then a.ask or a.preview else nil
+	local since = a.since
+	if not (question and since) then
+		slot(p, key .. "/s", l1, a.state, since)
+	end
 	if m.hints and a.digit then
 		keycap(p, key .. "/d", l1, "agent_" .. a.digit)
 	end
-	if not open then
-		return
-	end
-	if a.state == "waiting" then
-		local second = a.ask or a.preview
-		if second then
-			label(p, key .. "/x", key, "x", second)
+	if question then
+		local ask = el(p, key .. "/ask", key, "span", { class = "ask" })
+		label(p, key .. "/x", ask, "t", question)
+		if since then
+			slot(p, key .. "/s", ask, a.state, since)
 		end
 	end
-	if a.focused then
+	if a.focused and open then
 		details(p, a, key)
 	end
 end
@@ -681,7 +719,7 @@ local function sessionBlock(p: Pass, s: Session, g: Group, parent: string)
 	end
 	local r = key .. "/r"
 	el(p, r, key, "button", {
-		class = "row srow" .. (if here then " cur" else ""),
+		class = "row srow" .. (if here then " cur" else "") .. (if s.link == "down" then " down" else ""),
 		attrs = { ["aria-label"] = said },
 		on = MENU,
 	})
@@ -720,7 +758,7 @@ local function sessionBlock(p: Pass, s: Session, g: Group, parent: string)
 end
 
 local function groupHead(p: Pass, g: Group, key: string, holdsCurrent: boolean)
-	local row = el(p, key .. "/top", key, "div", { class = "gr" })
+	local row = el(p, key .. "/top", key, "div", { class = "fh" })
 	local h = key .. "/h"
 	local said = g.name .. ", " .. #g.sessions .. (if #g.sessions == 1 then " session" else " sessions")
 	if g.waiting > 0 then
@@ -736,12 +774,18 @@ local function groupHead(p: Pass, g: Group, key: string, holdsCurrent: boolean)
 	if g.folder then
 		p.targets[h] = { kind = "folder", id = g.id, title = g.name, pinned = false, locked = false, color = g.color }
 	end
+	if g.folder then
+		icon(p, h .. "/i", h, if g.collapsed then "folder" else "folderOpen", "fold")
+	end
 	label(p, h .. "/n", h, if g.folder then "gchip" else "gname", g.name)
-	if p.model.hints and holdsCurrent then
-		keycap(p, row .. "/kc", row, "fold_folder")
+	if not g.folder then
+		icon(p, h .. "/c", h, if g.collapsed then "shut" else "open", "chev")
 	end
 	if g.waiting > 0 then
 		el(p, row .. "/w", row, "span", { class = "gwait", text = tostring(g.waiting), attrs = { title = g.waiting .. " waiting" } })
+	end
+	if p.model.hints and holdsCurrent then
+		keycap(p, row .. "/kc", row, "fold_folder")
 	end
 end
 
