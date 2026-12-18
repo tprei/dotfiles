@@ -3,12 +3,17 @@
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
 
+type Link = "ok" | "connecting" | "stalled" | "down"
 type Sub = { name: string, state: "working" | "waiting" | "done" | "failed", doing: string? }
 
-type Agent = {
+type Item = {
 	id: string,
+	kind: "agent" | "term",
 	title: string,
+	host: string,
+	link: Link,
 	state: State,
+	busy: boolean,
 	focused: boolean,
 	digit: number?,
 	model: string?,
@@ -25,36 +30,19 @@ type Agent = {
 	pinned: boolean,
 }
 
-type Tab = { id: string, title: string, busy: boolean, current: boolean }
-
-type Session = {
-	id: string,
-	name: string,
-	host: string,
-	remote: boolean,
-	link: "ok" | "connecting" | "stalled" | "down",
-	current: boolean,
-	locked: boolean,
-	digit: number?,
-	state: State,
-	since: number?,
-	tabs: { Tab },
-	agents: { Agent },
-}
-
-type Leak = { id: string, title: string, ask: string?, since: number? }
-
 type Group = {
 	id: string,
 	name: string,
 	color: Color,
-	folder: boolean,
 	collapsed: boolean,
+	current: boolean,
+	locked: boolean,
+	digit: number?,
 	working: number,
 	waiting: number,
 	done: number,
-	leak: Leak?,
-	sessions: { Session },
+	leak: { id: string, title: string, ask: string?, since: number? }?,
+	items: { Item },
 }
 
 type Pin = { id: string, title: string, state: State, where: string, since: number?, ask: string? }
@@ -95,7 +83,7 @@ type Rec = {
 	parent: string,
 	class: string,
 	text: string?,
-	attrs: { [string]: string },
+	attrs: { [string]: string? },
 	binds: { [string]: boolean },
 	drag: string?,
 	svg: string?,
@@ -103,7 +91,10 @@ type Rec = {
 }
 
 type Click = { name: string, value: string }
-type Target = { kind: "agent" | "session" | "folder", id: string, title: string, pinned: boolean, locked: boolean, color: Color? }
+type Target =
+	{ kind: "agent", id: string, title: string, pinned: boolean }
+	| { kind: "term" | "pin", id: string, title: string }
+	| { kind: "folder", id: string, title: string, locked: boolean, color: Color }
 type Timer = { since: number, suffix: string, rec: Rec }
 type MenuRow = { id: string, label: string, keys: string?, disabled: boolean?, destructive: boolean? }
 
@@ -115,8 +106,7 @@ type Pass = {
 	born: { [string]: boolean },
 	clicks: { [string]: Click },
 	targets: { [string]: Target },
-	zones: { [string]: string },
-	blocks: { [string]: string },
+	folders: { [string]: string },
 	homes: { [string]: string },
 	timers: { [string]: Timer },
 }
@@ -173,11 +163,9 @@ local COLOR_NAME: { [string]: string } = {
 	gray = "Gray",
 }
 
-local CONFIRM: { [string]: { title: string, message: string, confirm: string } } = {
-	stop = { title = "Stop %s?", message = "Its work in progress is lost.", confirm = "Stop" },
-	close = { title = "Close %s?", message = "Every pane in this session closes.", confirm = "Close" },
-	delete = { title = "Delete folder %s?", message = "Its sessions move out of the folder.", confirm = "Delete" },
-}
+local STOP = { title = "Stop %s?", message = "Its work in progress is lost.", confirm = "Stop" }
+local CLOSE_ITEM = { title = "Close %s?", message = "The terminal and what runs in it end.", confirm = "Close" }
+local CLOSE_FOLDER = { title = "Close folder %s?", message = "Every terminal in it closes.", confirm = "Close" }
 
 local function svg(body: string): string
 	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
@@ -203,6 +191,7 @@ local ICONS: { [string]: string } = {
 	note = svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
 	back = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
 	plus = svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
 	branch = svg('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
 	folder = svg(
 		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
@@ -216,8 +205,8 @@ local MORE = "hd/more"
 local RECENT = "rec/h"
 local TOPIC = 14
 
-local MOTION = { flip = 180, bounce = 0, exit = 140 }
-local DRAG = { threshold = 6, axis = "y" :: "y" }
+local MOTION: { flip: number?, bounce: number?, exit: number? } = { flip = 180, bounce = 0, exit = 140 }
+local DRAG: { threshold: number?, axis: ("x" | "y" | "both")? } = { threshold = 6, axis = "y" }
 local NONE: { [string]: string } = {}
 local NO_EVENTS: { Ev } = {}
 local CLICK: { Ev } = { "click" }
@@ -229,8 +218,7 @@ local prev: { [string]: Rec } = {}
 local top: { string } = {}
 local clicks: { [string]: Click } = {}
 local targets: { [string]: Target } = {}
-local zones: { [string]: string } = {}
-local blocks: { [string]: string } = {}
+local folders: { [string]: string } = {}
 local homes: { [string]: string } = {}
 local timers: { [string]: Timer } = {}
 local pending: { [string]: string } = {}
@@ -278,7 +266,8 @@ local function put(p: Pass, key: string, parent: string, tag: string, props: Pro
 		rec = old
 	else
 		ui.el(key, parent, tag)
-		rec = { parent = parent, class = "", attrs = {}, binds = {}, kids = {} }
+		local fresh: Rec = { parent = parent, class = "", attrs = {}, binds = {}, kids = {} }
+		rec = fresh
 		p.born[key] = true
 		if props.motion then
 			ui.motion(key, MOTION)
@@ -312,6 +301,9 @@ local function put(p: Pass, key: string, parent: string, tag: string, props: Pro
 		if not rec.binds[ev] then
 			rec.binds[ev] = true
 			ui.bind(key, ev)
+			if ev == "contextmenu" then
+				ui.shortcut(key, "shift+f10", "menu")
+			end
 		end
 	end
 	local payload = props.drag
@@ -512,7 +504,7 @@ end
 local function header(p: Pass)
 	local m = p.model
 	el(p, "hd", "ws", "header", { class = "hd" })
-	button(p, "hd/find", "hd", "btn find", "Jump to a session or agent", { name = "cmd", value = "search" })
+	button(p, "hd/find", "hd", "btn find", "Jump to a folder or terminal", { name = "cmd", value = "search" })
 	icon(p, "hd/find/i", "hd/find", "search")
 	label(p, "hd/find/l", "hd/find", "lbl", "Jump to…")
 	hint(p, "hd/find/k", "hd/find", "overview")
@@ -587,14 +579,15 @@ local function pinned(p: Pass)
 			motion = true,
 		})
 		p.clicks[key] = { name = "open", value = pin.id }
-		p.targets[key] = { kind = "agent", id = pin.id, title = pin.title, pinned = true, locked = false }
+		local target: Target = { kind = "pin", id = pin.id, title = pin.title }
+		p.targets[key] = target
 		local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
 		titled(p, key, l1, pin.title)
 		slot(p, key .. "/s", l1, pin.state, pin.since)
 	end
 end
 
-local function details(p: Pass, a: Agent, key: string)
+local function details(p: Pass, a: Item, key: string)
 	local code = a.branch ~= nil or a.pr ~= nil or a.changes ~= nil
 	local run = a.model ~= nil or a.fork_of ~= nil or a.pinned or a.notes > 0
 	if code or run then
@@ -651,19 +644,8 @@ local function details(p: Pass, a: Agent, key: string)
 	end
 end
 
-local function agentRow(p: Pass, a: Agent, parent: string)
-	local m = p.model
-	local key = "a:" .. a.id
-	local open = not m.compact
-	el(p, key, parent, "button", {
-		class = "row arow st-" .. a.state .. (if a.focused then " cur" else ""),
-		attrs = { ["aria-label"] = a.title .. ", " .. WORD[a.state] },
-		on = MENU,
-		motion = true,
-	})
-	p.clicks[key] = { name = "open", value = a.id }
-	p.targets[key] = { kind = "agent", id = a.id, title = a.title, pinned = a.pinned, locked = false }
-	local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
+local function agentContent(p: Pass, a: Item, key: string, l1: string)
+	local open = not p.model.compact
 	titled(p, key, l1, a.title)
 	local n = #a.subs
 	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
@@ -686,9 +668,6 @@ local function agentRow(p: Pass, a: Agent, parent: string)
 	if not (question and since) then
 		slot(p, key .. "/s", l1, a.state, since)
 	end
-	if m.hints and a.digit then
-		keycap(p, key .. "/d", l1, "agent_" .. a.digit)
-	end
 	if question then
 		local ask = el(p, key .. "/ask", key, "span", { class = "ask" })
 		label(p, key .. "/x", ask, "t", question)
@@ -701,117 +680,165 @@ local function agentRow(p: Pass, a: Agent, parent: string)
 	end
 end
 
-local function sessionBlock(p: Pass, s: Session, g: Group, parent: string)
-	local m = p.model
-	local key = "s:" .. s.id
-	p.homes[s.id] = g.id
-	el(p, key, parent, "div", { class = "ses", drag = s.id, motion = true })
-	local here = s.current
-	for _, a in s.agents do
-		if a.focused then
-			here = false
-		end
-	end
-	local said = s.name .. ", " .. (if s.remote then s.host .. ", remote" else s.host) .. ", " .. WORD[s.state]
-	local link = LINK[s.link]
-	if link then
-		said ..= ", " .. link
-	end
-	local r = key .. "/r"
-	el(p, r, key, "button", {
-		class = "row srow" .. (if here then " cur" else "") .. (if s.link == "down" then " down" else ""),
-		attrs = { ["aria-label"] = said },
-		on = MENU,
+local function hostText(item: Item): string
+	local link = LINK[item.link]
+	return if link then item.host .. ", " .. link else item.host
+end
+
+local function hostCaption(p: Pass, parent: string, item: Item)
+	local h = el(p, parent .. "/host:" .. item.id, parent, "div", {
+		class = "host-caption",
+		attrs = { ["aria-hidden"] = "true" },
 	})
-	p.clicks[r] = { name = "open", value = s.id }
-	p.targets[r] = { kind = "session", id = s.id, title = s.name, pinned = false, locked = s.locked }
-	label(p, r .. "/t", r, "t", s.name)
-	if BUFO[s.state] then
-		el(p, r .. "/st", r, "span", { class = "dot st-" .. s.state, attrs = { title = WORD[s.state] } })
-	end
-	if s.locked then
-		glyph(p, r .. "/lock", r, "lock", "Locked")
-	end
+	label(p, h .. "/name", h, "host", item.host)
+	local link = LINK[item.link]
 	if link then
-		label(p, r .. "/link", r, "link link-" .. s.link, link)
-	end
-	label(p, r .. "/h", r, "host", s.host)
-	if m.hints and s.digit then
-		keycap(p, r .. "/d", r, "session_" .. s.digit)
-	end
-	if not m.compact and #s.tabs > 0 then
-		local tabs = el(p, key .. "/tabs", key, "div", { class = "tabs" })
-		for _, t in s.tabs do
-			local k = "t:" .. t.id
-			el(p, k, tabs, "button", {
-				class = "tab" .. (if t.current then " cur" else ""),
-				text = t.title,
-				attrs = { ["aria-label"] = "Tab " .. t.title },
-				on = CLICK,
-			})
-			p.clicks[k] = { name = "open", value = t.id }
-		end
-	end
-	for _, a in s.agents do
-		agentRow(p, a, key)
+		label(p, h .. "/link", h, "link link-" .. item.link, link)
 	end
 end
 
-local function groupHead(p: Pass, g: Group, key: string, holdsCurrent: boolean)
-	local row = el(p, key .. "/top", key, "div", { class = "fh" })
+local function itemRow(p: Pass, item: Item, parent: string, group: string)
+	local key = "i:" .. item.id
+	local agent = item.kind == "agent"
+	local said = item.title
+	if agent then
+		said ..= ", " .. WORD[item.state]
+	elseif item.busy then
+		said ..= ", busy terminal"
+	else
+		said ..= ", terminal"
+	end
+	local title = item.title
+	if item.host ~= "" then
+		local host = hostText(item)
+		said ..= ", " .. host
+		title ..= "\n" .. host
+	end
+	p.homes[item.id] = group
+	el(p, key, parent, "button", {
+		class = "row item " .. (if agent then "arow st-" .. item.state else "trow") .. (if item.focused then " cur" else ""),
+		attrs = {
+			["aria-label"] = said,
+			["aria-current"] = tostring(item.focused),
+			["aria-haspopup"] = "menu",
+			title = title,
+		},
+		on = MENU,
+		drag = item.id,
+		motion = true,
+	})
+	p.clicks[key] = { name = "open", value = item.id }
+	local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
+	if agent then
+		p.targets[key] = { kind = "agent", id = item.id, title = item.title, pinned = item.pinned }
+		agentContent(p, item, key, l1)
+	else
+		p.targets[key] = { kind = "term", id = item.id, title = item.title }
+		icon(p, key .. "/i", l1, "term", "prompt")
+		label(p, key .. "/t", l1, "t", item.title)
+		if item.busy then
+			el(p, key .. "/busy", l1, "span", { class = "dot busy-term", attrs = { title = "Busy" } })
+		end
+	end
+	if p.model.hints and item.digit then
+		keycap(p, key .. "/d", l1, "terminal_" .. item.digit)
+	end
+end
+
+local function sharedHost(g: Group): Item?
+	local first = g.items[1]
+	if first == nil or first.host == "" then
+		return nil
+	end
+	for _, item in g.items do
+		if item.host ~= first.host or item.link ~= first.link then
+			return nil
+		end
+	end
+	return first
+end
+
+local function groupHead(p: Pass, g: Group, key: string)
 	local h = key .. "/h"
-	local said = g.name .. ", " .. #g.sessions .. (if #g.sessions == 1 then " session" else " sessions")
+	local shared = sharedHost(g)
+	local said = g.name
+	if shared then
+		said ..= ", " .. hostText(shared)
+	end
+	if g.locked then
+		said ..= ", locked"
+	end
 	if g.waiting > 0 then
 		said ..= ", " .. g.waiting .. " waiting"
 	end
-	el(p, h, row, "button", {
+	el(p, h, key, "button", {
 		class = "gtag",
-		attrs = { ["aria-expanded"] = tostring(not g.collapsed), ["aria-label"] = said },
-		on = if g.folder then MENU else CLICK,
-		drag = if g.folder then g.id else nil,
+		attrs = {
+			["aria-expanded"] = tostring(not g.collapsed),
+			["aria-haspopup"] = "menu",
+			["aria-label"] = said,
+			title = said,
+		},
+		on = MENU,
+		drag = g.id,
 	})
 	p.clicks[h] = { name = "fold", value = g.id }
-	if g.folder then
-		p.targets[h] = { kind = "folder", id = g.id, title = g.name, pinned = false, locked = false, color = g.color }
+	p.targets[h] = { kind = "folder", id = g.id, title = g.name, locked = g.locked, color = g.color }
+	icon(p, h .. "/i", h, if g.collapsed then "folder" else "folderOpen", "fold")
+	label(p, h .. "/n", h, "gname", g.name)
+	if g.locked then
+		icon(p, h .. "/lock", h, "lock", "lock")
 	end
-	if g.folder then
-		icon(p, h .. "/i", h, if g.collapsed then "folder" else "folderOpen", "fold")
-	end
-	label(p, h .. "/n", h, if g.folder then "gchip" else "gname", g.name)
-	if not g.folder then
-		icon(p, h .. "/c", h, if g.collapsed then "shut" else "open", "chev")
+	if shared then
+		local where = el(p, h .. "/host", h, "span", { class = "ghost", attrs = { ["aria-hidden"] = "true" } })
+		label(p, where .. "/name", where, "host", shared.host)
+		local link = LINK[shared.link]
+		if link then
+			label(p, where .. "/link", where, "link link-" .. shared.link, link)
+		end
 	end
 	if g.waiting > 0 then
-		el(p, row .. "/w", row, "span", { class = "gwait", text = tostring(g.waiting), attrs = { title = g.waiting .. " waiting" } })
+		el(p, h .. "/w", h, "span", { class = "gwait", text = tostring(g.waiting), attrs = { title = g.waiting .. " waiting" } })
 	end
-	if p.model.hints and holdsCurrent then
-		keycap(p, row .. "/kc", row, "fold_folder")
+	if p.model.hints then
+		if g.digit then
+			keycap(p, h .. "/d", h, "folder_" .. g.digit)
+		end
+		if g.current then
+			keycap(p, h .. "/kc", h, "fold_folder")
+		end
 	end
 end
 
-local function groupBlock(p: Pass, g: Group, holdsCurrent: boolean, headed: boolean)
+local function groupBlock(p: Pass, g: Group)
 	local key = "g:" .. g.id
-	local color: string = g.color
-	local collapsed = g.collapsed and headed
-	p.blocks[key] = g.id
-	p.zones[key] = g.id
+	p.folders[key] = g.id
 	el(p, key, "groups", "section", {
-		class = "grp" .. (if g.folder then " folder" else " loose") .. (if collapsed then " shut" else ""),
-		attrs = { ["data-color"] = color, ["data-drop-accept"] = "s", ["aria-label"] = g.name },
+		class = "grp",
+		attrs = { ["data-color"] = g.color, ["data-drop-accept"] = "a t", ["aria-label"] = g.name },
 		on = DROP,
 		motion = true,
 	})
-	if headed then
-		groupHead(p, g, key, holdsCurrent)
-	end
-	if collapsed then
+	groupHead(p, g, key)
+	local mixed = sharedHost(g) == nil
+	if g.collapsed then
 		local leak = g.leak
 		if leak then
-			local body = el(p, key .. "/s", key, "div", { class = "sessions" })
+			local body = el(p, key .. "/items", key, "div", { class = "items" })
 			local l = key .. "/leak"
+			local said = leak.title .. ", needs you"
+			for _, item in g.items do
+				if item.id == leak.id then
+					if item.host ~= "" and mixed then
+						hostCaption(p, body, item)
+						said ..= ", " .. hostText(item)
+					end
+					break
+				end
+			end
 			el(p, l, body, "button", {
 				class = "row arow st-waiting",
-				attrs = { ["aria-label"] = leak.title .. ", needs you" },
+				attrs = { ["aria-label"] = said, title = said },
 				on = CLICK,
 			})
 			p.clicks[l] = { name = "open", value = leak.id }
@@ -821,45 +848,43 @@ local function groupBlock(p: Pass, g: Group, holdsCurrent: boolean, headed: bool
 		end
 		return
 	end
-	local body = el(p, key .. "/s", key, "div", { class = "sessions" })
-	if #g.sessions == 0 and g.folder then
-		label(p, key .. "/e", body, "gempty", "Drag a session here")
+	if #g.items == 0 then
+		return
 	end
-	for _, s in g.sessions do
-		sessionBlock(p, s, g, body)
+	local body = el(p, key .. "/items", key, "div", { class = "items" })
+	local previousHost = ""
+	local previousLink: Link = "ok"
+	for _, item in g.items do
+		if mixed and item.host ~= "" and (item.host ~= previousHost or item.link ~= previousLink) then
+			hostCaption(p, body, item)
+		end
+		itemRow(p, item, body, g.id)
+		previousHost = item.host
+		previousLink = item.link
 	end
 end
 
 local function groups(p: Pass)
-	local total = 0
-	local folders = 0
+	local hasItems = false
 	for _, g in p.model.groups do
-		total += #g.sessions
-		if g.folder then
-			folders += 1
+		if #g.items > 0 then
+			hasItems = true
+			break
 		end
 	end
-	if total == 0 then
+	if not hasItems then
 		local e = el(p, "empty", "list", "div", { class = "empty" })
 		local said = el(p, "empty/1", e, "div", { class = "said" })
 		bufo(p, "empty/b", said, "shrug")
-		label(p, "empty/t", said, "t", "No sessions yet")
-		button(p, "empty/new", e, "btn primary", "New session", { name = "cmd", value = "new_session" })
+		label(p, "empty/t", said, "t", "No terminals yet")
+		button(p, "empty/new", e, "btn primary", "New terminal", { name = "cmd", value = "new_terminal" })
 		icon(p, "empty/new/i", "empty/new", "plus")
-		label(p, "empty/new/l", "empty/new", "lbl", "New session")
-		hint(p, "empty/new/k", "empty/new", "new_session")
+		label(p, "empty/new/l", "empty/new", "lbl", "New terminal")
+		hint(p, "empty/new/k", "empty/new", "new_terminal")
 	end
 	el(p, "groups", "list", "div", { class = "groups", attrs = { ["data-drop-accept"] = "g" }, on = DROP })
 	for _, g in p.model.groups do
-		if g.folder or #g.sessions > 0 or folders > 0 then
-			local holds = false
-			for _, s in g.sessions do
-				if s.current then
-					holds = true
-				end
-			end
-			groupBlock(p, g, holds, g.folder or folders > 0)
-		end
+		groupBlock(p, g)
 	end
 end
 
@@ -926,7 +951,7 @@ end
 local function view(p: Pass)
 	local m = p.model
 	el(p, "ws", "", "div", {
-		class = "ws" .. (if m.compact then " compact" else "") .. (if m.hints then " hints" else ""),
+		class = if m.hints then "ws hints" else "ws",
 	})
 	header(p)
 	attention(p)
@@ -949,8 +974,7 @@ local function draw(ui: PaneUI, m: Rail)
 		born = {},
 		clicks = {},
 		targets = {},
-		zones = {},
-		blocks = {},
+		folders = {},
 		homes = {},
 		timers = {},
 	}
@@ -958,8 +982,7 @@ local function draw(ui: PaneUI, m: Rail)
 	settle(p)
 	clicks = p.clicks
 	targets = p.targets
-	zones = p.zones
-	blocks = p.blocks
+	folders = p.folders
 	homes = p.homes
 	timers = p.timers
 end
@@ -982,45 +1005,60 @@ end
 
 local function menuRows(t: Target): { MenuRow | string }
 	local rows: { MenuRow | string } = {}
-	if t.kind == "agent" then
-		table.insert(rows, { id = if t.pinned then "unpin" else "pin", label = if t.pinned then "Unpin" else "Pin", keys = keys.toggle_pin })
+	if t.kind == "agent" or t.kind == "pin" then
+		local pinned = t.kind == "pin" or t.pinned
+		table.insert(rows, { id = if pinned then "unpin" else "pin", label = if pinned then "Unpin" else "Pin", keys = keys.toggle_pin })
 		table.insert(rows, { id = "fork", label = "Fork", keys = keys.fork })
 		table.insert(rows, { id = "notes", label = "Comments…", keys = keys.comments })
 		table.insert(rows, "-")
-		table.insert(rows, { id = "interrupt", label = "Interrupt" })
-		table.insert(rows, { id = "stop", label = "Stop…", destructive = true })
-	elseif t.kind == "session" then
-		table.insert(rows, { id = "rename", label = "Rename…" })
-		table.insert(rows, { id = "move", label = "Move to folder…", keys = keys.move_session })
-		table.insert(rows, { id = if t.locked then "unlock" else "lock", label = if t.locked then "Unlock" else "Lock" })
-		table.insert(rows, "-")
-		table.insert(rows, { id = "close", label = "Close session…", disabled = t.locked, destructive = true })
-	else
+	end
+	if t.kind == "folder" then
 		table.insert(rows, { id = "rename", label = "Rename…", keys = keys.rename_folder })
 		table.insert(rows, "-")
 		for _, c in COLORS do
 			table.insert(rows, { id = "color:" .. c, label = COLOR_NAME[c], disabled = c == t.color })
 		end
 		table.insert(rows, "-")
-		table.insert(rows, { id = "delete", label = "Delete folder…", keys = keys.delete_folder, destructive = true })
+		table.insert(rows, { id = if t.locked then "unlock" else "lock", label = if t.locked then "Unlock" else "Lock" })
+		table.insert(rows, { id = "close", label = "Close folder…", disabled = t.locked, destructive = true })
+		return rows
+	end
+	if t.kind ~= "pin" then
+		table.insert(rows, { id = "move", label = "Move to folder…", keys = keys.move_terminal })
+		table.insert(rows, { id = "rename", label = "Rename…" })
+		table.insert(rows, "-")
+	end
+	if t.kind ~= "term" then
+		table.insert(rows, { id = "interrupt", label = "Interrupt" })
+		table.insert(rows, { id = "stop", label = "Stop…", destructive = true })
+	end
+	if t.kind ~= "pin" then
+		table.insert(rows, { id = "close", label = "Close terminal…", destructive = true })
 	end
 	return rows
 end
 
 local function moreRows(compact: boolean): { MenuRow | string }
-	local rows: { MenuRow | string } = {}
-	table.insert(rows, { id = "compact", label = if compact then "Show details" else "Compact rows", keys = keys.toggle_compact })
-	table.insert(rows, { id = "new_folder", label = "New folder", keys = keys.new_folder })
-	table.insert(rows, { id = "new_session", label = "New session", keys = keys.new_session })
-	table.insert(rows, "-")
-	table.insert(rows, { id = "keys", label = "Keyboard shortcuts", keys = keys.shortcuts })
-	return rows
+	return {
+		{ id = "compact", label = if compact then "Show details" else "Compact rows", keys = keys.toggle_compact },
+		{ id = "new_terminal", label = "New terminal", keys = keys.new_terminal },
+		{ id = "new_folder", label = "New folder", keys = keys.new_folder },
+		"-",
+		{ id = "keys", label = "Keyboard shortcuts", keys = keys.shortcuts },
+	}
 end
 
 local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 	local act = verb .. " " .. t.id
-	local ask = CONFIRM[verb]
-	if ask == nil then
+	local ask
+	if verb == "stop" then
+		ask = STOP
+	elseif verb == "close" then
+		if t.kind == "folder" and t.locked then
+			return
+		end
+		ask = if t.kind == "folder" then CLOSE_FOLDER else CLOSE_ITEM
+	else
 		ui.send(key, "act", act)
 		return
 	end
@@ -1039,17 +1077,15 @@ local function drop(ui: PaneUI, ev: PaneEvent)
 	local parts = string.split(ev.value, "\t")
 	local payload = parts[1]
 	if ev.key == "groups" then
-		local before = blocks[parts[3] or ""] or ""
-		if before == "g0" then
-			before = ""
-		end
+		local before = folders[parts[3]] or ""
 		if before ~= payload then
 			ui.send(ev.key, "order", payload .. " " .. before)
 		end
 		return
 	end
-	local into = zones[ev.key]
-	if into and homes[payload] ~= into then
+	local into = folders[ev.key]
+	local from = homes[payload]
+	if into and from and from ~= into then
 		ui.send(ev.key, "move", payload .. " " .. into)
 	end
 end
@@ -1069,10 +1105,15 @@ local function event(ui: PaneUI, ev: PaneEvent)
 				ui.send(ev.key, c.name, c.value)
 			end
 		end
-	elseif name == "contextmenu" then
+	elseif name == "contextmenu" or (name == "shortcut" and ev.value == "menu") then
 		local t = targets[ev.key]
 		if t then
-			ui.menu(ev.key, menuRows(t), { x = ev.clientX, y = ev.clientY })
+			local rows = menuRows(t)
+			if name == "contextmenu" then
+				ui.menu(ev.key, rows, { x = ev.clientX, y = ev.clientY })
+			else
+				ui.menu(ev.key, rows)
+			end
 		end
 	elseif name == "menu" then
 		local t = targets[ev.key]
@@ -1106,8 +1147,7 @@ local program: PaneProgram<Rail> = {
 		top = {}
 		clicks = {}
 		targets = {}
-		zones = {}
-		blocks = {}
+		folders = {}
 		homes = {}
 		timers = {}
 		pending = {}

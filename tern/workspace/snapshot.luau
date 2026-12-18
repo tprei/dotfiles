@@ -8,7 +8,6 @@ export type Snapshot = {
 	sessions: { model.InputSession },
 	agents: { model.InputAgent },
 	seen: { [number]: Seen },
-	session_keys: { [number]: string },
 	tab_panes: { [number]: number },
 	focused: number?,
 }
@@ -78,24 +77,6 @@ local function one_line(text: string, limit: number): string?
 	return normalized
 end
 
-local function task_title(text: string?, cwd: string): string?
-	if text == nil or text == cwd then
-		return nil
-	end
-	local title = one_line(text, 60)
-	if title == nil then
-		return nil
-	end
-	local lower = string.lower(title)
-	local first = string.match(lower, "^[%w_%-]+")
-	if first == "exec" or first == "tern-omp-fork" or string.match(lower, "^omp%s+%-%-?%w") ~= nil
-		or lower == "omp" or lower == "agent" or lower == "shell" or lower == "terminal"
-		or lower == string.lower(basename(cwd)) or string.match(title, "^[~/]") ~= nil then
-		return nil
-	end
-	return title
-end
-
 local function agent_model(agent: AgentBlock): string?
 	local raw = agent.model
 	if type(raw) ~= "string" then
@@ -118,11 +99,7 @@ local function clean_title(title: string): string
 	return string.match(cleaned, "^%s*(.-)%s*$") or ""
 end
 
-local function derived_title(cx: WindowCx, agent: AgentBlock, tab_name: string?): string?
-	local named = task_title(tab_name, agent.cwd)
-	if named ~= nil then
-		return named
-	end
+local function derived_title(cx: WindowCx, agent: AgentBlock): string?
 	local recent = cx.agents:transcript(agent.pane, { last = 4 })
 	for i = #recent, 1, -1 do
 		local message = recent[i]
@@ -137,6 +114,9 @@ local function derived_title(cx: WindowCx, agent: AgentBlock, tab_name: string?)
 end
 
 local function agent_title(cx: WindowCx, agent: AgentBlock, pane: PaneInfo?, tab_name: string?): string?
+	if tab_name ~= nil and tab_name ~= "" then
+		return tab_name
+	end
 	if pane ~= nil then
 		local cleaned = clean_title(pane.title)
 		if cleaned ~= ""
@@ -150,7 +130,7 @@ local function agent_title(cx: WindowCx, agent: AgentBlock, pane: PaneInfo?, tab
 	local raw = if pane ~= nil then pane.title else ""
 	local cached = titles[agent.pane]
 	if cached == nil or cached.raw ~= raw or stale[agent.pane] then
-		cached = { raw = raw, title = derived_title(cx, agent, tab_name) }
+		cached = { raw = raw, title = derived_title(cx, agent) }
 		titles[agent.pane] = cached
 	end
 	return cached.title
@@ -258,20 +238,15 @@ function snapshot.gather(cx: WindowCx): Snapshot
 	end
 
 	local sessions: { model.InputSession } = {}
-	local session_keys: { [number]: string } = {}
 	local session_hosts: { [number]: ManagedHost } = {}
 	for _, session in cx.sessions:list() do
 		local host = hosts_by_id[session.host]
 		if host ~= nil then
-			local key = store.session_key(host_keys[host.id], session.name)
-			session_keys[session.id] = key
 			session_hosts[session.id] = host
 			table.insert(sessions, {
 				id = session.id,
-				key = key,
 				name = session.name,
 				host = labels[host.id],
-				remote = host.kind == "remote",
 				link = link_of(host),
 				current = session.current,
 				locked = session.locked,
@@ -289,6 +264,14 @@ function snapshot.gather(cx: WindowCx): Snapshot
 	prune(stale, by_pane)
 	prune(titles, by_pane)
 
+	local tab_agents: { [number]: number } = {}
+	for _, agent in list do
+		local tab_id = cx.session:tab_of(agent.pane)
+		if tab_id ~= nil then
+			tab_agents[tab_id] = (tab_agents[tab_id] or 0) + 1
+		end
+	end
+
 	local agents: { model.InputAgent } = {}
 	local seen: { [number]: Seen } = {}
 	for _, agent in list do
@@ -299,7 +282,8 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			local host_key = host_keys[host.id]
 			local key = store.pane_key(host_key, agent.pane)
 			local place = if agent.cwd == "" then nil else basename(agent.cwd)
-			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab.name) or place or "agent"
+			local tab_name = if tab_agents[tab.id] == 1 then tab.name else nil
+			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab_name) or place or "agent"
 			table.insert(agents, {
 				pane = agent.pane,
 				key = key,
@@ -330,7 +314,6 @@ function snapshot.gather(cx: WindowCx): Snapshot
 		sessions = sessions,
 		agents = agents,
 		seen = seen,
-		session_keys = session_keys,
 		tab_panes = tab_panes,
 		focused = focused,
 	}

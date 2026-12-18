@@ -4,7 +4,7 @@ type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 
 type SwitchRow = {
 	id: string,
-	kind: "session" | "agent" | "recent",
+	kind: "folder" | "agent" | "term" | "recent",
 	title: string,
 	sub: string,
 	state: State,
@@ -43,12 +43,12 @@ type Rec = {
 	parent: string,
 	class: string,
 	text: string?,
-	attrs: { [string]: string },
+	attrs: { [string]: string? },
 	binds: { [string]: boolean },
 	svg: string?,
 	field: string?,
 	debounce: number?,
-	keys: { [string]: string },
+	keys: { [string]: string? },
 	kids: { string },
 }
 
@@ -103,7 +103,10 @@ end
 local ICONS: { [string]: string } = {
 	search = svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
 	close = svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
-	session = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
+	folder = svg(
+		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
+	),
+	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
 	history = svg('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'),
 	trash = svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
 }
@@ -161,7 +164,8 @@ local function put(p: Pass, key: string, parent: string, tag: string, props: Pro
 		rec = old
 	else
 		ui.el(key, parent, tag)
-		rec = { parent = parent, class = "", attrs = {}, binds = {}, keys = {}, kids = {} }
+		local fresh: Rec = { parent = parent, class = "", attrs = {}, binds = {}, keys = {}, kids = {} }
+		rec = fresh
 		p.born[key] = true
 	end
 	local class = props.class or ""
@@ -418,7 +422,7 @@ end
 
 local function switchView(p: Pass, m: SwitchModel)
 	frame(p, "switch", "search", "Jump to")
-	search(p, "Sessions, agents and recently closed")
+	search(p, "Folders, terminals and recently closed")
 	local needle = string.lower(query)
 	local ids: { string } = {}
 	local visible: { SwitchRow } = {}
@@ -452,10 +456,10 @@ local function switchView(p: Pass, m: SwitchModel)
 				el(p, key .. "/m", key, "span", { class = "slot" })
 			end
 		else
-			icon(p, key .. "/m", key, if r.kind == "session" then "session" else "history")
+			icon(p, key .. "/m", key, if r.kind == "recent" then "history" else r.kind)
 		end
 		label(p, key .. "/t", key, "t", r.title)
-		if r.kind == "session" and BUFO[r.state] then
+		if r.kind == "folder" and BUFO[r.state] then
 			el(p, key .. "/st", key, "span", { class = "roll st-" .. r.state, attrs = { title = WORD[r.state] } })
 		end
 		if r.current then
@@ -463,7 +467,7 @@ local function switchView(p: Pass, m: SwitchModel)
 		end
 		label(p, key .. "/s", key, "sub", r.sub)
 		if r.digit then
-			label(p, key .. "/d", key, if r.kind == "session" then "dg" else "dg plain", tostring(r.digit))
+			label(p, key .. "/d", key, if r.kind == "folder" then "dg" else "dg plain", tostring(r.digit))
 		end
 	end
 	if #visible == 0 then

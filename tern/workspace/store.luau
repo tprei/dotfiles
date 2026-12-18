@@ -3,7 +3,6 @@ local model = require("./model")
 
 export type Folders = {
 	names: { string },
-	members: { [string]: string },
 	colors: { [string]: model.Color },
 	collapsed: { [string]: boolean },
 }
@@ -98,10 +97,6 @@ function store.host_key(host: ManagedHost): string
 	return host.address or string.lower(host.name)
 end
 
-function store.session_key(host_key: string, name: string): string
-	return host_key .. "\0" .. name
-end
-
 function store.pane_key(host_key: string, pane: number): string
 	return host_key .. "\0" .. pane
 end
@@ -113,11 +108,10 @@ end
 function store.folders(): Folders
 	local value = tern.kv.get("folders")
 	if type(value) ~= "table" then
-		return { names = {}, members = {}, colors = {}, collapsed = {} }
+		return { names = {}, colors = {}, collapsed = {} }
 	end
 	return {
 		names = decode_list(value.names, decode_string),
-		members = decode_map(value.members, decode_string),
 		colors = decode_map(value.colors, decode_color),
 		collapsed = decode_map(value.collapsed, decode_true),
 	}
@@ -127,15 +121,15 @@ function store.save_folders(folders: Folders)
 	tern.kv.set("folders", folders)
 end
 
-function store.assign(folders: Folders, key: string, folder: string?)
-	if folder == nil then
-		folders.members[key] = nil
-		return
+function store.adopt_folder(folders: Folders, name: string): boolean
+	if table.find(folders.names, name) ~= nil then
+		return false
 	end
-	folders.members[key] = folder
-	if table.find(folders.names, folder) == nil then
-		table.insert(folders.names, folder)
+	table.insert(folders.names, name)
+	if folders.colors[name] == nil then
+		folders.colors[name] = COLORS[(#folders.names - 1) % (#COLORS - 1) + 1]
 	end
+	return true
 end
 
 function store.rename_folder(folders: Folders, old: string, new: string)
@@ -143,34 +137,28 @@ function store.rename_folder(folders: Folders, old: string, new: string)
 		return
 	end
 	local index = table.find(folders.names, old)
-	if index ~= nil then
-		if table.find(folders.names, new) == nil then
-			folders.names[index] = new
-		else
+	if table.find(folders.names, new) ~= nil then
+		if index ~= nil then
 			table.remove(folders.names, index)
 		end
+		folders.colors[old] = nil
+		folders.collapsed[old] = nil
+		return
 	end
-	for key, folder in folders.members do
-		if folder == old then
-			folders.members[key] = new
-		end
+	if index ~= nil then
+		folders.names[index] = new
 	end
 	move_key(folders.colors, old, new)
 	move_key(folders.collapsed, old, new)
 end
 
-function store.delete_folder(folders: Folders, name: string)
+function store.forget_folder(folders: Folders, name: string)
 	local index = table.find(folders.names, name)
 	if index ~= nil then
 		table.remove(folders.names, index)
 	end
 	folders.colors[name] = nil
 	folders.collapsed[name] = nil
-	for key, folder in folders.members do
-		if folder == name then
-			folders.members[key] = nil
-		end
-	end
 end
 
 function store.order_folder(folders: Folders, name: string, before: string?)
@@ -184,16 +172,6 @@ function store.order_folder(folders: Folders, name: string, before: string?)
 	table.remove(folders.names, from)
 	local to = if before then table.find(folders.names, before) else nil
 	table.insert(folders.names, to or #folders.names + 1, name)
-end
-
-function store.rekey(folders: Folders, old_key: string, new_key: string): boolean
-	local folder = folders.members[old_key]
-	if folder == nil or old_key == new_key then
-		return false
-	end
-	folders.members[old_key] = nil
-	folders.members[new_key] = folder
-	return true
 end
 
 function store.compact(): boolean

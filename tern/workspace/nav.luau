@@ -4,10 +4,20 @@ local store = require("./store")
 
 local nav = {}
 
-local function step_in(list: { number }, current: number?, delta: number): number
-	local found = if current then table.find(list, current) else nil
+local function step_in<T>(list: { T }, current: T?, delta: number): T
+	local found = if current ~= nil then table.find(list, current) else nil
 	local position = found or (if delta > 0 then 0 else 1)
 	return list[(position - 1 + delta) % #list + 1]
+end
+
+local function toggle_name(name: string)
+	local data = store.folders()
+	if data.collapsed[name] == true then
+		data.collapsed[name] = nil
+	else
+		data.collapsed[name] = true
+	end
+	store.save_folders(data)
 end
 
 function nav.resume(cx: WindowCx, index: number)
@@ -25,60 +35,131 @@ function nav.resume(cx: WindowCx, index: number)
 	cx:toast("error", "That host is not connected", entry.label)
 end
 
-function nav.open_row(cx: WindowCx, id: string)
+function nav.folder_of(group_id: string): string?
+	local sidebar = rail.state.rail
+	if sidebar == nil then
+		return nil
+	end
+	for _, group in sidebar.groups do
+		if group.id == group_id then
+			return group.name
+		end
+	end
+	return nil
+end
+
+function nav.open_folder(cx: WindowCx, name: string)
+	if cx.sessions:current().name == name then
+		return
+	end
+	for _, session in cx.sessions:list() do
+		if session.name == name then
+			cx.sessions:switch(session.id)
+			return
+		end
+	end
+end
+
+function nav.open_item(cx: WindowCx, id: string)
 	local n = tonumber(string.sub(id, 2))
 	if n == nil then
 		return
 	end
-	local kind = string.sub(id, 1, 1)
-	if kind == "s" then
-		cx.sessions:switch(n)
-	elseif kind == "a" then
+	if string.sub(id, 1, 1) == "a" then
 		cx.layout:focus(n)
-	elseif kind == "t" then
-		local last = rail.state.last
-		local pane = if last then last.tab_panes[n] else nil
-		if pane ~= nil then
-			cx.layout:focus(pane)
+		return
+	end
+	local last = rail.state.last
+	local pane = if last then last.tab_panes[n] else nil
+	if pane ~= nil then
+		cx.layout:focus(pane)
+	end
+end
+
+function nav.open_row(cx: WindowCx, id: string)
+	local kind = string.sub(id, 1, 1)
+	if kind == "g" then
+		local name = nav.folder_of(id)
+		if name ~= nil then
+			nav.open_folder(cx, name)
 		end
 	elseif kind == "r" then
-		nav.resume(cx, n)
+		local index = tonumber(string.sub(id, 2))
+		if index ~= nil then
+			nav.resume(cx, index)
+		end
+	elseif kind == "a" or kind == "t" then
+		nav.open_item(cx, id)
 	end
 end
 
-function nav.step_session(cx: WindowCx, delta: number)
-	local list = rail.state.order.sessions
-	if #list < 2 then
+function nav.folder_at(cx: WindowCx, n: number)
+	local sidebar = rail.state.rail
+	local group = if sidebar then sidebar.groups[n] else nil
+	if group == nil then
+		cx:toast("info", "No folder " .. n)
 		return
 	end
-	cx.sessions:switch(step_in(list, cx.sessions:current().id, delta))
+	nav.open_folder(cx, group.name)
 end
 
-function nav.step_agent(cx: WindowCx, delta: number)
-	local list = rail.state.order.agents
-	if #list == 0 then
-		cx:toast("info", "No agents")
-		return
-	end
-	cx.layout:focus(step_in(list, cx.session:focused(), delta))
-end
-
-function nav.session_at(cx: WindowCx, n: number)
-	local id = rail.state.order.sessions[n]
+function nav.terminal_at(cx: WindowCx, n: number)
+	local id = rail.state.order.terminals[n]
 	if id == nil then
-		cx:toast("info", "No session " .. n)
+		cx:toast("info", "No terminal " .. n)
 		return
 	end
-	cx.sessions:switch(id)
+	nav.open_item(cx, id)
 end
 
-function nav.agent_at(cx: WindowCx, n: number)
-	local pane = rail.state.order.agents[n]
-	if pane == nil then
-		cx:toast("info", "No agent " .. n)
+function nav.current_item(cx: WindowCx): string?
+	local focused = cx.session:focused()
+	if focused == nil then
+		return nil
+	end
+	local last = rail.state.last
+	if last ~= nil and last.seen[focused] ~= nil then
+		return "a" .. focused
+	end
+	local tab = cx.session:tab_of(focused)
+	if tab == nil then
+		return nil
+	end
+	if last ~= nil then
+		local first: number? = nil
+		for _, agent in last.agents do
+			if agent.tab == tab and (first == nil or agent.pane < first) then
+				first = agent.pane
+			end
+		end
+		if first ~= nil then
+			return "a" .. first
+		end
+	end
+	return "t" .. tab
+end
+
+function nav.step_folder(cx: WindowCx, delta: number)
+	local names: { string } = {}
+	local sidebar = rail.state.rail
+	if sidebar ~= nil then
+		for _, group in sidebar.groups do
+			table.insert(names, group.name)
+		end
+	end
+	if #names < 2 then
 		return
 	end
-	cx.layout:focus(pane)
+	nav.open_folder(cx, step_in(names, rail.state.folder, delta))
+end
+
+function nav.step_terminal(cx: WindowCx, delta: number)
+	local list = rail.state.order.terminals
+	if #list == 0 then
+		cx:toast("info", "No terminals")
+		return
+	end
+	nav.open_item(cx, step_in(list, nav.current_item(cx), delta))
 end
 
 function nav.next_attention(cx: WindowCx)
@@ -156,50 +237,20 @@ function nav.toggle_pin(cx: WindowCx)
 	store.set_pin(seen.key, store.pins()[seen.key] ~= true)
 end
 
-function nav.folder_of(group_id: string): (boolean, string?)
-	local sidebar = rail.state.rail
-	if sidebar == nil then
-		return false, nil
+function nav.toggle_fold(group_id: string)
+	local name = nav.folder_of(group_id)
+	if name ~= nil then
+		toggle_name(name)
 	end
-	for _, group in sidebar.groups do
-		if group.id == group_id then
-			return true, if group.folder then group.name else nil
-		end
-	end
-	return false, nil
-end
-
-function nav.toggle_fold(group_id: string): boolean
-	local found, name = nav.folder_of(group_id)
-	if not found then
-		return false
-	end
-	local folders = store.folders()
-	local key = name or ""
-	if folders.collapsed[key] == true then
-		folders.collapsed[key] = nil
-	else
-		folders.collapsed[key] = true
-	end
-	store.save_folders(folders)
-	return true
 end
 
 function nav.fold_current(cx: WindowCx)
-	local sidebar = rail.state.rail
-	if sidebar ~= nil then
-		for _, group in sidebar.groups do
-			if group.folder then
-				for _, session in group.sessions do
-					if session.current then
-						nav.toggle_fold(group.id)
-						return
-					end
-				end
-			end
-		end
+	local name = rail.state.folder
+	if name == nil then
+		cx:toast("info", "No current folder")
+		return
 	end
-	cx:toast("info", "This session is not in a folder")
+	toggle_name(name)
 end
 
 return nav

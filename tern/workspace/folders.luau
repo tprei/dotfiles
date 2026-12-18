@@ -2,9 +2,7 @@
 local store = require("./store")
 
 type Choice = (WindowCx) -> ()
-type Located = { session: ManagedSession, host_key: string }
 
-local NO_FOLDER = "No folder"
 local listeners: { (WindowCx) -> () } = {}
 
 local folders = {}
@@ -30,36 +28,18 @@ local function pick_one(cx: WindowCx, placeholder: string, items: { PickItem }, 
 	end)
 end
 
-local function ask_folder(cx: WindowCx, done: (WindowCx, string) -> ())
-	cx:prompt({ placeholder = "Folder name" }):next(function(text: string?, _err: string?, asked: WindowCx?)
+local function ask_name(cx: WindowCx, placeholder: string, value: string?, done: (WindowCx, string) -> ())
+	cx:prompt({ value = value, placeholder = placeholder }):next(function(text: string?, _err: string?, asked: WindowCx?)
 		if text == nil or asked == nil then
 			return
 		end
 		local name = trim(text)
-		if name == "" or name == NO_FOLDER then
-			asked:toast("error", "Invalid folder name", "Blank names and " .. NO_FOLDER .. " are reserved")
+		if name == "" then
+			asked:toast("error", "Invalid name", "Blank names are not allowed")
 			return
 		end
 		done(asked, name)
 	end)
-end
-
-local function resolve(cx: WindowCx, id: number): Located?
-	for _, session in cx.sessions:list() do
-		if session.id == id then
-			for _, host in cx.hosts:list() do
-				if host.id == session.host then
-					return { session = session, host_key = store.host_key(host) }
-				end
-			end
-		end
-	end
-	cx:toast("error", "Session changed", "Choose the folder again")
-	return nil
-end
-
-local function key_of(located: Located): string
-	return store.session_key(located.host_key, located.session.name)
 end
 
 local function notify(cx: WindowCx)
@@ -68,141 +48,352 @@ local function notify(cx: WindowCx)
 	end
 end
 
-local function move_session(cx: WindowCx, session: number, folder: string?)
-	local located = resolve(cx, session)
-	if located == nil then
-		return
+local function named_sessions(cx: WindowCx, name: string): { ManagedSession }
+	local found: { ManagedSession } = {}
+	for _, session in cx.sessions:list() do
+		if session.name == name then
+			table.insert(found, session)
+		end
 	end
-	local state = store.folders()
-	store.assign(state, key_of(located), folder)
-	store.save_folders(state)
-	notify(cx)
-	cx:toast("success", "Moved " .. located.session.name .. " to " .. (folder or NO_FOLDER))
+	return found
 end
 
-local function pick_folder(cx: WindowCx, placeholder: string, done: (WindowCx, string) -> ())
-	local items: { PickItem } = {}
-	local choices: { [PickItem]: Choice } = {}
+local function session_named(cx: WindowCx, name: string, host: number?): ManagedSession?
+	for _, session in named_sessions(cx, name) do
+		if host == nil or session.host == host then
+			return session
+		end
+	end
+	return nil
+end
+
+local function live_names(cx: WindowCx): { string }
+	local live: { [string]: boolean } = {}
+	for _, session in cx.sessions:list() do
+		live[session.name] = true
+	end
+	local names: { string } = {}
 	for _, name in store.folders().names do
-		add(items, choices, { label = name }, function(picked: WindowCx)
-			done(picked, name)
-		end)
+		if live[name] then
+			table.insert(names, name)
+		end
 	end
-	if #items == 0 then
-		cx:toast("info", "No folders yet", "Alt+Shift+G creates one")
+	return names
+end
+
+local function session_by_id(cx: WindowCx, id: number): ManagedSession?
+	for _, session in cx.sessions:list() do
+		if session.id == id then
+			return session
+		end
+	end
+	return nil
+end
+
+local function find_tab(cx: WindowCx, tab: number): TabInfo?
+	for _, info in cx.session:tabs() do
+		if info.id == tab then
+			return info
+		end
+	end
+	return nil
+end
+
+local function session_of_pane(cx: WindowCx, pane: number): ManagedSession?
+	local tab = cx.session:tab_of(pane)
+	local info = if tab then find_tab(cx, tab) else nil
+	if info == nil then
+		return nil
+	end
+	return session_by_id(cx, info.session)
+end
+
+local function host_connected(cx: WindowCx, id: number): boolean
+	for _, host in cx.hosts:list() do
+		if host.id == id then
+			return host.state == "connected"
+		end
+	end
+	return false
+end
+
+local function create_on(cx: WindowCx, host: number, name: string): ManagedSession
+	if cx.hosts:current().id ~= host then
+		cx.hosts:switch(host)
+	end
+	return cx.sessions:create({ name = name })
+end
+
+local function rename_to(cx: WindowCx, old: string, name: string)
+	if name == old then
 		return
 	end
-	pick_one(cx, placeholder, items, choices)
-end
-
-local function rename_folder(cx: WindowCx, old: string)
-	ask_folder(cx, function(asked: WindowCx, name: string)
-		local state = store.folders()
-		if not table.find(state.names, old) then
-			asked:toast("error", "That folder no longer exists")
-			return
-		end
-		if table.find(state.names, name) then
-			asked:toast("error", "There is already a folder named " .. name)
-			return
-		end
-		store.rename_folder(state, old, name)
-		store.save_folders(state)
-		notify(asked)
-		asked:toast("success", "Renamed " .. old .. " to " .. name)
-	end)
-end
-
-local function delete_folder(cx: WindowCx, name: string)
-	local state = store.folders()
-	if not table.find(state.names, name) then
+	local sessions = named_sessions(cx, old)
+	if #sessions == 0 then
 		cx:toast("error", "That folder no longer exists")
 		return
 	end
-	store.delete_folder(state, name)
-	store.save_folders(state)
+	for _, session in sessions do
+		if session_named(cx, name, session.host) ~= nil then
+			cx:toast("error", "There is already a folder named " .. name, "On the same machine")
+			return
+		end
+	end
+	for _, session in sessions do
+		cx.sessions:rename(session.id, name)
+	end
+	local data = store.folders()
+	store.rename_folder(data, old, name)
+	store.save_folders(data)
 	notify(cx)
-	cx:toast("success", "Deleted " .. name, "Its sessions moved to " .. NO_FOLDER)
+	cx:toast("success", "Renamed " .. old .. " to " .. name)
+end
+
+local function rename_folder(cx: WindowCx, old: string)
+	ask_name(cx, "Folder name", old, function(asked: WindowCx, name: string)
+		rename_to(asked, old, name)
+	end)
 end
 
 function folders.changed(fn: (cx: WindowCx) -> ())
 	table.insert(listeners, fn)
 end
 
-function folders.new_folder(cx: WindowCx, session: number)
-	ask_folder(cx, function(asked: WindowCx, name: string)
-		move_session(asked, session, name)
+local function open_terminal(cx: WindowCx, target: number)
+	for _, host in cx.hosts:list() do
+		if host.id == target then
+			if host.state ~= "connected" then
+				cx:toast("error", "That host is not connected", host.name)
+				return
+			end
+			if host.current then
+				cx.layout:new_tab()
+				return
+			end
+			local folder = cx.sessions:current().name
+			local existing = session_named(cx, folder, target)
+			if existing ~= nil then
+				cx.sessions:switch(existing.id)
+				cx.layout:new_tab()
+			else
+				create_on(cx, target, folder)
+			end
+			return
+		end
+	end
+	cx:toast("error", "That host is no longer attached")
+end
+
+function folders.new_terminal(cx: WindowCx)
+	local hosts: { ManagedHost } = {}
+	for _, host in cx.hosts:list() do
+		if host.state == "connected" then
+			table.insert(hosts, host)
+		end
+	end
+	if #hosts == 0 then
+		cx:toast("error", "No host is connected")
+		return
+	end
+	if #hosts == 1 then
+		open_terminal(cx, hosts[1].id)
+		notify(cx)
+		return
+	end
+	table.sort(hosts, function(a: ManagedHost, b: ManagedHost): boolean
+		if a.current ~= b.current then
+			return a.current
+		end
+		return string.lower(a.name) < string.lower(b.name)
+	end)
+	local items: { PickItem } = {}
+	local choices: { [PickItem]: Choice } = {}
+	for _, host in hosts do
+		local id = host.id
+		local detail: string? = nil
+		if host.address ~= nil and host.address ~= "" and host.address ~= host.name then
+			detail = host.address
+		end
+		add(items, choices, {
+			label = host.name,
+			detail = detail,
+			icon = if host.kind == "local" then "laptop" else "server",
+			current = host.current,
+		}, function(picked: WindowCx)
+			open_terminal(picked, id)
+			notify(picked)
+		end)
+	end
+	pick_one(cx, "New terminal on…", items, choices)
+end
+
+function folders.new_folder(cx: WindowCx)
+	ask_name(cx, "Folder name", nil, function(asked: WindowCx, name: string)
+		local existing = session_named(asked, name, asked.hosts:current().id)
+		if existing ~= nil then
+			asked.sessions:switch(existing.id)
+		else
+			asked.sessions:create({ name = name })
+		end
+		notify(asked)
 	end)
 end
 
-function folders.move(cx: WindowCx, session: number)
-	local located = resolve(cx, session)
-	if located == nil then
+function folders.tab_panes(cx: WindowCx, tab: number): { number }
+	local panes: { number } = {}
+	for _, info in cx.session:panes() do
+		if info.tab == tab then
+			table.insert(panes, info.pane)
+		end
+	end
+	return panes
+end
+
+function folders.move_to(cx: WindowCx, panes: { number }, name: string)
+	local first = panes[1]
+	if first == nil then
 		return
 	end
-	local state = store.folders()
-	local current = state.members[key_of(located)]
+	local source = session_of_pane(cx, first)
+	if source == nil then
+		cx:toast("error", "That terminal is gone")
+		return
+	end
+	if source.name == name then
+		return
+	end
+	if not host_connected(cx, source.host) then
+		cx:toast("error", "That host is not connected")
+		return
+	end
+	local origin = cx.session:tab_of(first)
+	local before = if origin then find_tab(cx, origin) else nil
+	local whole = origin ~= nil and #panes == #folders.tab_panes(cx, origin)
+	local target = session_named(cx, name, source.host)
+	local leftover: number? = nil
+	if target == nil then
+		target = create_on(cx, source.host, name)
+		leftover = cx.session:focused()
+	end
+	local tab, failure = cx.layout:move_to_new_tab(first, target.id)
+	if tab == nil then
+		if leftover ~= nil then
+			cx.sessions:close(target.id)
+		end
+		cx:toast("error", "Move failed", failure)
+		return
+	end
+	for index = 2, #panes do
+		local moved, reason = cx.layout:move_to_tab(panes[index], tab)
+		if not moved then
+			cx:toast("error", "Move failed", reason)
+		end
+	end
+	if whole and before ~= nil then
+		if before.name ~= nil then
+			cx.layout:name_tab(tab, before.name)
+		end
+		if before.color ~= nil then
+			cx.layout:color_tab(tab, before.color)
+		end
+	end
+	if leftover ~= nil then
+		cx.layout:close(leftover)
+	end
+	cx.layout:focus(first)
+	notify(cx)
+	cx:toast("success", "Moved to " .. name)
+end
+
+function folders.move(cx: WindowCx, panes: { number })
+	local first = panes[1]
+	local source = if first then session_of_pane(cx, first) else nil
+	if source == nil then
+		cx:toast("error", "That terminal is gone")
+		return
+	end
 	local items: { PickItem } = {}
 	local choices: { [PickItem]: Choice } = {}
-	for _, name in state.names do
-		add(items, choices, { label = name, current = name == current }, function(picked: WindowCx)
-			move_session(picked, session, name)
-		end)
-	end
-	if current ~= nil then
-		add(items, choices, { label = NO_FOLDER }, function(picked: WindowCx)
-			move_session(picked, session, nil)
+	for _, name in live_names(cx) do
+		add(items, choices, { label = name, current = name == source.name }, function(picked: WindowCx)
+			folders.move_to(picked, panes, name)
 		end)
 	end
 	add(items, choices, { label = "New folder…" }, function(picked: WindowCx)
-		ask_folder(picked, function(asked: WindowCx, name: string)
-			move_session(asked, session, name)
+		ask_name(picked, "Folder name", nil, function(asked: WindowCx, name: string)
+			folders.move_to(asked, panes, name)
 		end)
 	end)
-	pick_one(cx, "Move session to folder", items, choices)
+	pick_one(cx, "Move to folder", items, choices)
 end
 
-function folders.rename(cx: WindowCx, name: string?)
-	if name == nil then
-		pick_folder(cx, "Rename folder", rename_folder)
-		return
-	end
-	rename_folder(cx, name)
+function folders.rename(cx: WindowCx, old: string?)
+	rename_folder(cx, old or cx.sessions:current().name)
 end
 
-function folders.delete(cx: WindowCx, name: string?)
-	if name == nil then
-		pick_folder(cx, "Delete folder", delete_folder)
+function folders.set_color(cx: WindowCx, name: string, value: string)
+	local color = store.color(value)
+	if color == nil then
+		cx:toast("error", "Unknown color", value)
 		return
 	end
-	delete_folder(cx, name)
+	local data = store.folders()
+	data.colors[name] = color
+	store.save_folders(data)
+	notify(cx)
 end
 
-function folders.rename_session(cx: WindowCx, session: number)
-	local before = resolve(cx, session)
-	if before == nil then
+function folders.set_lock(cx: WindowCx, name: string, locked: boolean)
+	local sessions = named_sessions(cx, name)
+	if #sessions == 0 then
+		cx:toast("error", "That folder no longer exists")
 		return
 	end
-	cx:prompt({ value = before.session.name, placeholder = "Session name" }):next(function(text: string?, _err: string?, asked: WindowCx?)
+	for _, session in sessions do
+		if locked then
+			cx.sessions:lock(session.id)
+		else
+			cx.sessions:unlock(session.id)
+		end
+	end
+	notify(cx)
+end
+
+function folders.close(cx: WindowCx, name: string)
+	local sessions = named_sessions(cx, name)
+	if #sessions == 0 then
+		cx:toast("error", "That folder no longer exists")
+		return
+	end
+	for _, session in sessions do
+		if not session.locked then
+			cx.sessions:close(session.id)
+		end
+	end
+	if #named_sessions(cx, name) == 0 then
+		local data = store.folders()
+		store.forget_folder(data, name)
+		store.save_folders(data)
+	end
+	notify(cx)
+end
+
+function folders.rename_tab(cx: WindowCx, tab: number)
+	local info = find_tab(cx, tab)
+	if info == nil then
+		cx:toast("error", "That terminal is gone")
+		return
+	end
+	cx:prompt({ value = info.name or "", placeholder = "Terminal name" }):next(function(text: string?, _err: string?, asked: WindowCx?)
 		if text == nil or asked == nil then
 			return
 		end
+		if find_tab(asked, tab) == nil then
+			asked:toast("error", "That terminal is gone")
+			return
+		end
 		local name = trim(text)
-		if name == "" then
-			asked:toast("error", "Invalid session name", "Blank names are not allowed")
-			return
-		end
-		local located = resolve(asked, session)
-		if located == nil then
-			return
-		end
-		local old_key = key_of(located)
-		local new_key = store.session_key(located.host_key, name)
-		asked.sessions:rename(session, name)
-		local state = store.folders()
-		if store.rekey(state, old_key, new_key) then
-			store.save_folders(state)
-		end
+		asked.layout:name_tab(tab, if name == "" then nil else name)
 		notify(asked)
 	end)
 end

@@ -28,8 +28,9 @@ update omp. Restart running sessions to pick up the new version.
   checkout. Run `just omp-config-check` after changing the setup, and `just ci`
   or `off run <task>` before opening a pull request.
 - **Tern:** Run `just tern-keys` on the window machine. It links the
-  [plugins](tern/), replaces the [keybindings](tern/keys.json) and selects
-  Gruvbox with vertical tabs, which the sidebar takes over. From WSL it targets
+  [plugins](tern/), replaces the [keybindings](tern/keys.json) and sets
+  vertical tabs, which the sidebar takes over, in a 240px column whose edge
+  you can drag. From WSL it targets
   Windows Tern. Run `just tern-host` on every machine that runs panes, including
   WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
   on `PATH`. In Tern, run
@@ -44,10 +45,15 @@ The workspace plugin replaces Tern's native vertical tab list with a sidebar on
 the left. It needs a Tern client with `tern.ui.mount` (0.9.55 or newer). Hosts
 on Tern 0.9.4 keep working, because only the client loads the workspace plugin.
 
-The sidebar shows pinned agents, folders with their sessions across hosts, and
-recently closed conversations. Each session is a row with its agents nested
-under it. Folders look like browser tab groups: a colored chip with a line down
-its sessions; click the chip to collapse it. A waiting agent is tinted red, shows
+The sidebar shows pinned agents, folders of terminals, and recently closed
+conversations. A terminal is a Tern tab: an agent shows as an agent row, any
+other tab as a plain terminal row. A folder is every Tern session with the same
+name, on every host, so Tern itself keeps what is in each folder; the word
+"session" never appears. A folder's heading names its host, or each run of rows
+does when the folder spans hosts. Click a heading to collapse it, right-click it
+to rename, color, lock or close it, and drag a row onto another folder to move
+that terminal. A terminal moves between folders on its own machine only. A
+waiting agent is tinted red, shows
 how long it has waited since the sidebar saw it start, and shows its question.
 Working, done and failed agents show a Bufo at the right of their row; done
 stays until you visit it. Idle agents are dim. Only the focused agent shows its
@@ -66,15 +72,16 @@ the sidebar back; the choice is kept across restarts.
 
 | Keys | Action |
 | --- | --- |
-| `Alt+W` | Find sessions, agents and recent conversations by name, folder or host. `Alt+Shift+L` toggles summaries. |
-| `Alt+Shift+C` | New session. With more than one connected host it asks which host first; `Enter` keeps the current one. The sidebar's "…" menu does the same. |
-| `Alt+Shift+G` / `Alt+Shift+T` | Create a folder for this session / move it. Rename or delete folders in the `Alt+G` palette. |
-| `Alt+J/K` | Next / previous agent in sidebar order. |
-| `Alt+Shift+J/N` / `Alt+Shift+K/P` | Next / previous session in sidebar order. |
-| `Ctrl+Alt+1` to `9` / `Alt+Shift+1` to `9` | Focus an agent / a session by its number. |
+| `Alt+W` | Find folders, terminals and recent conversations by name, folder or host. `Alt+Shift+L` toggles summaries. |
+| `Alt+C` / `Alt+Shift+C` | New terminal in the current folder: here / on a host you pick. With one connected host `Alt+Shift+C` opens it at once; `Enter` keeps the current host. The sidebar's "…" menu does the same. |
+| `Alt+Shift+G` / `Alt+Shift+T` | New folder with a fresh terminal, or a jump to that folder when this machine already has it / move the focused terminal to a folder, new or existing. An agent moves alone; any other terminal moves with its splits. |
+| `Alt+Shift+R` | Rename the current folder on every host that has it. Giving two folders on different hosts the same name merges them. |
+| `Alt+J/K` | Next / previous terminal in sidebar order. |
+| `Alt+Shift+J/N` / `Alt+Shift+K/P` | Next / previous folder in sidebar order. |
+| `Ctrl+Alt+1` to `9` / `Alt+Shift+1` to `9` | Focus a terminal / a folder by its number. |
 | `Alt+O` / `Alt+Shift+O` | Jump to the next agent waiting for input / return to where that jump started. |
 | `Alt+Shift+B` | Pin or unpin the focused agent. |
-| `Alt+Shift+Z` | Collapse or expand the current session's folder. |
+| `Alt+Shift+Z` | Collapse or expand the current folder. |
 | `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
 | `Alt+M` | Comment on the selected text. Without a selection, quote a line of the current OMP chat. For a range or terminal output use `Alt+[`, select with `v`, then `m` to comment and `q` to return. |
 | `Alt+Shift+M` | Review, edit or delete pending comments. |
@@ -82,8 +89,8 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files, `Alt+U` runs Extrakto. |
 
-Folders are logical groups in the sidebar. Use unique session names within each
-host. Within a folder, sessions sort by host label, then name, ignoring case.
+Within a folder, terminals sort by host label, then by tab order. A folder's
+color, order and collapsed state belong to the workspace plugin on that client.
 Pending quotes and notes stay in the workspace plugin's data. When linked from
 WSL, the advisor runs in that WSL distribution.
 

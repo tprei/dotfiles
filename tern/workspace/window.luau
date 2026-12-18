@@ -1,5 +1,4 @@
 --!strict
-local model = require("./model")
 local rail = require("./rail")
 local nav = require("./nav")
 local store = require("./store")
@@ -57,39 +56,45 @@ local function agent_act(cx: WindowCx, verb: string, pane: number)
 		cx.agents:stop(pane)
 	elseif verb == "notes" then
 		notes.review(cx)
+	elseif verb == "move" then
+		folders.move(cx, { pane })
+	elseif verb == "rename" then
+		local tab = cx.session:tab_of(pane)
+		if tab ~= nil then
+			folders.rename_tab(cx, tab)
+		end
+	elseif verb == "close" then
+		cx.layout:close(pane)
 	end
 end
 
-local function session_act(cx: WindowCx, verb: string, id: number)
-	if verb == "rename" then
-		folders.rename_session(cx, id)
-	elseif verb == "move" then
-		folders.move(cx, id)
-	elseif verb == "lock" then
-		cx.sessions:lock(id)
-	elseif verb == "unlock" then
-		cx.sessions:unlock(id)
+local function term_act(cx: WindowCx, verb: string, tab: number)
+	if verb == "move" then
+		folders.move(cx, folders.tab_panes(cx, tab))
+	elseif verb == "rename" then
+		folders.rename_tab(cx, tab)
 	elseif verb == "close" then
-		cx.sessions:close(id)
+		for _, pane in folders.tab_panes(cx, tab) do
+			cx.layout:close(pane)
+		end
 	end
 end
 
 local function group_act(cx: WindowCx, verb: string, group: string)
-	local _, name = nav.folder_of(group)
+	local name = nav.folder_of(group)
 	if name == nil then
 		return
 	end
 	if verb == "rename" then
 		folders.rename(cx, name)
-	elseif verb == "delete" then
-		folders.delete(cx, name)
+	elseif verb == "lock" then
+		folders.set_lock(cx, name, true)
+	elseif verb == "unlock" then
+		folders.set_lock(cx, name, false)
+	elseif verb == "close" then
+		folders.close(cx, name)
 	elseif string.sub(verb, 1, 6) == "color:" then
-		local color: model.Color? = store.color(string.sub(verb, 7))
-		if color ~= nil then
-			local data = store.folders()
-			data.colors[name] = color
-			store.save_folders(data)
-		end
+		folders.set_color(cx, name, string.sub(verb, 7))
 	end
 end
 
@@ -101,104 +106,49 @@ local function act(cx: WindowCx, value: string)
 		if pane ~= nil then
 			agent_act(cx, verb, pane)
 		end
-	elseif kind == "s" then
-		local id = number_of(row)
-		if id ~= nil then
-			session_act(cx, verb, id)
+	elseif kind == "t" then
+		local tab = number_of(row)
+		if tab ~= nil then
+			term_act(cx, verb, tab)
 		end
 	elseif kind == "g" then
 		group_act(cx, verb, row)
 	end
 end
 
-local function move_session(_cx: WindowCx, value: string)
-	local last = state.last
-	local session, group = split_first(value)
-	local id = number_of(session)
-	if last == nil or id == nil then
-		return
+local function row_panes(cx: WindowCx, row: string): { number }?
+	local id = number_of(row)
+	if id == nil then
+		return nil
 	end
-	local key: string? = last.session_keys[id]
-	local resolved, folder = nav.folder_of(group)
-	if key == nil or not resolved then
-		return
+	local kind = string.sub(row, 1, 1)
+	if kind == "a" then
+		return { id }
+	elseif kind == "t" then
+		return folders.tab_panes(cx, id)
 	end
-	local data = store.folders()
-	store.assign(data, key, folder)
-	store.save_folders(data)
+	return nil
+end
+
+local function move_item(cx: WindowCx, value: string)
+	local row, group = split_first(value)
+	local panes = row_panes(cx, row)
+	local name = nav.folder_of(group)
+	if panes ~= nil and name ~= nil then
+		folders.move_to(cx, panes, name)
+	end
 end
 
 local function order_folder(_cx: WindowCx, value: string)
 	local first, second = split_first(value)
-	local _, name = nav.folder_of(first)
-	local _, target = nav.folder_of(second)
+	local name = nav.folder_of(first)
+	local target = nav.folder_of(second)
 	if name == nil or (second ~= "" and target == nil) then
 		return
 	end
 	local data = store.folders()
 	store.order_folder(data, name, target)
 	store.save_folders(data)
-end
-
-local function create_session(cx: WindowCx, target: number)
-	for _, host in cx.hosts:list() do
-		if host.id == target then
-			if host.state ~= "connected" then
-				cx:toast("error", "That host is not connected", host.name)
-				return
-			end
-			if not host.current then
-				cx.hosts:switch(target)
-			end
-			cx.sessions:create()
-			return
-		end
-	end
-	cx:toast("error", "That host is no longer attached")
-end
-
-local function new_session(cx: WindowCx)
-	local hosts: { ManagedHost } = {}
-	for _, host in cx.hosts:list() do
-		if host.state == "connected" then
-			table.insert(hosts, host)
-		end
-	end
-	if #hosts == 0 then
-		cx:toast("error", "No host is connected")
-		return
-	end
-	if #hosts == 1 then
-		create_session(cx, hosts[1].id)
-		return
-	end
-	table.sort(hosts, function(a: ManagedHost, b: ManagedHost): boolean
-		if a.current ~= b.current then
-			return a.current
-		end
-		return string.lower(a.name) < string.lower(b.name)
-	end)
-	local items: { PickItem } = {}
-	for _, host in hosts do
-		local detail = count_text(#host.sessions, "session", "sessions")
-		if host.address ~= nil and host.address ~= "" and host.address ~= host.name then
-			detail = host.address .. " · " .. detail
-		end
-		table.insert(items, {
-			label = host.name,
-			detail = detail,
-			icon = if host.kind == "local" then "laptop" else "server",
-			current = host.current,
-			host = host.id,
-		})
-	end
-	cx:pick({ items = items, placeholder = "New session on…" }):next(function(result: PickItem?, _err: string?, picked: WindowCx?)
-		if result == nil or picked == nil then
-			return
-		end
-		create_session(picked, result.host)
-		rail.sync(picked)
-	end)
 end
 
 local function cmd_event(cx: WindowCx, value: string)
@@ -211,9 +161,9 @@ local function cmd_event(cx: WindowCx, value: string)
 	elseif value == "keys" then
 		switcher.keys(cx)
 	elseif value == "new_folder" then
-		folders.new_folder(cx, cx.sessions:current().id)
-	elseif value == "new_session" then
-		new_session(cx)
+		folders.new_folder(cx)
+	elseif value == "new_terminal" then
+		folders.new_terminal(cx)
 	end
 end
 
@@ -231,7 +181,7 @@ local rail_events: { [string]: (WindowCx, string) -> () } = {
 	fold = function(_cx: WindowCx, value: string)
 		nav.toggle_fold(value)
 	end,
-	move = move_session,
+	move = move_item,
 	order = order_folder,
 	act = act,
 	attention = function(cx: WindowCx)
@@ -330,7 +280,7 @@ end
 
 tern.command({
 	id = "overview",
-	title = "Show the session overview",
+	title = "Show the folder overview",
 	run = function(cx: WindowCx)
 		rail.sync(cx)
 		open_switcher(cx)
@@ -352,28 +302,28 @@ end)
 
 command("toggle_rail", "Toggle the sidebar", rail.toggle)
 
-command("next_session", "Next session", function(cx: WindowCx)
-	nav.step_session(cx, 1)
+command("next_folder", "Next folder", function(cx: WindowCx)
+	nav.step_folder(cx, 1)
 end)
 
-command("previous_session", "Previous session", function(cx: WindowCx)
-	nav.step_session(cx, -1)
+command("previous_folder", "Previous folder", function(cx: WindowCx)
+	nav.step_folder(cx, -1)
 end)
 
-command("next_agent", "Next agent", function(cx: WindowCx)
-	nav.step_agent(cx, 1)
+command("next_terminal", "Next terminal", function(cx: WindowCx)
+	nav.step_terminal(cx, 1)
 end)
 
-command("previous_agent", "Previous agent", function(cx: WindowCx)
-	nav.step_agent(cx, -1)
+command("previous_terminal", "Previous terminal", function(cx: WindowCx)
+	nav.step_terminal(cx, -1)
 end)
 
 for n = 1, 9 do
-	command("session_" .. n, "Go to session " .. n, function(cx: WindowCx)
-		nav.session_at(cx, n)
+	command("folder_" .. n, "Go to folder " .. n, function(cx: WindowCx)
+		nav.folder_at(cx, n)
 	end)
-	command("agent_" .. n, "Go to agent " .. n, function(cx: WindowCx)
-		nav.agent_at(cx, n)
+	command("terminal_" .. n, "Go to terminal " .. n, function(cx: WindowCx)
+		nav.terminal_at(cx, n)
 	end)
 end
 
@@ -412,22 +362,29 @@ tern.command({
 	end,
 })
 
-command("new_session", "New session on a host", new_session)
+command("new_terminal", "New terminal", folders.new_terminal)
 
-command("new_folder", "New folder for this session", function(cx: WindowCx)
-	folders.new_folder(cx, cx.sessions:current().id)
+command("new_folder", "New folder", function(cx: WindowCx)
+	folders.new_folder(cx)
 end)
 
-command("move_session", "Move this session to a folder", function(cx: WindowCx)
-	folders.move(cx, cx.sessions:current().id)
+command("move_terminal", "Move this terminal to a folder", function(cx: WindowCx)
+	local focused = cx.session:focused()
+	local info = if focused then cx.session:pane(focused) else nil
+	local tab = if info then info.tab else nil
+	if info == nil or tab == nil then
+		cx:toast("info", "Focus a terminal to move it")
+		return
+	end
+	if info.kind == "agent" then
+		folders.move(cx, { info.pane })
+	else
+		folders.move(cx, folders.tab_panes(cx, tab))
+	end
 end)
 
-command("rename_folder", "Rename a folder", function(cx: WindowCx)
+command("rename_folder", "Rename this folder", function(cx: WindowCx)
 	folders.rename(cx, nil)
-end)
-
-command("delete_folder", "Delete a folder", function(cx: WindowCx)
-	folders.delete(cx, nil)
 end)
 
 command("fork", "Fork the focused conversation", function(cx: WindowCx)

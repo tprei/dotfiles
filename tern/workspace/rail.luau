@@ -23,7 +23,6 @@ export type State = {
 export type RailEvent = { key: string, ev: string, value: string, [string]: any }
 
 local RAIL = "ws-rail"
-local NO_FOLDER = "No folder"
 local MARK_RANK: { [string]: number } = { ["✓"] = 1, ["●"] = 2, ["◆"] = 3 }
 
 local state: State = {
@@ -33,7 +32,7 @@ local state: State = {
 	last = nil,
 	seen = {},
 	rail = nil,
-	order = { sessions = {}, agents = {}, attention = {} },
+	order = { terminals = {}, attention = {} },
 	keys = {},
 	back = nil,
 	hints = false,
@@ -44,7 +43,7 @@ local state: State = {
 local rail = {}
 rail.state = state
 
-local known_keys: { [number]: string } = {}
+local known_names: { [number]: string } = {}
 local mounted = false
 local mount_failed = false
 local sent = ""
@@ -93,12 +92,8 @@ end
 
 local function current_folder(built: model.Rail): string?
 	for _, group in built.groups do
-		if group.folder then
-			for _, session in group.sessions do
-				if session.current then
-					return group.name
-				end
-			end
+		if group.current then
+			return group.name
 		end
 	end
 	return nil
@@ -196,22 +191,34 @@ end
 function rail.sync(cx: WindowCx)
 	local snap = snapshot.gather(cx)
 	local folders = store.folders()
-	local moved = false
-	for id, key in snap.session_keys do
-		local old = known_keys[id]
-		if old ~= nil and old ~= key and store.rekey(folders, old, key) then
-			moved = true
+	local changed = false
+	local live: { [string]: boolean } = {}
+	for _, session in snap.sessions do
+		live[session.name] = true
+	end
+	for _, session in snap.sessions do
+		local old = known_names[session.id]
+		if old ~= nil and old ~= session.name and not live[old] then
+			store.rename_folder(folders, old, session.name)
+			changed = true
 		end
 	end
-	if moved then
+	for _, session in snap.sessions do
+		if store.adopt_folder(folders, session.name) then
+			changed = true
+		end
+	end
+	if changed then
 		store.save_folders(folders)
 	end
-	known_keys = snap.session_keys
+	known_names = {}
+	for _, session in snap.sessions do
+		known_names[session.id] = session.name
+	end
 	local built, order = model.build({
 		now = tern.now(),
 		compact = store.compact(),
 		hints = state.hints,
-		ungrouped = { name = NO_FOLDER, collapsed = folders.collapsed[""] == true },
 		folders = folders,
 		sessions = snap.sessions,
 		agents = snap.agents,

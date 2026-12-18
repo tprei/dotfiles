@@ -3,12 +3,17 @@ local omp = require("./omp")
 
 export type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 export type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
+export type Link = "ok" | "connecting" | "stalled" | "down"
 export type Sub = omp.Sub
 
-export type Agent = {
+export type Item = {
 	id: string,
+	kind: "agent" | "term",
 	title: string,
+	host: string,
+	link: Link,
 	state: State,
+	busy: boolean,
 	focused: boolean,
 	digit: number?,
 	model: string?,
@@ -25,34 +30,19 @@ export type Agent = {
 	pinned: boolean,
 }
 
-export type Tab = { id: string, title: string, busy: boolean, current: boolean }
-
-export type Session = {
-	id: string,
-	name: string,
-	host: string,
-	remote: boolean,
-	link: "ok" | "connecting" | "stalled" | "down",
-	current: boolean,
-	locked: boolean,
-	digit: number?,
-	state: State,
-	since: number?,
-	tabs: { Tab },
-	agents: { Agent },
-}
-
 export type Group = {
 	id: string,
 	name: string,
 	color: Color,
-	folder: boolean,
 	collapsed: boolean,
+	current: boolean,
+	locked: boolean,
+	digit: number?,
 	working: number,
 	waiting: number,
 	done: number,
 	leak: { id: string, title: string, ask: string?, since: number? }?,
-	sessions: { Session },
+	items: { Item },
 }
 
 export type Pin = { id: string, title: string, state: State, where: string, since: number?, ask: string? }
@@ -76,17 +66,15 @@ export type Rail = {
 	keys: { [string]: string },
 }
 
-export type Order = { sessions: { number }, agents: { number }, attention: { number } }
+export type Order = { terminals: { string }, attention: { number } }
 
 export type InputTab = { id: number, title: string, busy: boolean, current: boolean }
 
 export type InputSession = {
 	id: number,
-	key: string,
 	name: string,
 	host: string,
-	remote: boolean,
-	link: "ok" | "connecting" | "stalled" | "down",
+	link: Link,
 	current: boolean,
 	locked: boolean,
 	tabs: { InputTab },
@@ -111,10 +99,8 @@ export type Input = {
 	now: number,
 	compact: boolean,
 	hints: boolean,
-	ungrouped: { name: string, collapsed: boolean },
 	folders: {
 		names: { string },
-		members: { [string]: string },
 		colors: { [string]: Color },
 		collapsed: { [string]: boolean },
 	},
@@ -130,10 +116,8 @@ export type Input = {
 	keys: { [string]: string },
 }
 
-type Entry = { pane: number, agent: Agent, where: string, group: string, order: number }
+type Entry = { pane: number, item: Item, where: string, group: string, order: number }
 
-local PALETTE: { Color } = { "red", "orange", "yellow", "green", "aqua", "blue", "purple" }
-local PRECEDENCE: { [string]: number } = { waiting = 1, failed = 2, done = 3, working = 4, idle = 5, exited = 6 }
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
 local EMPTY_READING: omp.Reading = { subs = {} }
 
@@ -144,20 +128,32 @@ local function digit_of(position: number): number?
 	return position
 end
 
-local function by_label(a: InputSession, b: InputSession): boolean
+local function where_of(folder: string, host: string): string
+	if host == "" then
+		return folder
+	end
+	return folder .. " · " .. host
+end
+
+local function by_host(a: InputSession, b: InputSession): boolean
 	local host_a, host_b = string.lower(a.host), string.lower(b.host)
 	if host_a ~= host_b then
 		return host_a < host_b
 	end
-	local name_a, name_b = string.lower(a.name), string.lower(b.name)
-	if name_a ~= name_b then
-		return name_a < name_b
-	end
 	return a.id < b.id
 end
 
+local function one_host(sessions: { InputSession }): boolean
+	for _, session in ipairs(sessions) do
+		if session.host ~= sessions[1].host then
+			return false
+		end
+	end
+	return true
+end
+
 local function attention_before(a: Entry, b: Entry): boolean
-	local since_a, since_b = a.agent.since, b.agent.since
+	local since_a, since_b = a.item.since, b.item.since
 	if since_a ~= nil and since_b ~= nil then
 		if since_a ~= since_b then
 			return since_a < since_b
@@ -186,27 +182,6 @@ local function state_of(agent: InputAgent, unseen: { [number]: "done" | "failed"
 	return unseen[agent.pane] or "idle"
 end
 
-local function rollup(agents: { Agent }): State
-	local best: State? = nil
-	for _, agent in ipairs(agents) do
-		if best == nil or PRECEDENCE[agent.state] < PRECEDENCE[best] then
-			best = agent.state
-		end
-	end
-	return best or "idle"
-end
-
-local function oldest(agents: { Agent }): number?
-	local first: number? = nil
-	for _, agent in ipairs(agents) do
-		local since = agent.since
-		if since ~= nil and (first == nil or since < first) then
-			first = since
-		end
-	end
-	return first
-end
-
 local function split_pr(title: string): (string, string?)
 	local name, digits = string.match(title, "^(.+) · #(%d+)$")
 	if name == nil or digits == nil then
@@ -215,7 +190,23 @@ local function split_pr(title: string): (string, string?)
 	return name, "#" .. digits
 end
 
-local function make_agent(input: Input, ia: InputAgent): Agent
+local function term_item(session: InputSession, tab: InputTab, host: string): Item
+	return {
+		id = "t" .. tab.id,
+		kind = "term",
+		title = tab.title,
+		host = host,
+		link = session.link,
+		state = "idle",
+		busy = tab.busy,
+		focused = tab.current,
+		subs = {},
+		notes = 0,
+		pinned = false,
+	}
+end
+
+local function agent_item(input: Input, ia: InputAgent, session: InputSession, host: string): Item
 	local state: State = state_of(ia, input.unseen)
 	local reading = ia.reading or EMPTY_READING
 	local title, pr = split_pr(ia.title)
@@ -227,8 +218,12 @@ local function make_agent(input: Input, ia: InputAgent): Agent
 	end
 	return {
 		id = "a" .. ia.pane,
+		kind = "agent",
 		title = title,
+		host = host,
+		link = session.link,
 		state = state,
+		busy = false,
 		focused = ia.focused,
 		model = ia.model,
 		place = ia.place,
@@ -245,37 +240,15 @@ local function make_agent(input: Input, ia: InputAgent): Agent
 	}
 end
 
-local function session_tabs(session: InputSession, by_tab: { [number]: { InputAgent } }): { Tab }
-	local tabs: { Tab } = {}
-	if #session.tabs < 2 then
-		return tabs
-	end
-	for _, tab in ipairs(session.tabs) do
-		if by_tab[tab.id] == nil then
-			table.insert(tabs, { id = "t" .. tab.id, title = tab.title, busy = tab.busy, current = tab.current })
-		end
-	end
-	return tabs
-end
-
 local function build(input: Input): (Rail, Order)
-	local names = input.folders.names
-	local index_of: { [string]: number } = {}
-	for i, name in ipairs(names) do
-		index_of[name] = i
-	end
-
-	local buckets: { [number]: { InputSession } } = { [0] = {} }
-	for i = 1, #names do
-		buckets[i] = {}
-	end
+	local by_name: { [string]: { InputSession } } = {}
 	for _, session in ipairs(input.sessions) do
-		local member = input.folders.members[session.key]
-		local g = 0
-		if member ~= nil then
-			g = index_of[member] or 0
+		local bucket = by_name[session.name]
+		if bucket == nil then
+			bucket = {}
+			by_name[session.name] = bucket
 		end
-		table.insert(buckets[g], session)
+		table.insert(bucket, session)
 	end
 
 	local by_tab: { [number]: { InputAgent } } = {}
@@ -293,88 +266,74 @@ local function build(input: Input): (Rail, Order)
 		end)
 	end
 
-	local walk: { number } = {}
-	for i = 1, #names do
-		table.insert(walk, i)
-	end
-	if #buckets[0] > 0 then
-		table.insert(walk, 0)
+	local single_host = one_host(input.sessions)
+	local rows = 0
+	local terminals: { string } = {}
+	local entries: { Entry } = {}
+	local groups: { Group } = {}
+
+	local function place(items: { Item }, item: Item)
+		rows += 1
+		item.digit = digit_of(rows)
+		table.insert(terminals, item.id)
+		table.insert(items, item)
 	end
 
-	local entries: { Entry } = {}
-	local order_sessions: { number } = {}
-	local groups: { Group } = {}
-	for _, g in ipairs(walk) do
-		local bucket = buckets[g]
-		table.sort(bucket, by_label)
-		local name = input.ungrouped.name
-		local color: Color = "gray"
-		local collapsed = input.ungrouped.collapsed
-		if g > 0 then
-			name = names[g]
-			color = input.folders.colors[name] or PALETTE[(g - 1) % #PALETTE + 1]
-			collapsed = input.folders.collapsed[name] == true
-		end
-		local group_id = "g" .. g
-		local sessions: { Session } = {}
-		for _, source in ipairs(bucket) do
-			local where = source.name .. " · " .. source.host
-			local agents: { Agent } = {}
-			for _, tab in ipairs(source.tabs) do
-				for _, ia in ipairs(by_tab[tab.id] or {}) do
-					local agent = make_agent(input, ia)
-					local order = #entries + 1
-					agent.digit = digit_of(order)
-					table.insert(entries, { pane = ia.pane, agent = agent, where = where, group = group_id, order = order })
-					table.insert(agents, agent)
+	for position, name in ipairs(input.folders.names) do
+		local bucket = by_name[name]
+		if bucket ~= nil then
+			table.sort(bucket, by_host)
+			local group_id = "g" .. position
+			local items: { Item } = {}
+			local current, locked = false, false
+			for _, session in ipairs(bucket) do
+				current = current or session.current
+				locked = locked or session.locked
+				local host = if single_host then "" else session.host
+				local where = where_of(name, host)
+				for _, tab in ipairs(session.tabs) do
+					local agents = by_tab[tab.id]
+					if agents == nil then
+						place(items, term_item(session, tab, host))
+					else
+						for _, ia in ipairs(agents) do
+							local item = agent_item(input, ia, session, host)
+							place(items, item)
+							table.insert(entries, { pane = ia.pane, item = item, where = where, group = group_id, order = rows })
+						end
+					end
 				end
 			end
-			local position = #order_sessions + 1
-			table.insert(order_sessions, source.id)
-			table.insert(sessions, {
-				id = "s" .. source.id,
-				name = source.name,
-				host = source.host,
-				remote = source.remote,
-				link = source.link,
-				current = source.current,
-				locked = source.locked,
-				digit = digit_of(position),
-				state = rollup(agents),
-				since = oldest(agents),
-				tabs = session_tabs(source, by_tab),
-				agents = agents,
-			})
-		end
 
-		local working, waiting, done = 0, 0, 0
-		for _, session in ipairs(sessions) do
-			for _, agent in ipairs(session.agents) do
-				if agent.state == "working" then
+			local working, waiting, done = 0, 0, 0
+			for _, item in ipairs(items) do
+				if item.state == "working" then
 					working += 1
-				elseif agent.state == "waiting" then
+				elseif item.state == "waiting" then
 					waiting += 1
-				elseif agent.state == "done" then
+				elseif item.state == "done" then
 					done += 1
 				end
 			end
+			table.insert(groups, {
+				id = group_id,
+				name = name,
+				color = input.folders.colors[name] or "gray",
+				collapsed = input.folders.collapsed[name] == true,
+				current = current,
+				locked = locked,
+				digit = digit_of(#groups + 1),
+				working = working,
+				waiting = waiting,
+				done = done,
+				items = items,
+			})
 		end
-		table.insert(groups, {
-			id = group_id,
-			name = name,
-			color = color,
-			folder = g > 0,
-			collapsed = collapsed,
-			working = working,
-			waiting = waiting,
-			done = done,
-			sessions = sessions,
-		})
 	end
 
 	local attention_list: { Entry } = {}
 	for _, entry in ipairs(entries) do
-		if entry.agent.state == "waiting" then
+		if entry.item.state == "waiting" then
 			table.insert(attention_list, entry)
 		end
 	end
@@ -395,32 +354,30 @@ local function build(input: Input): (Rail, Order)
 		local leak = leaks[group.id]
 		if group.collapsed and leak ~= nil then
 			group.leak = {
-				id = leak.agent.id,
-				title = leak.agent.title,
-				ask = leak.agent.ask,
-				since = leak.agent.since,
+				id = leak.item.id,
+				title = leak.item.title,
+				ask = leak.item.ask,
+				since = leak.item.since,
 			}
 		end
 	end
 
 	local pinned: { Pin } = {}
 	local strip: { Chip } = {}
-	local order_agents: { number } = {}
 	for _, entry in ipairs(entries) do
-		local agent = entry.agent
-		table.insert(order_agents, entry.pane)
-		if agent.pinned then
+		local item = entry.item
+		if item.pinned then
 			table.insert(pinned, {
-				id = agent.id,
-				title = agent.title,
-				state = agent.state,
+				id = item.id,
+				title = item.title,
+				state = item.state,
 				where = entry.where,
-				since = agent.since,
-				ask = agent.ask,
+				since = item.since,
+				ask = item.ask,
 			})
 		end
-		if STRIP[agent.state] then
-			table.insert(strip, { id = agent.id, title = agent.title, state = agent.state, digit = agent.digit })
+		if STRIP[item.state] then
+			table.insert(strip, { id = item.id, title = item.title, state = item.state, digit = item.digit })
 		end
 	end
 
@@ -432,11 +389,11 @@ local function build(input: Input): (Rail, Order)
 	local first = attention_list[1]
 	if first ~= nil then
 		attention = {
-			id = first.agent.id,
-			title = first.agent.title,
+			id = first.item.id,
+			title = first.item.title,
 			where = first.where,
-			ask = first.agent.ask,
-			since = first.agent.since,
+			ask = first.item.ask,
+			since = first.item.since,
 		}
 	end
 
@@ -466,12 +423,8 @@ local function build(input: Input): (Rail, Order)
 		recent = recent,
 		keys = input.keys,
 	}
-	local order: Order = {
-		sessions = order_sessions,
-		agents = order_agents,
-		attention = order_attention,
-	}
+	local order: Order = { terminals = terminals, attention = order_attention }
 	return rail, order
 end
 
-return { build = build }
+return { build = build, where_of = where_of }

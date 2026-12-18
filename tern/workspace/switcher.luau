@@ -7,7 +7,7 @@ export type Handlers = {
 }
 
 type SwitchRow = {
-	id: string, kind: "session" | "agent" | "recent", title: string, sub: string,
+	id: string, kind: "folder" | "agent" | "term" | "recent", title: string, sub: string,
 	state: model.State, digit: number?, current: boolean,
 }
 type KeyRow = { id: string, keys: string, label: string, group: string }
@@ -39,22 +39,30 @@ local function try_mount(spec: UiMount): string?
 	return message or "mount failed"
 end
 
+local function folder_state(group: model.Group): model.State
+	if group.waiting > 0 then
+		return "waiting"
+	elseif group.working > 0 then
+		return "working"
+	elseif group.done > 0 then
+		return "done"
+	end
+	return "idle"
+end
+
 local function build_switch_rows(rail: model.Rail): { SwitchRow }
 	local rows: { SwitchRow } = {}
 	for _, group in rail.groups do
-		for _, session in group.sessions do
-			local sub = if group.folder then group.name .. " · " .. session.host else session.host
+		table.insert(rows, {
+			id = group.id, kind = "folder", title = group.name, sub = "",
+			state = folder_state(group), digit = group.digit, current = group.current,
+		})
+		for _, item in group.items do
 			table.insert(rows, {
-				id = session.id, kind = "session", title = session.name, sub = sub,
-				state = session.state, digit = session.digit, current = session.current,
+				id = item.id, kind = item.kind, title = item.title,
+				sub = model.where_of(group.name, item.host),
+				state = item.state, digit = item.digit, current = item.focused,
 			})
-			for _, agent in session.agents do
-				table.insert(rows, {
-					id = agent.id, kind = "agent", title = agent.title,
-					sub = session.name .. " · " .. session.host,
-					state = agent.state, digit = agent.digit, current = agent.focused,
-				})
-			end
 		end
 	end
 	for _, recent in rail.recent do
