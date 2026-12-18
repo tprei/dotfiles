@@ -1,4 +1,4 @@
-flowchart LR
+flowchart TB
   edit["Edit config, skills, tools"] --> check["just omp-config-check (quick)"]
   edit --> ci["just ci: tests, ruff, shellcheck, omp-config-check, secret scan"]
   edit --> off["off run task"]
