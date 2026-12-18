@@ -163,9 +163,15 @@ local COLOR_NAME: { [string]: string } = {
 	gray = "Gray",
 }
 
-local STOP = { title = "Stop %s?", message = "Its work in progress is lost.", confirm = "Stop" }
-local CLOSE_ITEM = { title = "Close %s?", message = "The terminal and what runs in it end.", confirm = "Close" }
-local CLOSE_FOLDER = { title = "Close folder %s?", message = "Every terminal in it closes.", confirm = "Close" }
+type Ask = { title: string, message: string?, confirm: string }
+
+local STOP: Ask = { title = "Stop %s? Its work in progress is lost.", confirm = "Stop" }
+local CLOSE_ITEM: Ask = { title = "Close %s? What runs in it ends.", confirm = "Close" }
+local CLOSE_FOLDER: Ask = {
+	title = "Close %s and every terminal in it?",
+	message = "On every machine that has this folder.",
+	confirm = "Close",
+}
 
 local function svg(body: string): string
 	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
@@ -1050,7 +1056,7 @@ end
 
 local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 	local act = verb .. " " .. t.id
-	local ask
+	local ask: Ask
 	if verb == "stop" then
 		ask = STOP
 	elseif verb == "close" then
