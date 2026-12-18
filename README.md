@@ -24,30 +24,62 @@ update omp. Restart running sessions to pick up the new version.
   checkout. Run `just omp-config-check` after changing the setup.
 - **Tern:** Run `just tern-keys` on the window machine. It links the
   [plugins](tern/), replaces the [keybindings](tern/keys.json) and selects
-  Gruvbox with a vertical sidebar. From WSL it targets Windows Tern.
-  Run `just tern-host` on each machine that runs panes, including WSL. The
-  interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin` on `PATH`.
-  In Tern, run **Reload plugins** first and **Reload settings** last.
-  Tern 0.9.4 can restore old shortcuts when it reloads plugins.
+  Gruvbox with vertical tabs, which the sidebar takes over. From WSL it targets
+  Windows Tern. Run `just tern-host` on every machine that runs panes, including
+  WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
+  on `PATH`. In Tern, run
+  **Reload plugins** first and **Reload settings** last. Tern 0.9.4 can restore
+  old shortcuts when it reloads plugins.
+- **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
+  root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
+
+### Tern sidebar
+
+The workspace plugin replaces Tern's native vertical tab list with a sidebar on
+the left. It needs a Tern client with `tern.ui.mount` (0.9.55 or newer). Hosts
+on Tern 0.9.4 keep working, because only the client loads the workspace plugin.
+
+The sidebar shows pinned agents, folders with their sessions across hosts, and
+recently closed conversations. Each session is a row with its agents nested
+under it. Folders look like browser tab groups: a colored chip with a line down
+its sessions; click the chip to collapse it. A waiting agent is tinted red, shows
+how long it has waited since the sidebar saw it start, and shows its question.
+Working, done and failed agents show a Bufo at the right of their row; done
+stays until you visit it. Idle agents are dim. Only the focused agent shows its
+model, branch, pull request and subagents. A strip at the bottom has one Bufo
+per agent that is waiting, failed, done or working. `Alt+I` shows each row's
+digit and each control's chord. Click a recently closed conversation to open
+OMP's resume picker in its directory.
+
+The sidebar works with the pointer and touch, and the chords below are the
+keyboard controls. `Alt+W`, `Alt+I` and `Alt+Shift+M` open panels that take the
+keyboard. To get Tern's native tab list back, run
+`plugin.workspace.toggle_rail` from the palette (`Alt+G`). Run it again to bring
+the sidebar back; the choice is kept across restarts.
 
 ### Tern shortcuts
 
 | Keys | Action |
 | --- | --- |
-| `Alt+W` | Find sessions and agents grouped by folder across hosts. `Alt+Shift+L` toggles summaries. |
+| `Alt+W` | Find sessions, agents and recent conversations by name, folder or host. `Alt+Shift+L` toggles summaries. |
 | `Alt+Shift+G` / `Alt+Shift+T` | Create a folder for this session / move it. Rename or delete folders in the `Alt+G` palette. |
-| `Alt+J/K` / `Alt+Shift+J/K` | Cycle agents / sessions. `Alt+O` jumps to the next agent waiting for input. |
+| `Alt+J/K` | Next / previous agent in sidebar order. |
+| `Alt+Shift+J/N` / `Alt+Shift+K/P` | Next / previous session in sidebar order. |
+| `Ctrl+Alt+1` to `9` / `Alt+Shift+1` to `9` | Focus an agent / a session by its number. |
+| `Alt+O` / `Alt+Shift+O` | Jump to the next agent waiting for input / return to where that jump started. |
+| `Alt+Shift+B` | Pin or unpin the focused agent. |
+| `Alt+Shift+Z` | Collapse or expand the current session's folder. |
 | `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
-| `Alt+M` | Quote a line over the current OMP chat. For a range or terminal output use `Alt+[`, select with `v`, then `m` to comment and `q` to return. |
+| `Alt+M` | Comment on the selected text. Without a selection, quote a line of the current OMP chat. For a range or terminal output use `Alt+[`, select with `v`, then `m` to comment and `q` to return. |
 | `Alt+Shift+M` | Review, edit or delete pending comments. |
-| `Alt+S` / `Alt+Shift+S` | Paste into the focused OMP chat using the clipboard / submit directly. Changing the target asks for confirmation. |
-| `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model. Its answer becomes a pending comment. Requires `python3` and `omp` on Tern's `PATH`. |
+| `Alt+S` / `Alt+Shift+S` | Deliver pending comments to the focused OMP chat: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
+| `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files, `Alt+U` runs Extrakto. |
 
-Folders are logical groups in `Alt+W`. Use unique session names within each host.
-Tern keeps the vertical sidebar in its own order. The status bar shows the
-current folder. Pending quotes and notes stay in the window's copy mode plugin
-data. When linked from WSL, the advisor runs in that WSL distribution.
+Folders are logical groups in the sidebar. Use unique session names within each
+host. Within a folder, sessions sort by host label, then name, ignoring case.
+Pending quotes and notes stay in the workspace plugin's data. When linked from
+WSL, the advisor runs in that WSL distribution.
 
 ## Desktop setup
 
