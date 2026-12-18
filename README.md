@@ -28,14 +28,15 @@ update omp. Restart running sessions to pick up the new version.
   checkout. Run `just omp-config-check` after changing the setup, and `just ci`
   or `off run <task>` before opening a pull request.
 - **Tern:** Run `just tern-keys` on the window machine. It links the
-  [plugins](tern/), replaces the [keybindings](tern/keys.json) and sets
-  vertical tabs, which the sidebar takes over, in a 240px column whose edge
-  you can drag. From WSL it targets
+  [plugins](tern/), replaces the [keybindings](tern/keys.json), selects Gruvbox
+  and sets vertical tabs, which the sidebar takes over, in a 272px column whose
+  edge you can drag. Then it reloads Tern's plugins. From WSL it targets
   Windows Tern. Run `just tern-host` on every machine that runs panes, including
   WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
-  on `PATH`. In Tern, run
-  **Reload plugins** first and **Reload settings** last. Tern 0.9.4 can restore
-  old shortcuts when it reloads plugins.
+  on `PATH`. Reloading plugins makes Tern fall back to the shortcuts it started
+  with and does not apply `settings.json`, so the workspace plugin runs
+  **Reload settings** each time it loads. If a chord still runs an old action,
+  run **Reload settings** yourself (`Ctrl+A` then `R`).
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
 

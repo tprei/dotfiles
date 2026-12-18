@@ -40,7 +40,7 @@ mac-hide-menu-bar:
     defaults write -g _HIHideMenuBar -bool true
     defaults write -g AppleMenuBarVisibleInFullscreen -bool false
 
-# Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call. Tern rewrites settings.json whole on every preference change, so it can't be stowed.
+# Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call, then reload Tern's plugins. Tern rewrites settings.json whole on every preference change, so it can't be stowed.
 tern-keys: tern-plugin
     #!/usr/bin/env bash
     set -euo pipefail
@@ -58,7 +58,19 @@ tern-keys: tern-plugin
     [[ -f "$settings" ]] || echo '{}' > "$settings"
     jq -s '.[0] + .[1]' "$settings" "{{ justfile_directory() }}/tern/keys.json" > "$settings.keys-tmp"
     mv "$settings.keys-tmp" "$settings"
-    echo "merged tern/keys.json into $settings; in Tern run Reload plugins, then Reload settings"
+    if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
+        reload=(tern.exe plugin reload)
+    else
+        reload=(tern plugin reload)
+    fi
+    set +e
+    output="$("${reload[@]}" 2>&1)"
+    set -e
+    if [[ "$output" == *"no daemon running"* ]]; then
+        echo "merged tern/keys.json into $settings; Tern is not running, so it applies at the next start"
+    else
+        echo "merged tern/keys.json into $settings and reloaded Tern's plugins; the workspace plugin then reloads settings"
+    fi
 
 # Link the Tern plugins (tern/nav, tern/workspace, tern/extrakto, tern/copymode) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set).
 tern-plugin:

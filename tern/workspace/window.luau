@@ -451,6 +451,7 @@ local function poll(cx: WindowCx?)
 		return
 	end
 	tern.timer(POLL_MS, poll)
+	state.keys = snapshot.keys(cx)
 	rail.sync(cx)
 end
 
@@ -458,6 +459,6 @@ tern.timer(0, function(cx: WindowCx?)
 	if cx == nil then
 		return
 	end
-	state.keys = snapshot.keys(cx)
+	cx:action("reload_config")
 	poll(cx)
 end)
