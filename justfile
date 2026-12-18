@@ -434,6 +434,7 @@ linear-agents-setup:
         tar -C "$(dirname "$real")" --transform "s|^$(basename "$real")|$name|S" -rf "$stage/omp-agent.tar" "$(basename "$real")"
     done
     (cd / && sudo -u agent -H /opt/linear-agents/bin/agent-sandbox "$project" sh -c 'umask 077; mkdir -p "$HOME/.omp/agent" && cd "$HOME/.omp/agent" && rm -rf agents rules skills extensions && tar -xf -') < "$stage/omp-agent.tar"
+    just --dry-run lint-tools 2>&1 | (cd / && sudo -u agent -H /opt/linear-agents/bin/agent-sandbox "$project" sh -e) >/dev/null
     if [ "$box" = openclaw ]; then
         memory=320M
     else
