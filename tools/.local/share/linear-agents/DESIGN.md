@@ -134,7 +134,7 @@ Latency path, each step event-driven:
 - SQLite: WAL mode, `synchronous=NORMAL`, one connection per thread.
 
 Failure handling:
-- Linear is the source of truth, so lost webhooks lose nothing. On start and every 5 minutes, the hub lists `agentSessions(first: 50)` and enqueues `created` for any session of this app in `pending` or `active` without a `sessions` row. The worker's reconcile fetches the last 20 activities of each open ticket and processes any prompt whose id is not in its `seen_activities` table.
+- Linear is the source of truth, so lost webhooks lose nothing. On start and every minute, the hub lists `agentSessions(first: 50)` and enqueues `created` for any session of this app without a `sessions` row that is `pending` or `active`, or `stale` and younger than 24 hours. Linear turns an unanswered session `stale` within about two minutes (seen on AG-1, whose webhook arrived before Funnel was on), so a missed webhook is always `stale` by the time catch-up runs. The worker's reconcile fetches the last 20 activities of each open ticket and processes any prompt whose id is not in its `seen_activities` table.
 - Linear calls retry `429`, `5xx` and connection errors with exponential backoff and full jitter (1 s doubling to a 60 s cap, honouring `Retry-After`); `401` mints a new client-credentials token once; other `4xx` fail the step and are logged with the response body.
 - Both daemons send `sd_notify` `READY=1` at start and `WATCHDOG=1` from their main loops every 10 s (`WatchdogSec=60`), written to `$NOTIFY_SOCKET` with the stdlib `socket` module, so systemd restarts a hung process, not only a dead one.
 - Crash recovery uses the worker's `inbox` and `tickets` tables and `helper restore`, as described under "Worker ticket lifecycle".
@@ -195,7 +195,7 @@ Edits to existing files (all repos above already checked for `offload.toml` on m
   "team_key": "AG",
   "boxes": {
     "openclaw": {"max_sessions": 3, "memory_max": "1200M", "whisper_model": "ggml-base.bin", "hub_url": "http://127.0.0.1:3391"},
-    "mini": {"max_sessions": 4, "memory_max": "4G", "whisper_model": "ggml-small.bin", "hub_url": "https://openclaw.tail2fec5e.ts.net:8445"}
+    "mini": {"max_sessions": 4, "memory_max": "4G", "whisper_model": "ggml-small.bin", "hub_url": "http://100.115.222.79:8445"}
   },
   "allowed_user_ids": ["<your Linear user id>"],
   "projects": {
@@ -224,7 +224,7 @@ Two listeners so the public Funnel can never reach the job API:
 | Listener | Exposed as | Routes |
 |---|---|---|
 | `127.0.0.1:3390` | `tailscale funnel --bg --https=10000 http://127.0.0.1:3390` (public) | `POST /linear/webhook` |
-| `127.0.0.1:3391` | `tailscale serve --bg --https=8445 http://127.0.0.1:3391` (tailnet only) | `GET /jobs?box=B&wait=25`, `POST /jobs/<id>/ack`, `POST /heartbeat?box=B` |
+| `127.0.0.1:3391` | `tailscale serve --bg --tcp=8445 tcp://127.0.0.1:3391` (tailnet only; plain HTTP inside WireGuard, reached by tailnet IP because mini's WSL does not resolve MagicDNS names) | `GET /jobs?box=B&wait=25`, `POST /jobs/<id>/ack`, `POST /heartbeat?box=B` |
 
 Job API requests carry `Authorization: Bearer <box_tokens[B]>`; a token for another box gets 403.
 
@@ -284,10 +284,11 @@ Helper subcommands (all run as `agent`; `~` below is `~agent`):
 | Subcommand | Does | Prints |
 |---|---|---|
 | `prepare AG-12 <project> <slug>` | For each repo of the project: ensure a clone at `~/linear-agents/repos/<repo-name>` (`git clone https://github.com/<repo>.git` once, through `agent`'s `gh` credential helper, then `git fetch origin`); create the worktree `~/linear-agents/worktrees/AG-12/<repo-key>` on branch `ag-12-<slug>` from `origin/HEAD` unless it exists | JSON `{"root": …, "repos": {key: path}, "branches": {key: name}}` |
-| `start AG-12 <uuid> <memory_max>` | `tern new session AG-12 --cwd <worktree root> -- systemd-run --user --scope --quiet -p MemoryMax=<memory_max> --unit linear-ag-12 /opt/linear-agents/bin/agent-sandbox <project> omp --session-id <uuid> --append-system-prompt /opt/linear-agents/ticket-rules.md @/var/lib/linear-agents-in/AG-12/prompt.md` | block id |
-| `restore AG-12 <uuid> <memory_max>` | same, with `omp --restore <session file found by uuid under ~/.omp/agent/sessions>`; exit 3 when no file | block id |
-| `send AG-12 <block>` | message from stdin: `tern send <block> paste`, then `tern send <block> keys Enter`, immediately (spike S2: omp queues input typed mid-turn) | nothing |
-| `stop AG-12 <block>` | `tern send <block> keys Escape` | nothing |
+| `start AG-12 <project> <uuid> <memory_max>` | `tern new session AG-12 --cwd <worktree root> -- systemd-run --user --scope --collect --quiet -p MemoryMax=<memory_max> --unit linear-ag-12-<uuid prefix>-<time> /opt/linear-agents/bin/agent-sandbox <project> omp --session-id <uuid> --append-system-prompt /opt/linear-agents/ticket-rules.md @/var/lib/linear-agents-in/AG-12/prompt.md` | block id |
+| `restore AG-12 <project> <uuid> <memory_max>` | same, with `omp --restore <session file found by uuid under ~/.omp/agent/sessions>`; exit 3 when no file; `start` and `restore` exit 4 when the new block is not listed afterwards | block id |
+| `send AG-12 <block> <uuid>` | message from stdin: `tern send <block> paste`, a 1 s pause, `tern send <block> keys Enter`, then it waits up to 10 s for the session file to grow and presses Enter again if it did not, three presses at most (an idle omp swallows an Enter that follows a multi-line paste too closely; seen on AG-1). Exit 5 when the block is not in the ticket's session, 6 when omp never took the reply | nothing |
+| `stop AG-12 <block>` | `tern send <block> keys Escape`; exit 5 when the block is not in the ticket's session | nothing |
+| `cleanup AG-12 <project>` | kills the ticket's Tern session, removes its worktrees and `ag-12-*` branches through the sandbox | nothing |
 | `ls` | `tern ls --json` | JSON |
 | `watch` | long-lived: reads JSON commands on stdin (`{"op": "watch", "ticket": "AG-12", "uuid": …, "offset": N}`, `{"op": "unwatch", "ticket": "AG-12"}`) and streams `{"ticket", "offset", "line"}` JSON lines on stdout for every complete new line of each watched session JSONL; at most 1 MiB per line, longer lines are skipped with `{"ticket", "offset", "skipped": bytes}` | JSON lines |
 | `outputs AG-12 <since_epoch>` | PNGs in `<worktree root>/.linear/out/` newer than `since_epoch`, each at most 10 MB | JSON `[{"name", "mtime", "base64"}]` |
@@ -334,6 +335,10 @@ Turn-end sentinel. `prompts.ticket_rules` tells the agent to end every final rep
 | `done` | `response` | `In Review` when a PR URL was posted, else `Needs input` |
 | `blocked` | `error` | `Needs input` |
 
+The agent never moves an issue out of `Done`, `Canceled` or `Duplicate`: `set_issue_state` reads the current state type first and does nothing for a closed issue. On AG-1 the GitHub integration closed the issue when the PR merged and the turn end reopened it as `In Review` two seconds later, which this prevents.
+
+A new agent session on an issue whose ticket is already running (a new top-level `@omp` comment, or delegating again) takes the ticket over: the worker rebinds the ticket to the new session, sends the comment to the running omp as a reply, and posts from then on into the new thread. Replies in the old thread get "no running agent". Only while the first session is still starting does the second get "already has a running session".
+
 Before posting a body: keep ```` ```mermaid ```` fences as they are; append `![name](assetUrl)` for every image from `helper outputs` newer than the last post. Every `https://github.com/<owner>/<repo>/pull/<n>` in a body is added through `agentSessionUpdate(addedExternalUrls)` once and stored in `pr_urls`; the ticket moves to `review`.
 
 Posting failures: a GraphQL error naming an archived issue triggers `issueUnarchive(id)` and one retry. Any other failure is logged with the response body and retried on the next bridge tick without advancing `log_offset`.
@@ -362,7 +367,7 @@ Each step ends with its verification. Later steps depend on earlier ones.
 
 1. Linear: create the workspace on the free plan, team `AG`, the 4 projects, the labels, status `Needs input` (Started), and in Team settings > Issues > Rules set auto-archive to the shortest period. Install Linear's GitHub integration for the 5 repos.
 2. Linear OAuth app (Settings > API > Applications): name `omp`, client credentials tokens on, webhooks on with category "Agent session events", URL `https://openclaw.tail2fec5e.ts.net:10000/linear/webhook`. Write `/etc/linear-agents/hub-credentials.json` on openclaw and `/etc/linear-agents/worker-credentials.json` on each box (root, 0600).
-3. Tailscale admin: merge the policy from the Security section; the editor runs its `tests` on save. Verify from mini: `curl -s -o /dev/null -w '%{http_code}' https://openclaw.tail2fec5e.ts.net:8445/` prints a non-`000` code once step 6 runs the hub; from openclaw, `timeout 5 bash -c 'echo > /dev/tcp/100.112.197.0/22'` fails.
+3. Tailscale admin: merge the policy from the Security section; the editor runs its `tests` on save. Verify from mini: `curl -s -o /dev/null -w '%{http_code}' http://100.115.222.79:8445/` prints `404` once step 6 runs the hub; from openclaw, `timeout 5 bash -c 'echo > /dev/tcp/100.112.197.0/22'` fails.
 4. Accounts: passkey or 2FA on Linear and GitHub. Linear workspace members: only you, no guests. Put your Linear user id in `allowed_user_ids`. GitHub: create one fine-grained token per box with the permissions from the Security section, and the default-branch rulesets on all 5 repos.
 5. Each box: `just sprites-setup <org>` as yourself if `off` is not set up there yet, then `just linear-agents-bootstrap` (users, packages, Tern and `sprite` binaries for `agent`, your Sprites login copied to `agent`, whisper.cpp, `agent`'s bun and omp pinned to your omp version, `agent`'s Tern daemon and remote units), then by hand as `agent` (`sudo -u agent -i`): `gh auth login --with-token` with that box's GitHub token (the setup recipe then sets `agent`'s git credential helper and commit identity from that login), and the omp model login inside the sandbox (`/opt/linear-agents/bin/agent-sandbox Dotfiles omp`, then sign in). Existing home directories are already private (openclaw `host-admin` 0700, mini `mbn` 0750 with a private group; checked 2026-12-18).
 6. mini (Windows): Settings > Windows Update > Advanced options, turn off "Get me up to date" and set active hours to the maximum window; Pro edition: Group Policy "No auto-restart with logged on users for scheduled automatic updates installations" = Enabled. Task Scheduler: task "WSL boot", trigger At startup, "Run whether user is logged on or not", action `wsl.exe -d <distro> --exec /bin/true`. Verify by rebooting Windows without logging in and checking from another machine that `ssh mbn@mini-1 uptime` answers.
@@ -379,7 +384,8 @@ Spike results so far (2026-12-18):
 - **S10 (partial):** `agent`'s own Tern daemon runs headless as a user unit on both boxes (`tern-daemon.service`, socket dir must be 0700). Phone access through `agent`'s `tern remote serve` on `udp:8377` is untested until the policy is applied and `agent` has the phone's `authorized_keys`.
 - **S12 (passed on openclaw):** `linear-worker` runs `helper ls/prepare/start/cleanup` through sudo; `sudo -u agent /bin/sh` is refused; `prepare` cloned dotfiles and created the `ag-1-hello-test` worktree; `start` put omp inside the sandbox (own net and PID namespaces, `/run/user` hidden, uid `agent`) reading the worker-written `prompt.md`. omp then showed its first-run setup screen because `agent` has no model login yet.
 - **S7 (built):** whisper.cpp v1.9.6 is in `/opt/whisper.cpp` on both boxes (`ggml-small` on mini, built in 72 s; `ggml-base` on openclaw). Transcription timing waits for a real voice memo.
-- **Tern facts:** `tern ls --json` block ids are integers; `tern send <block> paste -- TEXT` works; a session stays listed with zero blocks after its block exits, and `tern kill session NAME` removes it, except the daemon's last remaining session.
+- **Tern facts:** `tern ls --json` block ids are integers; `tern send <block> paste -- TEXT` works; a session stays listed with zero blocks after its block exits, and `tern kill session NAME` removes it, except the daemon's last remaining session. A `tern daemon` with no sessions exits after about a minute; the user unit restarts it after 1 s and the helper waits up to 15 s for its socket, so a ticket that arrives in that gap still starts. `tern capture` does not show the composer's unsent text.
+- **First ticket (AG-1, 2026-12-18, openclaw):** webhook to "Queued" 0.3 s, to claimed by the worker 0.4 s, to omp running 3 s, to plan posted 29 s; "go" from Linear to pasted into omp 0.7 s; implementation to PR #42 about 6 minutes on `claude-opus-5-5`. The reply's Enter was swallowed and pressed by hand, which led to the `send` behavior above.
 - **Models:** `agent` is signed in to Anthropic and OpenAI Codex on both boxes and not to Z.ai, so the mirrored config's default role (`zai/glm-5.3:max`) is unavailable and omp starts sessions on `anthropic/claude-opus-5-5`; `--model zai/glm-5.3:max` fails outright. Sign `agent` in to Z.ai, or change `modelRoles.default`, to pick another default.
 - **Agent side end to end (passed on both boxes, 2026-12-18):** as `linear-worker`, `helper prepare`, `start`, `watch`, `send`, `stop` and `cleanup` for a scratch ticket: omp started in Tern inside the sandbox, read the handoff prompt, answered `pong` plus the sentinel (seen through `helper watch`), a block id from another session was refused with exit 5, and cleanup removed the worktree. mini runs Tern 0.9.4 and openclaw 0.9.60; both work. One idle session on openclaw: about 700 MB RSS.
 

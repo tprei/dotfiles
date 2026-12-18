@@ -216,6 +216,10 @@ def viewer_reply() -> Reply:
     return data_reply({"viewer": {"id": "u-1", "organization": {"id": "org-1"}}})
 
 
+def issue_state_reply(state_type: str) -> Reply:
+    return data_reply({"issue": {"state": {"type": state_type}}})
+
+
 def activity_node(
     activity_id: str, typename: str, body: str | None, created_at: str = CREATED
 ) -> dict[str, object]:
@@ -700,6 +704,33 @@ class LinearClientTest(unittest.TestCase):
         )
         self.assertEqual(variables_of(self.requests_for("AgentSessionActivities")[0]), {"id": "s-1", "first": 3})
 
+    def test_list_sessions_decodes_created_at_as_epoch_seconds(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script(
+            "AgentSessions",
+            data_reply(
+                {
+                    "agentSessions": {
+                        "nodes": [
+                            {
+                                "id": "s-1",
+                                "status": "stale",
+                                "appUser": {"id": "app-1"},
+                                "createdAt": "2026-12-18T10:00:00.250Z",
+                            }
+                        ]
+                    }
+                }
+            ),
+        )
+
+        sessions = self.make_client().list_sessions(50)
+
+        self.assertEqual(
+            sessions,
+            [linear_api.SessionSummary(id="s-1", status="stale", app_user_id="app-1", created_at=1797588000.25)],
+        )
+
     def test_upload_puts_bytes_with_returned_headers_and_returns_asset_url(self) -> None:
         self.router.script("token", token_reply("tok-1"))
         self.router.script(
@@ -785,6 +816,12 @@ class LinearClientTest(unittest.TestCase):
     def test_set_issue_state_caches_team_states_and_rejects_unknown_names(self) -> None:
         self.router.script("token", token_reply("tok-1"))
         self.router.script(
+            "IssueState",
+            issue_state_reply("started"),
+            issue_state_reply("started"),
+            issue_state_reply("started"),
+        )
+        self.router.script(
             "WorkflowStates",
             data_reply({"workflowStates": {"nodes": [{"id": "st-1", "name": "Done"}]}}),
         )
@@ -802,6 +839,40 @@ class LinearClientTest(unittest.TestCase):
         with self.assertRaises(linear_api.LinearError) as context:
             client.set_issue_state("i-1", "t-1", "Nope")
         self.assertFalse(context.exception.retryable)
+
+    def test_set_issue_state_leaves_completed_issue_alone(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script("IssueState", issue_state_reply("completed"))
+        client = self.make_client()
+
+        client.set_issue_state("i-1", "t-1", "In Review")
+
+        self.assertEqual(
+            [request_key(request) for request in self.server.state.requests],
+            ["token", "IssueState"],
+        )
+        self.assertEqual([variables_of(request) for request in self.requests_for("IssueState")], [{"id": "i-1"}])
+
+    def test_set_issue_state_updates_started_issue(self) -> None:
+        self.router.script("token", token_reply("tok-1"))
+        self.router.script("IssueState", issue_state_reply("started"))
+        self.router.script(
+            "WorkflowStates",
+            data_reply({"workflowStates": {"nodes": [{"id": "st-2", "name": "In Review"}]}}),
+        )
+        self.router.script("IssueUpdate", data_reply({"issueUpdate": {"success": True}}))
+        client = self.make_client()
+
+        client.set_issue_state("i-1", "t-1", "In Review")
+
+        self.assertEqual(
+            [request_key(request) for request in self.server.state.requests],
+            ["token", "IssueState", "WorkflowStates", "IssueUpdate"],
+        )
+        self.assertEqual(
+            [variables_of(request) for request in self.requests_for("IssueUpdate")],
+            [{"id": "i-1", "input": {"stateId": "st-2"}}],
+        )
 
 
 if __name__ == "__main__":

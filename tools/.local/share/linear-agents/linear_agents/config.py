@@ -1,5 +1,7 @@
+import ipaddress
 import json
 import re
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +13,7 @@ _REPO_KEY = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _BOX = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _MEMORY = re.compile(r"[1-9][0-9]{0,5}[MG]")
 _TEAM_KEY = re.compile(r"[A-Z][A-Z0-9]{0,9}")
+_TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 _TOP_KEYS = frozenset({"team_key", "boxes", "allowed_user_ids", "projects", "fallback_delay_s"})
 _BOX_KEYS = frozenset({"max_sessions", "memory_max", "whisper_model", "hub_url"})
@@ -147,6 +150,19 @@ def parse_config(data: Mapping[str, object]) -> AgentsConfig:
     )
 
 
+def _private_or_tls(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "https":
+        return bool(parts.hostname)
+    if parts.scheme != "http" or parts.hostname is None:
+        return False
+    try:
+        address = ipaddress.ip_address(parts.hostname)
+    except ValueError:
+        return False
+    return address.is_loopback or address in _TAILNET
+
+
 def _box(name: str, body: object) -> BoxSpec:
     where = f"boxes.{name}"
     if _BOX.fullmatch(name) is None:
@@ -157,8 +173,8 @@ def _box(name: str, body: object) -> BoxSpec:
     if isinstance(max_sessions, bool) or not isinstance(max_sessions, int) or not 1 <= max_sessions <= 16:
         raise ConfigError(f"{where}.max_sessions: must be an integer from 1 to 16")
     hub_url = _nonempty(table, where, "hub_url")
-    if not hub_url.startswith(("https://", "http://127.0.0.1:")):
-        raise ConfigError(f"{where}.hub_url: must be https:// or http://127.0.0.1:<port>")
+    if not _private_or_tls(hub_url):
+        raise ConfigError(f"{where}.hub_url: must be https://, or http:// to 127.0.0.1 or a tailnet address (100.64.0.0/10)")
     return BoxSpec(
         name=name,
         max_sessions=max_sessions,

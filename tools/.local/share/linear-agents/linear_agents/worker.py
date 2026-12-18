@@ -57,8 +57,8 @@ ATTACHMENT_TOTAL_BYTES = 100 * 1024 * 1024
 ATTACHMENT_MAX_FILES = 10
 RECENT_LIMIT = 20
 IN_PROGRESS = "In Progress"
+DELEGATED_AGAIN = "The issue was delegated to you again. Continue with it."
 BOX_LABEL = "box:"
-CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
 ATTACHMENT = re.compile(r"!?\[([^\]\n]*)\]\((https://uploads\.linear\.app/[^)\s]+)\)")
 DEFAULT_HELPER = "sudo -n -u agent /opt/linear-agents/bin/linear-agent-helper"
 DEFAULT_CONFIG = Path("/etc/linear-agents/projects.json")
@@ -389,6 +389,9 @@ class Worker:
         )
         claimed = self._store.claim_issue(starting)
         if claimed is None:
+            held = self._store.ticket(issue.identifier)
+            if held is not None and held.phase in OPEN_PHASES and self._take_over(job, session, issue, held):
+                return
             self._post(
                 job.session_id,
                 {
@@ -446,6 +449,20 @@ class Worker:
             shutil.rmtree(folder)
         self._store.set_phase(identifier, "closed")
 
+    def _take_over(self, job: Job, session: SessionInfo, issue: IssueInfo, held: Ticket) -> bool:
+        with self._io:
+            activities = self._linear.recent_activities(job.session_id, RECENT_LIMIT)
+        body = session.source_comment_body or DELEGATED_AGAIN
+        files, transcripts = self._attachments(issue.identifier, [body], job.session_id)
+        with self._lane(held.session_id):
+            ticket = self._store.take_over(held.identifier, held.session_id, job.session_id)
+        if ticket is None:
+            return False
+        self._store.seed_seen(_delegation_prompt(activities))
+        self._watch(ticket)
+        self._deliver(ticket, body, files, transcripts)
+        return True
+
     def _prompted(self, job: Job) -> None:
         activity = self._vet_activity(job)
         ticket = self._store.ticket_for_session(job.session_id)
@@ -461,6 +478,9 @@ class Worker:
             )
         body = activity.body or ""
         files, transcripts = self._attachments(ticket.identifier, [body], activity.id)
+        self._deliver(ticket, body, files, transcripts)
+
+    def _deliver(self, ticket: Ticket, body: str, files: Sequence[Path], transcripts: Sequence[tuple[str, str]]) -> None:
         live = self._resume(ticket)
         if live is None:
             return
@@ -581,7 +601,7 @@ class Worker:
     def _send(self, ticket: Ticket, text: str) -> None:
         if ticket.tern_block is None:
             raise JobFailed("the ticket has no agent block")
-        self._helper.run("send", ticket.identifier, ticket.tern_block, stdin=text)
+        self._helper.run("send", ticket.identifier, ticket.tern_block, ticket.session_uuid, stdin=text)
 
     def _attachments(self, identifier: str, texts: Sequence[str], prefix: str) -> tuple[list[Path], list[tuple[str, str]]]:
         folder = self._handoff / identifier

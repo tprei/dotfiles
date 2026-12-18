@@ -23,6 +23,7 @@ CHUNK_BYTES = 65536
 HISTORY_MAX_PAGES = 20
 CACHE_CONTROL = "public, max-age=31536000"
 FORM_HEADERS: Mapping[str, str] = {"Content-Type": "application/x-www-form-urlencoded"}
+CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
 
 VIEWER_QUERY = """
 query Viewer {
@@ -45,6 +46,12 @@ mutation AgentSessionAddUrls($id: String!, $input: AgentSessionUpdateInput!) {
 WORKFLOW_STATES_QUERY = """
 query WorkflowStates($filter: WorkflowStateFilter) {
   workflowStates(filter: $filter, first: 250) { nodes { id name } }
+}
+"""
+
+ISSUE_STATE_QUERY = """
+query IssueState($id: String!) {
+  issue(id: $id) { state { type } }
 }
 """
 
@@ -109,7 +116,7 @@ query IssueHistory($id: String!, $after: String!) {
 
 SESSIONS_QUERY = """
 query AgentSessions($first: Int!) {
-  agentSessions(first: $first) { nodes { id status appUser { id } } }
+  agentSessions(first: $first) { nodes { id status appUser { id } createdAt } }
 }
 """
 
@@ -200,6 +207,7 @@ class SessionSummary:
     id: str
     status: str
     app_user_id: str
+    created_at: float
 
 
 @dataclass(frozen=True)
@@ -277,6 +285,9 @@ class LinearClient:
         _require_success(_object(data, "agentSessionUpdate"), "agentSessionUpdate")
 
     def set_issue_state(self, issue_id: str, team_id: str, state_name: str) -> None:
+        issue = _object(self.graphql(ISSUE_STATE_QUERY, {"id": issue_id}), "issue")
+        if _child_string(issue, "state", "type") in CLOSED_STATE_TYPES:
+            return
         state_id = self._state_id(team_id, state_name)
         data = self.graphql(ISSUE_UPDATE_MUTATION, {"id": issue_id, "input": {"stateId": state_id}})
         _require_success(_object(data, "issueUpdate"), "issueUpdate")
@@ -327,6 +338,7 @@ class LinearClient:
                 id=_string(node, "id"),
                 status=_string(node, "status"),
                 app_user_id=_child_string(node, "appUser", "id"),
+                created_at=datetime.fromisoformat(_timestamp(node, "createdAt")).timestamp(),
             )
             for node in _objects(_object(data, "agentSessions"), "nodes")
         ]

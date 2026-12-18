@@ -189,6 +189,20 @@ class Store:
                 return ticket
             return _ticket(row) if row["session_id"] == ticket.session_id else None
 
+    def take_over(self, identifier: str, from_session_id: str, to_session_id: str) -> Ticket | None:
+        placeholders = ", ".join("?" for _ in OPEN_PHASES)
+        with self._lock, self._db:
+            moved = self._db.execute(
+                "UPDATE tickets SET session_id = ?, "
+                "phase = CASE WHEN phase = 'review' THEN 'implementing' ELSE phase END "
+                f"WHERE identifier = ? AND session_id = ? AND phase IN ({placeholders})",
+                (to_session_id, identifier, from_session_id, *OPEN_PHASES),
+            ).rowcount
+            if moved != 1:
+                return None
+            row = self._db.execute(f"SELECT {_TICKET_COLUMNS} FROM tickets WHERE identifier = ?", (identifier,)).fetchone()
+        return _ticket(row)
+
     def _write_ticket(self, ticket: Ticket) -> None:
         self._db.execute(
             f"INSERT OR REPLACE INTO tickets ({_TICKET_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

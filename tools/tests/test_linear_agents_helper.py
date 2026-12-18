@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -32,6 +33,12 @@ FAKE_TERN = textwrap.dedent(
         print(os.environ["FAKE_TERN_LS"])
     if sys.argv[1:3] == ["new", "session"]:
         print("4294967299")
+    if sys.argv[3:] == ["keys", "Enter"]:
+        with open(os.environ["FAKE_STATE"], encoding="utf-8") as state:
+            presses = sum(json.loads(line)[3:] == ["keys", "Enter"] for line in state)
+        if str(presses) == os.environ.get("FAKE_TAKES_ON_ENTER"):
+            with open(os.environ["FAKE_SESSION"], "a", encoding="utf-8") as session:
+                session.write("{}\n")
     '''
 ).lstrip()
 
@@ -123,6 +130,15 @@ class HelperTest(unittest.TestCase):
         path.touch()
         return path
 
+    def _fake_clock(self) -> None:
+        clock = [0.0]
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        self.enterContext(mock.patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]))
+        self.enterContext(mock.patch.object(helper.time, "sleep", side_effect=sleep))
+
     def _watch_op(self, offset: int) -> str:
         return json.dumps({"op": "watch", "ticket": "AG-12", "uuid": UUID, "offset": offset})
 
@@ -161,7 +177,8 @@ class HelperTest(unittest.TestCase):
             ["start", "AG-12", "Dotfiles", UUID, "1X"],
             ["restore", "AG-12", "Nope", UUID, "1G"],
             ["restore", "AG-12", "Dotfiles", "NOT-A-UUID", "1G"],
-            ["send", "AG-1234567", "block-1"],
+            ["send", "AG-1234567", "block-1", UUID],
+            ["send", "AG-12", "4294967299", "NOT-A-UUID"],
             ["stop", "AG-12", "bad block!"],
             ["outputs", "AG-12", "-1"],
             ["cleanup", "ag-12", "Dotfiles"],
@@ -272,17 +289,76 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(argv[index : index + 2], ["--restore", str(session)])
 
     def test_send_pastes_the_message_then_presses_enter(self) -> None:
+        session = self._session()
+        self._fake_clock()
         with (
-            mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(RUNNING)}),
+            mock.patch.dict(
+                os.environ,
+                {
+                    "FAKE_TERN_LS": json.dumps(RUNNING),
+                    "FAKE_SESSION": str(session),
+                    "FAKE_TAKES_ON_ENTER": "1",
+                },
+            ),
             mock.patch.object(sys, "stdin", io.StringIO("hello\n- bullet")),
         ):
-            code, out = self._main("send", "AG-12", "4294967299")
+            code, out = self._main("send", "AG-12", "4294967299", UUID)
         self.assertEqual((code, out), (0, ""))
         self.assertEqual(
             self._calls(),
             [
                 ["tern", "ls", "--json"],
                 ["tern", "send", "4294967299", "paste", "--", "hello\n- bullet"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
+            ],
+        )
+
+    def test_send_presses_enter_again_until_omp_takes_the_reply(self) -> None:
+        session = self._session()
+        self._fake_clock()
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "FAKE_TERN_LS": json.dumps(RUNNING),
+                    "FAKE_SESSION": str(session),
+                    "FAKE_TAKES_ON_ENTER": "2",
+                },
+            ),
+            mock.patch.object(sys, "stdin", io.StringIO("hello")),
+        ):
+            code, out = self._main("send", "AG-12", "4294967299", UUID)
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(
+            self._calls(),
+            [
+                ["tern", "ls", "--json"],
+                ["tern", "send", "4294967299", "paste", "--", "hello"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
+            ],
+        )
+
+    def test_send_fails_when_omp_never_takes_the_reply(self) -> None:
+        self._session()
+        self._fake_clock()
+        err = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(RUNNING)}),
+            mock.patch.object(sys, "stdin", io.StringIO("hello")),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(err),
+        ):
+            code = helper.main(["send", "AG-12", "4294967299", UUID])
+        self.assertEqual(code, 6)
+        self.assertEqual(err.getvalue(), "linear-agent-helper: omp did not take the reply for AG-12\n")
+        self.assertEqual(
+            self._calls(),
+            [
+                ["tern", "ls", "--json"],
+                ["tern", "send", "4294967299", "paste", "--", "hello"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
                 ["tern", "send", "4294967299", "keys", "Enter"],
             ],
         )
@@ -297,11 +373,11 @@ class HelperTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(listing)}), mock.patch.object(
             sys, "stdin", io.StringIO("hello")
         ):
-            for command in ("send", "stop"):
-                with self.subTest(command=command):
+            for args in (["send", "AG-12", "4294967309", UUID], ["stop", "AG-12", "4294967309"]):
+                with self.subTest(args=args):
                     err = io.StringIO()
                     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                        code = helper.main([command, "AG-12", "4294967309"])
+                        code = helper.main(args)
                     self.assertEqual(code, 5)
                     self.assertEqual(err.getvalue(), "linear-agent-helper: block 4294967309 does not belong to AG-12\n")
         self.assertEqual(self._calls(), [["tern", "ls", "--json"], ["tern", "ls", "--json"]])
@@ -643,6 +719,50 @@ class HelperTest(unittest.TestCase):
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o755)
         self.assertEqual(self._watched_records(), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
+
+
+class TernDaemonWaitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.socket = Path(temp.name) / "tern.sock"
+        self.enterContext(mock.patch.dict(os.environ, {"TERN_DAEMON_SOCKET": str(self.socket)}))
+
+    def test_runs_the_command_once_the_daemon_socket_reappears(self) -> None:
+        events: list[str] = []
+
+        def sleep(seconds: float) -> None:
+            events.append("sleep")
+            if events.count("sleep") == 2:
+                self.socket.touch()
+
+        def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append("run")
+            return subprocess.CompletedProcess(argv, 0, stdout="{}", stderr="")
+
+        with (
+            mock.patch.object(helper.time, "monotonic", return_value=0.0),
+            mock.patch.object(helper.time, "sleep", side_effect=sleep),
+            mock.patch.object(helper.tern.subprocess, "run", side_effect=run),
+        ):
+            self.assertEqual(helper.tern.ls(), {})
+        self.assertEqual(events, ["sleep", "sleep", "run"])
+
+    def test_fails_without_running_the_command_when_the_daemon_socket_never_appears(self) -> None:
+        clock = [0.0]
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        with (
+            mock.patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(helper.time, "sleep", side_effect=sleep),
+            mock.patch.object(helper.tern.subprocess, "run") as run,
+            self.assertRaises(helper.tern.TernError) as caught,
+        ):
+            helper.tern.ls()
+        run.assert_not_called()
+        self.assertEqual(str(caught.exception), f"tern daemon socket {self.socket} did not appear")
 
 
 if __name__ == "__main__":

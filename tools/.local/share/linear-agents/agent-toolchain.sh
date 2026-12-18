@@ -33,7 +33,7 @@ Description=Tern session daemon for ticket sessions
 ExecStartPre=/usr/bin/install -d -m 0700 %t/tern
 ExecStart=/usr/local/lib/linear-agents/bin/tern daemon --socket %t/tern/daemon.sock
 Restart=always
-RestartSec=5
+RestartSec=1
 
 [Install]
 WantedBy=default.target
@@ -46,7 +46,7 @@ Description=Tern remote access to ticket sessions
 After=tern-daemon.service
 
 [Service]
-ExecStart=/usr/local/lib/linear-agents/bin/tern remote serve --user --state-dir %h/.config/tern --listen $tern_listen:8377 --relay none --authorized-keys %h/.config/tern/authorized_keys
+ExecStart=/usr/local/lib/linear-agents/bin/tern remote serve --user --state-dir $HOME/.config/tern --listen $tern_listen:8377 --relay none --authorized-keys $HOME/.config/tern/authorized_keys
 Restart=always
 RestartSec=5
 

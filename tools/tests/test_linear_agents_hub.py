@@ -371,7 +371,9 @@ class HubHttpTest(unittest.TestCase):
         return sorted(sid for sid, content in self.linear.activities if "is offline" in content["body"])
 
     def test_refused_session_elicits_once_across_catch_ups(self) -> None:
-        self.linear.summaries = [SimpleNamespace(id="s-ref", status="pending", app_user_id="app-user")]
+        self.linear.summaries = [
+            SimpleNamespace(id="s-ref", status="pending", app_user_id="app-user", created_at=self.clock_value)
+        ]
         self.linear.sessions["s-ref"] = self._session(project="unknown")
 
         self.hub.tick()
@@ -384,7 +386,9 @@ class HubHttpTest(unittest.TestCase):
         self.assertTrue(self.store.is_refused("s-ref"))
 
     def test_reply_after_fixing_project_routes_one_created_job(self) -> None:
-        self.linear.summaries = [SimpleNamespace(id="s-ref", status="pending", app_user_id="app-user")]
+        self.linear.summaries = [
+            SimpleNamespace(id="s-ref", status="pending", app_user_id="app-user", created_at=self.clock_value)
+        ]
         self.linear.sessions["s-ref"] = self._session(project="unknown")
         self.hub.tick()
         self.clock_value += 1
@@ -589,10 +593,14 @@ class HubHttpTest(unittest.TestCase):
 
     def test_catch_up_enqueues_missed_pending_session_of_this_app_once(self) -> None:
         self.linear.summaries = [
-            SimpleNamespace(id="missed", status="pending", app_user_id="app-user"),
-            SimpleNamespace(id="other-app", status="pending", app_user_id="someone-else"),
-            SimpleNamespace(id="done", status="complete", app_user_id="app-user"),
-            SimpleNamespace(id="old", status="stale", app_user_id="app-user"),
+            SimpleNamespace(id="missed", status="pending", app_user_id="app-user", created_at=self.clock_value),
+            SimpleNamespace(
+                id="other-app", status="pending", app_user_id="someone-else", created_at=self.clock_value
+            ),
+            SimpleNamespace(id="done", status="complete", app_user_id="app-user", created_at=self.clock_value),
+            SimpleNamespace(
+                id="old", status="stale", app_user_id="app-user", created_at=self.clock_value - 25 * 3_600
+            ),
         ]
         for session_id in ("missed", "other-app", "done", "old"):
             self.linear.sessions[session_id] = self._session()
@@ -604,6 +612,20 @@ class HubHttpTest(unittest.TestCase):
         queued = [sid for sid, content in self.linear.activities if content["body"].startswith("Queued")]
         self.assertEqual(queued, ["missed"])
         self.assertFalse(self.store.has_unacked_job("other-app"))
+
+    def test_catch_up_routes_recently_stale_session_once(self) -> None:
+        self.linear.summaries = [
+            SimpleNamespace(id="stale-new", status="stale", app_user_id="app-user", created_at=self.clock_value - 120)
+        ]
+        self.linear.sessions["stale-new"] = self._session(status="stale")
+
+        self.hub.tick()
+        self.clock_value += hub_mod.CATCH_UP_EVERY_S + 1
+        self.hub.tick()
+
+        queued = [sid for sid, content in self.linear.activities if content["body"].startswith("Queued")]
+        self.assertEqual(queued, ["stale-new"])
+        self.assertEqual(self.store.unrouted_jobs(), [])
 
     def test_created_webhook_becomes_job_for_project_boxes(self) -> None:
         self.linear.sessions["s1"] = SimpleNamespace(

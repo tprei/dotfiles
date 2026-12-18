@@ -475,6 +475,13 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(transcribe.call_count, 1)
         self.assertEqual(len(self.linear.downloads), 2)
 
+    def test_reply_sends_the_ticket_session_uuid_to_the_helper(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.activities["a5"] = prompt("a5", "user-1", "use the staging box")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(11, "prompted", "s1", "a5"))
+        self.assertEqual(self.helper.verbs("send"), [("send", "ABC-1", BLOCK, "uuid-1")])
+
     def test_reconcile_restores_dead_block_and_posts_resumed(self) -> None:
         self.store.put_ticket(ticket_row())
         self.helper.blocks = {}
@@ -658,26 +665,68 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.helper.watchers[0].watched, [("ABC-1", "uuid-1", 0)])
         self.assertEqual(self.linear.posts, [])
 
-    def test_second_session_for_an_issue_with_a_running_ticket_is_refused(self) -> None:
+    def test_second_session_for_an_issue_with_a_running_ticket_takes_it_over(self) -> None:
         instance = self.make_worker(self.helper)
-        self.store.put_ticket(ticket_row())
-        self.linear.session = replace(SESSION, id="s2")
-        instance.accept(FakeHub(), hub_mod.HubJob(32, "created", "s2", None))
-        self.assertEqual(self.helper.verbs("prepare"), [])
-        self.assertEqual(
-            self.linear.posts,
-            [
-                (
-                    "s2",
-                    {
-                        "type": "elicitation",
-                        "body": "This issue already has a running session on box-a; reply in that thread.",
-                    },
-                )
-            ],
+        self.store.put_ticket(ticket_row("review"))
+        self.linear.session = replace(
+            SESSION, id="s2", source_comment_body="ok you can merge", source_comment_author_id="user-1"
         )
-        self.assertEqual(self.ticket_now().session_id, "s1")
-        self.assertEqual(self.ticket_now().phase, "implementing")
+        instance.accept(FakeHub(), hub_mod.HubJob(32, "created", "s2", None))
+        self.assertEqual(self.linear.posts, [])
+        self.assertEqual(self.helper.verbs("prepare"), [])
+        self.assertEqual(self.helper.verbs("start"), [])
+        ticket = self.ticket_now()
+        self.assertEqual((ticket.session_id, ticket.phase), ("s2", "implementing"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("ok you can merge", sent[0])
+
+    def test_assigning_a_running_ticket_without_a_comment_sends_a_continue_prompt(self) -> None:
+        self.store.put_ticket(ticket_row("planning"))
+        self.linear.session = replace(SESSION, id="s2")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(37, "created", "s2", None))
+        self.assertEqual(self.helper.sent(), ["User reply:\nThe issue was delegated to you again. Continue with it."])
+
+    def test_after_a_takeover_replies_reach_the_agent_only_through_the_new_session(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.session = replace(
+            SESSION, id="s2", source_comment_body="ok you can merge", source_comment_author_id="user-1"
+        )
+        self.linear.activities["a7"] = replace(prompt("a7", "user-1", "also add tests"), session_id="s2")
+        self.linear.activities["a8"] = prompt("a8", "user-1", "still there?")
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        instance.accept(hub, hub_mod.HubJob(33, "created", "s2", None))
+        instance.accept(hub, hub_mod.HubJob(34, "prompted", "s2", "a7"))
+        instance.accept(hub, hub_mod.HubJob(35, "prompted", "s1", "a8"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 2)
+        self.assertIn("also add tests", sent[1])
+        self.assertEqual(
+            self.linear.posts[-1],
+            (
+                "s1",
+                {
+                    "type": "error",
+                    "body": "Rejected: this session has no running agent on box-a; "
+                    "assign the issue to the agent again to start one",
+                },
+            ),
+        )
+
+    def test_takeover_does_not_redeliver_the_delegation_prompt_on_catch_up(self) -> None:
+        delegation = replace(prompt("a30", "user-1", "ok you can merge"), session_id="s2")
+        self.linear.recent = [delegation]
+        self.linear.activities["a30"] = delegation
+        self.store.put_ticket(ticket_row("review"))
+        self.linear.session = replace(
+            SESSION, id="s2", source_comment_body="ok you can merge", source_comment_author_id="user-1"
+        )
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(36, "created", "s2", None))
+        instance.reconcile()
+        self.assertEqual(len(self.helper.sent()), 1)
 
     def test_relative_whisper_model_is_resolved_under_the_models_directory(self) -> None:
         self.store.put_ticket(ticket_row())

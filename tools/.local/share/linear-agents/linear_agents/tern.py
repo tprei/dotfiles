@@ -1,18 +1,34 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 from typing import Final
 
 TERN_TIMEOUT_S: Final = 30
 TERN: Final = "/usr/local/lib/linear-agents/bin/tern"
+DAEMON_WAIT_S: Final = 15.0
+DAEMON_POLL_S: Final = 0.1
 
 
 class TernError(Exception):
     pass
 
 
+def _await_daemon() -> None:
+    socket = os.environ.get("TERN_DAEMON_SOCKET")
+    if not socket:
+        return
+    deadline = time.monotonic() + DAEMON_WAIT_S
+    while not os.path.exists(socket):
+        if time.monotonic() >= deadline:
+            raise TernError(f"tern daemon socket {socket} did not appear")
+        time.sleep(DAEMON_POLL_S)
+
+
 def _tern(args: list[str]) -> str:
+    _await_daemon()
     try:
         completed = subprocess.run(
             [TERN, *args],

@@ -2,7 +2,7 @@
   "team_key": "AG",
   "boxes": {
     "openclaw": {"max_sessions": 3, "memory_max": "1200M", "whisper_model": "ggml-base.bin", "hub_url": "http://127.0.0.1:3391"},
-    "mini": {"max_sessions": 4, "memory_max": "4G", "whisper_model": "ggml-small.bin", "hub_url": "https://openclaw.tail2fec5e.ts.net:8445"}
+    "mini": {"max_sessions": 4, "memory_max": "4G", "whisper_model": "ggml-small.bin", "hub_url": "http://100.115.222.79:8445"}
   },
   "allowed_user_ids": ["e0d5c5cd-8527-4f8b-89b7-1afbc0a9d933"],
   "projects": {

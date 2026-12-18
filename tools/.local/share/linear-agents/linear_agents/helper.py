@@ -47,6 +47,10 @@ MAX_OUTPUT_FILES: Final = 10
 MAX_OUTPUTS_BYTES: Final = 20 * 1024 * 1024
 POLL_BUDGET_BYTES: Final = 4 * 1024 * 1024
 BLOCK_LISTED_TIMEOUT_S: Final = 3
+PASTE_SETTLE_S: Final = 1.0
+SUBMIT_POLL_S: Final = 0.5
+SUBMIT_CONFIRM_S: Final = 10.0
+SUBMIT_ATTEMPTS: Final = 3
 SKIPPED_OPEN_ERRORS: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENXIO, errno.EACCES})
 DIRECTORY_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -62,7 +66,7 @@ COMMANDS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("prepare", ("ticket", "project", "slug")),
     ("start", ("ticket", "project", "uuid", "memory_max")),
     ("restore", ("ticket", "project", "uuid", "memory_max")),
-    ("send", ("ticket", "block")),
+    ("send", ("ticket", "block", "uuid")),
     ("stop", ("ticket", "block")),
     ("outputs", ("ticket", "since_epoch")),
     ("ls", ()),
@@ -136,12 +140,12 @@ def _dispatch(args: argparse.Namespace) -> None:
             print(_restore(ticket, project, session_uuid, memory_max))
         case "send":
             ticket = _ticket(config, args.ticket)
+            session_uuid = _matching(SESSION_UUID, args.uuid, "session id")
             block = _owned_block(ticket, args.block)
             message = sys.stdin.read()
             if message == "":
                 raise HelperError("message on stdin is empty", 2)
-            tern.send_paste(block, message)
-            tern.send_keys(block, "Enter")
+            _deliver(ticket, block, session_uuid, message)
         case "stop":
             ticket = _ticket(config, args.ticket)
             tern.send_keys(_owned_block(ticket, args.block), "Escape")
@@ -431,6 +435,37 @@ def _session_file(session_uuid: str) -> Path | None:
         if session_uuid in path.name:
             return path
     return None
+
+
+def _session_size(session_uuid: str) -> int:
+    path = _session_file(session_uuid)
+    if path is None:
+        return 0
+    handle = _open_regular(path)
+    if handle is None:
+        return 0
+    with handle:
+        return os.fstat(handle.fileno()).st_size
+
+
+def _session_grew(session_uuid: str, before: int) -> bool:
+    deadline = time.monotonic() + SUBMIT_CONFIRM_S
+    while _session_size(session_uuid) <= before:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(SUBMIT_POLL_S)
+    return True
+
+
+def _deliver(ticket: str, block: str, session_uuid: str, message: str) -> None:
+    before = _session_size(session_uuid)
+    tern.send_paste(block, message)
+    time.sleep(PASTE_SETTLE_S)
+    for _ in range(SUBMIT_ATTEMPTS):
+        tern.send_keys(block, "Enter")
+        if _session_grew(session_uuid, before):
+            return
+    raise HelperError(f"omp did not take the reply for {ticket}", 6)
 
 
 def _outputs(ticket: str, since: int) -> list[dict[str, object]]:

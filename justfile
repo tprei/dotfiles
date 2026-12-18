@@ -455,7 +455,7 @@ linear-agents-setup:
     if [ "$box" = openclaw ]; then
         sudo systemctl enable linear-agent-hub.service
         sudo systemctl restart linear-agent-hub.service
-        sudo tailscale serve --bg --https=8445 http://127.0.0.1:3391
+        sudo tailscale serve --bg --tcp=8445 tcp://127.0.0.1:3391
         sudo tailscale funnel --bg --https=10000 http://127.0.0.1:3390
     fi
     echo "linear-agents: setup done on $box"

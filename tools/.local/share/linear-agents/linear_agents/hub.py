@@ -39,11 +39,12 @@ PUBLIC_MAX_CONCURRENT = 16
 RELEASE_EVERY_S = 15.0
 OFFLINE_EVERY_S = 60.0
 OFFLINE_AFTER_S = 300.0
-CATCH_UP_EVERY_S = 300.0
+CATCH_UP_EVERY_S = 60.0
 PRUNE_EVERY_S = 86_400.0
 CLAIM_TIMEOUT_S = 60.0
 RETENTION_S = 7 * 86_400.0
 CATCH_UP_LIMIT = 50
+CATCH_UP_STALE_MAX_AGE_S = 86_400.0
 ROUTING_BUDGET_S = 30.0
 RETRY_FIRST_S = 1.0
 RETRY_MAX_S = 60.0
@@ -84,6 +85,9 @@ class SessionSummary(Protocol):
 
     @property
     def app_user_id(self) -> str: ...
+
+    @property
+    def created_at(self) -> float: ...
 
 
 class HubLinear(Protocol):
@@ -160,12 +164,18 @@ class Hub:
             print(f"linear-agent-hub: webhook rejected: {error}", file=sys.stderr)
             return 400
         if event is None:
+            LOGGER.info("webhook ignored: not an agent session created or prompted event")
             return 200
         if self._app_user_id is not None and event.app_user_id != self._app_user_id:
+            LOGGER.info("webhook ignored: session %s belongs to another app", event.session_id)
             return 200
-        if self._store.enqueue(
+        queued = self._store.enqueue(
             event.job_kind, event.session_id, event.activity_id, now, event.webhook_id
-        ):
+        )
+        LOGGER.info(
+            "webhook %s for session %s: %s", event.job_kind, event.session_id, "queued" if queued else "duplicate"
+        )
+        if queued:
             self._wake.set()
         return 200
 
@@ -396,7 +406,8 @@ class Hub:
         for summary in self._linear.list_sessions(CATCH_UP_LIMIT):
             if summary.app_user_id != self._app_user_id:
                 continue
-            if summary.status not in CATCH_UP_STATUSES:
+            recently_stale = summary.status == "stale" and now - summary.created_at <= CATCH_UP_STALE_MAX_AGE_S
+            if summary.status not in CATCH_UP_STATUSES and not recently_stale:
                 continue
             if self._store.session_box(summary.id) is not None:
                 continue
@@ -547,6 +558,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = _parser().parse_args(argv)
     config = load_config(args.config)
     credentials = load_hub_credentials(args.credentials)
