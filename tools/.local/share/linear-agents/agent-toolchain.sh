@@ -28,6 +28,7 @@ mkdir -p "$units"
 cat > "$units/tern-daemon.service" <<'UNIT'
 [Unit]
 Description=Tern session daemon for ticket sessions
+StartLimitIntervalSec=0
 
 [Service]
 ExecStartPre=/usr/bin/install -d -m 0700 %t/tern
@@ -44,6 +45,7 @@ if [[ -s "$HOME/.config/tern/authorized_keys" && -n "$tern_listen" ]]; then
 [Unit]
 Description=Tern remote access to ticket sessions
 After=tern-daemon.service
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/local/lib/linear-agents/bin/tern remote serve --user --state-dir $HOME/.config/tern --listen $tern_listen:8377 --relay none --authorized-keys $HOME/.config/tern/authorized_keys
