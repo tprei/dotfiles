@@ -140,6 +140,67 @@ local function order_folder(_cx: WindowCx, value: string)
 	store.save_folders(data)
 end
 
+local function create_session(cx: WindowCx, target: number)
+	for _, host in cx.hosts:list() do
+		if host.id == target then
+			if host.state ~= "connected" then
+				cx:toast("error", "That host is not connected", host.name)
+				return
+			end
+			if not host.current then
+				cx.hosts:switch(target)
+			end
+			cx.sessions:create()
+			return
+		end
+	end
+	cx:toast("error", "That host is no longer attached")
+end
+
+local function new_session(cx: WindowCx)
+	local hosts: { ManagedHost } = {}
+	for _, host in cx.hosts:list() do
+		if host.state == "connected" then
+			table.insert(hosts, host)
+		end
+	end
+	if #hosts == 0 then
+		cx:toast("error", "No host is connected")
+		return
+	end
+	if #hosts == 1 then
+		create_session(cx, hosts[1].id)
+		return
+	end
+	table.sort(hosts, function(a: ManagedHost, b: ManagedHost): boolean
+		if a.current ~= b.current then
+			return a.current
+		end
+		return string.lower(a.name) < string.lower(b.name)
+	end)
+	local items: { PickItem } = {}
+	for _, host in hosts do
+		local detail = count_text(#host.sessions, "session", "sessions")
+		if host.address ~= nil and host.address ~= "" and host.address ~= host.name then
+			detail = host.address .. " · " .. detail
+		end
+		table.insert(items, {
+			label = host.name,
+			detail = detail,
+			icon = if host.kind == "local" then "laptop" else "server",
+			current = host.current,
+			host = host.id,
+		})
+	end
+	cx:pick({ items = items, placeholder = "New session on…" }):next(function(result: PickItem?, _err: string?, picked: WindowCx?)
+		if result == nil or picked == nil then
+			return
+		end
+		create_session(picked, result.host)
+		rail.sync(picked)
+	end)
+end
+
 local function cmd_event(cx: WindowCx, value: string)
 	if value == "search" then
 		open_switcher(cx)
@@ -152,7 +213,7 @@ local function cmd_event(cx: WindowCx, value: string)
 	elseif value == "new_folder" then
 		folders.new_folder(cx, cx.sessions:current().id)
 	elseif value == "new_session" then
-		cx.sessions:create()
+		new_session(cx)
 	end
 end
 
@@ -351,9 +412,7 @@ tern.command({
 	end,
 })
 
-command("new_session", "New session", function(cx: WindowCx)
-	cx.sessions:create()
-end)
+command("new_session", "New session on a host", new_session)
 
 command("new_folder", "New folder for this session", function(cx: WindowCx)
 	folders.new_folder(cx, cx.sessions:current().id)

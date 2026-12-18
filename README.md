@@ -62,6 +62,7 @@ the sidebar back; the choice is kept across restarts.
 | Keys | Action |
 | --- | --- |
 | `Alt+W` | Find sessions, agents and recent conversations by name, folder or host. `Alt+Shift+L` toggles summaries. |
+| `Alt+Shift+C` | New session. With more than one connected host it asks which host first; `Enter` keeps the current one. The sidebar's "…" menu does the same. |
 | `Alt+Shift+G` / `Alt+Shift+T` | Create a folder for this session / move it. Rename or delete folders in the `Alt+G` palette. |
 | `Alt+J/K` | Next / previous agent in sidebar order. |
 | `Alt+Shift+J/N` / `Alt+Shift+K/P` | Next / previous session in sidebar order. |
