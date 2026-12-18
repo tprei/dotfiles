@@ -122,14 +122,18 @@ function store.save_folders(folders: Folders)
 end
 
 function store.adopt_folder(folders: Folders, name: string): boolean
-	if table.find(folders.names, name) ~= nil then
-		return false
+	local changed = false
+	local index = table.find(folders.names, name)
+	if index == nil then
+		table.insert(folders.names, name)
+		index = #folders.names
+		changed = true
 	end
-	table.insert(folders.names, name)
 	if folders.colors[name] == nil then
-		folders.colors[name] = COLORS[(#folders.names - 1) % (#COLORS - 1) + 1]
+		folders.colors[name] = COLORS[(index - 1) % (#COLORS - 1) + 1]
+		changed = true
 	end
-	return true
+	return changed
 end
 
 function store.rename_folder(folders: Folders, old: string, new: string)
