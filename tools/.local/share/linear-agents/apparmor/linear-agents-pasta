@@ -1,0 +1,5 @@
+abi <abi/4.0>,
+include <tunables/global>
+profile linear-agents-pasta /usr/bin/{passt,pasta}{,.avx2} flags=(unconfined) {
+  userns,
+}

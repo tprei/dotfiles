@@ -1,0 +1,37 @@
+{
+  "tagOwners": {
+    "tag:minions":  ["thiago.preischadt@gmail.com"],
+    "tag:openclaw": ["thiago.preischadt@gmail.com"],
+    "tag:desktop":  ["thiago.preischadt@gmail.com"],
+    "tag:mbn":      ["thiago.preischadt@gmail.com"]
+  },
+  "grants": [
+    {"src": ["tag:mbn", "tag:desktop"], "dst": ["tag:minions"], "ip": ["tcp:22", "tcp:443", "udp:8376", "udp:8377"]},
+    {"src": ["tag:mbn", "tag:desktop"], "dst": ["tag:openclaw"], "ip": ["tcp:22", "tcp:443", "tcp:8443", "udp:8376", "udp:8377"]},
+    {"src": ["tag:minions"], "dst": ["tag:openclaw"], "ip": ["tcp:8445"]},
+    {"src": ["tag:openclaw", "tag:mbn", "tag:desktop"], "dst": ["100.64.56.49/32"], "ip": ["tcp:22"]}
+  ],
+  "nodeAttrs": [
+    {"target": ["tag:openclaw"], "attr": ["funnel"]}
+  ],
+  "ssh": [
+    {"action": "accept", "src": ["tag:mbn", "tag:desktop"], "dst": ["tag:minions"], "users": ["minions", "mbn", "root"]},
+    {"action": "check", "src": ["autogroup:member"], "dst": ["tag:minions"], "users": ["minions", "root"]},
+    {"action": "accept", "src": ["tag:mbn", "tag:desktop"], "dst": ["tag:openclaw"], "users": ["host-admin"]}
+  ],
+  "tests": [
+    {"src": "tag:mbn", "accept": ["tag:minions:22", "tag:minions:443", "tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:8443", "100.64.56.49:22"], "deny": ["tag:openclaw:18789", "tag:openclaw:8445", "100.64.56.49:25565", "100.64.56.49:443"]},
+    {"src": "tag:desktop", "accept": ["tag:minions:22", "tag:minions:443", "tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:8443", "100.64.56.49:22"], "deny": ["tag:openclaw:18789", "tag:openclaw:8445", "100.64.56.49:25565", "100.64.56.49:443"]},
+    {"src": "tag:mbn", "proto": "udp", "accept": ["tag:minions:8376", "tag:minions:8377", "tag:openclaw:8376", "tag:openclaw:8377"]},
+    {"src": "tag:desktop", "proto": "udp", "accept": ["tag:minions:8376", "tag:minions:8377", "tag:openclaw:8376", "tag:openclaw:8377"]},
+    {"src": "tag:minions", "accept": ["tag:openclaw:8445"], "deny": ["tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:18789"]},
+    {"src": "tag:openclaw", "accept": ["100.64.56.49:22"], "deny": ["tag:minions:22", "tag:minions:443", "tag:minions:8097", "tag:minions:54321", "100.64.56.49:25565", "100.64.56.49:443"]},
+    {"src": "thiago.preischadt@gmail.com", "deny": ["tag:minions:22", "tag:openclaw:22", "tag:openclaw:8445"]}
+  ],
+  "sshTests": [
+    {"src": "tag:desktop", "dst": ["tag:minions"], "accept": ["mbn", "minions", "root"], "deny": ["agent", "linear-worker"]},
+    {"src": "tag:mbn", "dst": ["tag:minions"], "accept": ["mbn", "minions", "root"], "deny": ["agent", "linear-worker"]},
+    {"src": "tag:desktop", "dst": ["tag:openclaw"], "accept": ["host-admin"], "deny": ["root", "ubuntu", "opc", "openclaw-agent", "minions", "mbn", "agent", "linear-worker", "linear-hub"]},
+    {"src": "tag:mbn", "dst": ["tag:openclaw"], "accept": ["host-admin"], "deny": ["root", "ubuntu", "opc", "openclaw-agent", "minions", "mbn", "agent", "linear-worker", "linear-hub"]}
+  ]
+}

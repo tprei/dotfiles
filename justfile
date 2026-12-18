@@ -323,3 +323,148 @@ sprites-setup org="":
     umask 077
     printf '%s\n' "$org" > "$pinned"
     echo "off uses Sprites org $org"
+
+# Box name for this host. Add one line per machine.
+[private]
+_linear-agents-box:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(hostname)" in
+        openclaw) echo openclaw ;;
+        mini) echo mini ;;
+        *) echo "linear-agents: no box for host $(hostname); add it to _linear-agents-box" >&2; exit 1 ;;
+    esac
+
+# Once per box, rerunnable: users, packages, Tern for agent, whisper.cpp, and the agent toolchain (omp pinned to yours).
+linear-agents-bootstrap:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    box="$(just --quiet _linear-agents-box)"
+    src=tools/.local/share/linear-agents
+    whisper_model="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["boxes"][sys.argv[2]]["whisper_model"])' "$src/projects.json" "$box")"
+    omp_version="$(omp --version)"
+    omp_version="${omp_version#omp/}"
+    tern_bin="$(readlink -f "$(command -v tern)")"
+    sprite_bin="$(readlink -f "$(command -v sprite)")" || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
+    [ -d "$HOME/.sprites" ] && [ -s "$HOME/.config/off/org" ] || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
+    id -u linear-worker >/dev/null 2>&1 || sudo useradd --system --shell /usr/sbin/nologin --no-create-home linear-worker
+    if [ "$box" = openclaw ]; then
+        id -u linear-hub >/dev/null 2>&1 || sudo useradd --system --shell /usr/sbin/nologin --no-create-home linear-hub
+    fi
+    id -u agent >/dev/null 2>&1 || sudo useradd -m -s /bin/bash agent
+    sudo loginctl enable-linger agent
+    agent_home="$(getent passwd agent | cut -d: -f6)"
+    sudo chmod 0700 "$agent_home"
+    for list in /etc/cron.deny /etc/at.deny; do
+        sudo grep -qx agent "$list" 2>/dev/null || echo agent | sudo tee -a "$list" >/dev/null
+    done
+    missing=""
+    for pkg in passt unzip cmake g++ ffmpeg git gh nftables rsync; do
+        dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
+    done
+    if [ -n "$missing" ]; then
+        sudo apt-get update -qq
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing
+    fi
+    sudo install -D -m 0755 -o root -g root "$tern_bin" /usr/local/lib/linear-agents/bin/tern
+    sudo install -D -m 0755 -o root -g root "$sprite_bin" /usr/local/lib/linear-agents/bin/sprite
+    if ! (cd / && sudo -u agent -H sh -c 'test -e "$HOME/.sprites/sprites.json"'); then
+        tar -C "$HOME" -cf - .sprites .config/off/org | (cd / && sudo -u agent -H sh -c 'umask 077; tar -C "$HOME" -xf -')
+    fi
+    if [ -s "$HOME/.config/tern/authorized_keys" ]; then
+        (cd / && sudo -u agent -H sh -c 'umask 077; mkdir -p "$HOME/.config/tern"; cat > "$HOME/.config/tern/authorized_keys"') < "$HOME/.config/tern/authorized_keys"
+    fi
+    sudo bash "$src/whisper-install.sh" "$whisper_model"
+    (cd / && sudo -u agent -H bash -s -- "$omp_version") < "$src/agent-toolchain.sh"
+    echo "linear-agents: bootstrap done on $box"
+
+# Copies the package to /opt, installs egress rules, sudo rule, AppArmor profile and units, then starts them.
+linear-agents-setup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    box="$(just --quiet _linear-agents-box)"
+    src=tools/.local/share/linear-agents
+    for user in agent linear-worker; do
+        id -u "$user" >/dev/null 2>&1 || { echo "linear-agents: user $user is missing; run just linear-agents-bootstrap first" >&2; exit 1; }
+    done
+    credentials=(/etc/linear-agents/worker-credentials.json)
+    if [ "$box" = openclaw ]; then
+        id -u linear-hub >/dev/null 2>&1 || { echo "linear-agents: user linear-hub is missing; run just linear-agents-bootstrap first" >&2; exit 1; }
+        credentials+=(/etc/linear-agents/hub-credentials.json)
+    fi
+    for file in "${credentials[@]}"; do
+        sudo test -s "$file" || { echo "linear-agents: $file is missing; write it (root, 0600) before setup" >&2; exit 1; }
+    done
+    github_identity="$(cd / && sudo -u agent -H gh api user -q '"\(.login)\t\(.id)+\(.login)@users.noreply.github.com"')" || { echo "linear-agents: agent has no GitHub login; run: sudo -u agent -H gh auth login --with-token" >&2; exit 1; }
+    (cd / && sudo -u agent -H gh auth setup-git)
+    (cd / && sudo -u agent -H git config --global user.name "${github_identity%%$'\t'*}")
+    (cd / && sudo -u agent -H git config --global user.email "${github_identity##*$'\t'}")
+    stage="$(mktemp -d)"
+    trap 'rm -rf "$stage"' EXIT
+    tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=.mypy_cache -C "$src" -cf - . | tar -C "$stage" -xf -
+    sudo rm -rf /opt/linear-agents
+    sudo cp -r "$stage" /opt/linear-agents
+    sudo find /opt/linear-agents -type d -exec chmod 0755 {} +
+    sudo find /opt/linear-agents -type f -exec chmod 0644 {} +
+    sudo find /opt/linear-agents/bin -type f -exec chmod 0755 {} +
+    off_stage="$(mktemp -d)"
+    install -d "$off_stage/bin" "$off_stage/share"
+    install -m 0755 tools/.local/bin/off "$off_stage/bin/off"
+    tar --exclude=__pycache__ -C tools/.local/share -cf - off | tar -C "$off_stage/share" -xf -
+    sudo rm -rf /usr/local/lib/linear-agents/off
+    sudo install -d -m 0755 -o root -g root /usr/local/lib/linear-agents/bin
+    sudo cp -r "$off_stage" /usr/local/lib/linear-agents/off
+    rm -rf "$off_stage"
+    sudo chown -R root:root /usr/local/lib/linear-agents/off
+    sudo chmod -R u=rwX,go=rX /usr/local/lib/linear-agents/off
+    sudo ln -sfn ../off/bin/off /usr/local/lib/linear-agents/bin/off
+    sudo install -d -m 0755 -o root -g root /etc/linear-agents
+    sudo install -m 0644 -o root -g root /opt/linear-agents/projects.json /etc/linear-agents/projects.json
+    sudo install -d -m 2750 -o linear-worker -g agent /var/lib/linear-agents-in
+    if [ -d /sys/kernel/security/apparmor ] && [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+        sudo install -m 0644 -o root -g root /opt/linear-agents/apparmor/linear-agents-pasta /etc/apparmor.d/linear-agents-pasta
+        sudo apparmor_parser -r /etc/apparmor.d/linear-agents-pasta
+    fi
+    resolvers="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127\./ { print $2 }' /etc/resolv.conf | paste -sd, - | sed 's/,/, /g')"
+    if [ -n "$resolvers" ]; then
+        sed "s/@RESOLVERS@/$resolvers/" /opt/linear-agents/nftables/agent-egress.nft.in > "$stage/agent-egress.nft"
+    else
+        sed '/@RESOLVERS@/d' /opt/linear-agents/nftables/agent-egress.nft.in > "$stage/agent-egress.nft"
+    fi
+    sudo nft -c -f "$stage/agent-egress.nft"
+    sudo install -m 0644 -o root -g root "$stage/agent-egress.nft" /etc/linear-agents/agent-egress.nft
+    visudo -cf /opt/linear-agents/sudoers/linear-agents
+    sudo install -m 0440 -o root -g root /opt/linear-agents/sudoers/linear-agents /etc/sudoers.d/linear-agents
+    project="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["projects"])))' "$src/projects.json")"
+    for name in config.yml models.yml keybindings.yml PERSONALITY.md APPEND_SYSTEM.md agents rules skills extensions; do
+        real="$(readlink -f "omp/.omp/agent/$name")"
+        tar -C "$(dirname "$real")" --transform "s|^$(basename "$real")|$name|S" -rf "$stage/omp-agent.tar" "$(basename "$real")"
+    done
+    (cd / && sudo -u agent -H /opt/linear-agents/bin/agent-sandbox "$project" sh -c 'umask 077; mkdir -p "$HOME/.omp/agent" && cd "$HOME/.omp/agent" && rm -rf agents rules skills extensions && tar -xf -') < "$stage/omp-agent.tar"
+    just --dry-run lint-tools 2>&1 | (cd / && sudo -u agent -H /opt/linear-agents/bin/agent-sandbox "$project" sh -e) >/dev/null
+    if [ "$box" = openclaw ]; then
+        memory=320M
+    else
+        memory=768M
+    fi
+    agent_unit="user@$(id -u agent).service"
+    sudo install -d -m 0755 -o root -g root "/etc/systemd/system/$agent_unit.d"
+    printf '[Unit]\nRequires=linear-agent-egress.service\nAfter=linear-agent-egress.service\n' | sudo tee "/etc/systemd/system/$agent_unit.d/linear-agents.conf" >/dev/null
+    sudo install -d -m 0755 -o root -g root /etc/systemd/system/linear-agent-worker.service.d
+    printf '[Service]\nEnvironment=LINEAR_AGENTS_BOX=%s\nMemoryMax=%s\n' "$box" "$memory" | sudo tee /etc/systemd/system/linear-agent-worker.service.d/box.conf >/dev/null
+    for unit in linear-agent-egress.service linear-agent-worker.service linear-agent-hub.service; do
+        sudo install -m 0644 -o root -g root "/opt/linear-agents/systemd/$unit" "/etc/systemd/system/$unit"
+    done
+    sudo systemctl daemon-reload
+    sudo systemctl enable linear-agent-egress.service linear-agent-worker.service
+    sudo systemctl reload-or-restart linear-agent-egress.service
+    sudo systemctl restart linear-agent-worker.service
+    if [ "$box" = openclaw ]; then
+        sudo systemctl enable linear-agent-hub.service
+        sudo systemctl restart linear-agent-hub.service
+        sudo tailscale serve --bg --https=8445 http://127.0.0.1:3391
+        sudo tailscale funnel --bg --https=10000 http://127.0.0.1:3390
+    fi
+    echo "linear-agents: setup done on $box"

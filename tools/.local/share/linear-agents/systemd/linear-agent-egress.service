@@ -1,0 +1,12 @@
+[Unit]
+Description=Linear agent egress rules
+Before=tailscaled.service linear-agent-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/linear-agents/agent-egress.nft
+ExecReload=/usr/sbin/nft -f /etc/linear-agents/agent-egress.nft
+
+[Install]
+WantedBy=multi-user.target

@@ -34,7 +34,7 @@ py = 'for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tes
 bun = "bun test tools/tests"
 
 [tasks.types]
-run = "uvx mypy@2.4.1 --strict --cache-dir=/dev/null tools/.local/share/off/offload"
+run = "uvx mypy@2.4.1 --strict --cache-dir=/dev/null tools/.local/share/off/offload tools/.local/share/linear-agents/linear_agents"
 timeout = "10m"
 
 [tasks.lint]

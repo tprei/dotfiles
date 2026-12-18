@@ -1,0 +1,64 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = "--stage2" ]; then
+  shift
+  uid=$1
+  gid=$2
+  shift 2
+  run_dir=/run/user/$uid
+  mount -t tmpfs -o mode=0700 tmpfs "$run_dir"
+  printf 'nameserver 169.254.1.53\n' > "$run_dir/resolv.conf"
+  if [ -d /run/tailscale ]; then
+    mount -t tmpfs -o mode=0755 tmpfs /run/tailscale
+  fi
+  if [ -d /run/WSL ]; then
+    mount -t tmpfs -o mode=0755 tmpfs /run/WSL
+    mount -t tmpfs -o mode=0755 tmpfs /mnt
+  fi
+  if [ -e /etc/resolv.conf ]; then
+    mount --bind "$run_dir/resolv.conf" /etc/resolv.conf
+  else
+    resolv_target=$(readlink /etc/resolv.conf)
+    mkdir -p "$(dirname "$resolv_target")"
+    cp "$run_dir/resolv.conf" "$resolv_target"
+  fi
+  mount --bind "$HOME" "$HOME"
+  mount -o remount,bind,ro "$HOME"
+  for dir in "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox" "$HOME/.sprites"; do
+    mount --bind "$dir" "$dir"
+    mount -o remount,bind,rw "$dir"
+  done
+  PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/lib/linear-agents/bin:/usr/local/bin:/usr/bin:/bin"
+  XDG_RUNTIME_DIR=$run_dir
+  XDG_CACHE_HOME=$HOME/.sandbox/cache
+  XDG_STATE_HOME=$HOME/.sandbox/state
+  XDG_DATA_HOME=$HOME/.sandbox/data
+  BUN_INSTALL_CACHE_DIR=$HOME/.sandbox/cache/bun
+  npm_config_cache=$HOME/.sandbox/cache/npm
+  OFF_HOST=agent-$(hostname)
+  export HOME PATH XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME BUN_INSTALL_CACHE_DIR npm_config_cache OFF_HOST
+  exec unshare --user --map-user="$uid" --map-group="$gid" -- "$@"
+fi
+
+if [ "$#" -lt 2 ]; then
+  echo "usage: agent-sandbox PROJECT COMMAND [ARG...]" >&2
+  exit 2
+fi
+project=$1
+shift
+
+tcp_ports=$(python3 -I -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, "/opt/linear-agents")
+from linear_agents.config import load_config
+spec = load_config(Path("/etc/linear-agents/projects.json")).projects.get(sys.argv[1])
+if spec is None:
+    raise SystemExit("agent-sandbox: unknown project " + sys.argv[1])
+print(",".join(str(port) for port in spec.loopback_ports) or "none")
+' "$project")
+
+mkdir -p "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox" "$HOME/.sprites"
+exec pasta --quiet --config-net --no-map-gw -t none -u none -U none -T "$tcp_ports" --dns-forward 169.254.1.53 -- \
+  unshare --mount --pid --fork --mount-proc --propagation private "$0" --stage2 "$(id -u)" "$(id -g)" "$@"

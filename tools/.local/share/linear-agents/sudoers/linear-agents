@@ -1,0 +1,2 @@
+Defaults:linear-worker !requiretty, env_reset
+linear-worker ALL=(agent) NOPASSWD: /opt/linear-agents/bin/linear-agent-helper
