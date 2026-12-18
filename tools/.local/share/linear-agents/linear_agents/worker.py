@@ -25,6 +25,7 @@ from linear_agents.config import (
     load_config,
     load_worker_credentials,
 )
+from linear_agents.linear_api import CLOSED_STATE_TYPES
 from linear_agents.omp_log import LogEvent, decode_line
 from linear_agents.worker_helper import (
     RESTORE_MISSING,
