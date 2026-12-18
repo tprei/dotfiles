@@ -360,6 +360,10 @@ local function found(needle: string, haystack: { string }): boolean
 end
 
 local function frame(p: Pass, view: string, mascot: string, title: string, count: string?)
+	if view == "switch" or view == "keys" then
+		el(p, "scrim", "", "div", { class = "scrim", attrs = { ["aria-hidden"] = "true" }, on = CLICK })
+		p.clicks.scrim = { name = "close", value = "" }
+	end
 	el(p, "wm", "", "div", { class = "wm v-" .. view, attrs = { role = "dialog", ["aria-label"] = title } })
 	el(p, "wm/h", "wm", "header", { class = "mh" })
 	bufo(p, "wm/h/b", "wm/h", mascot)

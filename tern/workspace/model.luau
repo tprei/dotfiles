@@ -245,13 +245,15 @@ local function make_agent(input: Input, ia: InputAgent): Agent
 	}
 end
 
-local function session_tabs(session: InputSession): { Tab }
+local function session_tabs(session: InputSession, by_tab: { [number]: { InputAgent } }): { Tab }
 	local tabs: { Tab } = {}
 	if #session.tabs < 2 then
 		return tabs
 	end
 	for _, tab in ipairs(session.tabs) do
-		table.insert(tabs, { id = "t" .. tab.id, title = tab.title, busy = tab.busy, current = tab.current })
+		if by_tab[tab.id] == nil then
+			table.insert(tabs, { id = "t" .. tab.id, title = tab.title, busy = tab.busy, current = tab.current })
+		end
 	end
 	return tabs
 end
@@ -340,7 +342,7 @@ local function build(input: Input): (Rail, Order)
 				digit = digit_of(position),
 				state = rollup(agents),
 				since = oldest(agents),
-				tabs = session_tabs(source),
+				tabs = session_tabs(source, by_tab),
 				agents = agents,
 			})
 		end

@@ -1,4 +1,5 @@
 --!strict
+local snapshot = require("./snapshot")
 
 local ANNOTATE_PATTERN = "^copymode://annotate%?origin=(%d+)&quote=([%w%-_]+)$"
 local COPY_BLOCK = "copymode.copy"
@@ -164,17 +165,6 @@ local function new_comment_id(): string
 	return string.format("%.3f-%d", tern.now(), comment_serial)
 end
 
-local function shortcut_keys(cx: WindowCx): { [string]: string }
-	local keys: { [string]: string } = {}
-	for _, id in { "paste_comments", "send_comments" } do
-		local chord = cx.actions:describe("plugin.workspace." .. id).keys[1]
-		if chord ~= nil then
-			keys[id] = chord
-		end
-	end
-	return keys
-end
-
 local function transcript_texts(cx: WindowCx, pane: number): { string }
 	local texts: { string } = {}
 	for _, message in cx.agents:transcript(pane, { last = TRANSCRIPT_MESSAGES }) do
@@ -202,7 +192,7 @@ local function review_model(cx: WindowCx): ReviewModel
 		target = if chat ~= nil then source_title(cx) else nil,
 		comments = rows,
 		busy = advising,
-		keys = shortcut_keys(cx),
+		keys = snapshot.keys(cx),
 	}
 end
 

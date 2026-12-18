@@ -208,7 +208,10 @@
 
 	& .wait {
 		flex: none;
+		box-sizing: border-box;
+		min-width: 30px;
 		padding: 0 5px;
+		text-align: center;
 		border-radius: 4px;
 		background: var(--ws-wait);
 		color: var(--ws-on);
@@ -277,11 +280,24 @@
 	--head: 28px;
 	--chip: 20px;
 
+	display: flex;
+	flex-direction: column;
+
+	& > .plugin-ui,
+	& > .plugin-ui > div {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+		min-width: 0;
+		min-height: 0;
+	}
+
 	& .ws {
 		display: flex;
 		flex-direction: column;
+		flex: 1 1 auto;
 		box-sizing: border-box;
-		height: 100%;
+		min-width: 0;
 		min-height: 0;
 		color: var(--t1);
 		font-family: var(--sans);
@@ -586,13 +602,11 @@
 		align-items: center;
 		justify-content: flex-end;
 		order: 1;
-		min-width: 40px;
 		margin-left: auto;
 	}
 
 	& .slot:empty {
 		order: 0;
-		min-width: 0;
 	}
 
 	& .b-fail {
@@ -789,35 +803,33 @@
 	}
 
 	& .tabs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 12px;
 		margin-top: -4px;
 		padding: 0 0 2px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 		font-size: 11.5px;
 		line-height: 18px;
-		color: var(--t3);
 	}
 
 	& .tab {
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 100%;
 		padding: 0;
 		border: 0;
 		background: none;
 		color: var(--t3);
 		font: inherit;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		cursor: pointer;
 	}
 
 	& .tab:hover,
 	& .tab.cur {
 		color: var(--t1);
-	}
-
-	& .tab + .tab::before {
-		content: "·";
-		display: inline-block;
-		margin: 0 6px;
-		color: var(--t3);
 	}
 
 	& .grp {
@@ -1074,7 +1086,8 @@
 		z-index: 2;
 		transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
 		border-radius: 6px;
-		background: var(--raise);
+		background: var(--pop-fill);
+		backdrop-filter: var(--pop-filter);
 		box-shadow: 0 8px 20px -8px rgb(0 0 0 / 70%);
 	}
 
@@ -1142,7 +1155,31 @@
 }
 
 .plugin-mount[data-plugin='workspace'][data-ui='modal'] {
+	position: fixed;
+	inset: 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	box-sizing: border-box;
+	padding: 12vh 16px 16px;
+	background: var(--dim);
+
+	& > .plugin-ui,
+	& > .plugin-ui > div {
+		display: flex;
+		flex-direction: column;
+		max-width: 100%;
+		min-height: 0;
+	}
+
+	& .scrim {
+		position: fixed;
+		inset: 0;
+	}
+
 	& .wm {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		box-sizing: border-box;
@@ -1151,8 +1188,9 @@
 		max-height: 80vh;
 		padding: 14px 16px 12px;
 		border-radius: 12px;
-		background: var(--pop-bg);
-		box-shadow: 0 0 0 1px var(--l2), 0 24px 48px -16px rgb(0 0 0 / 60%);
+		background: var(--modal-fill);
+		backdrop-filter: var(--modal-filter);
+		box-shadow: var(--modal-shadow);
 		color: var(--t1);
 		font-family: var(--sans);
 		font-size: 13px;
@@ -1574,6 +1612,13 @@
 	}
 
 	@media (max-width: 600px) {
+		justify-content: flex-end;
+		padding: 0;
+
+		& > .plugin-ui {
+			width: 100%;
+		}
+
 		& .wm {
 			width: 100%;
 			max-height: 90vh;
