@@ -135,6 +135,13 @@ local function where_of(folder: string, host: string): string
 	return folder .. " · " .. host
 end
 
+local function group_id_of(name: string): string
+	local hex = string.gsub(name, ".", function(char: string): string
+		return string.format("%02x", string.byte(char))
+	end)
+	return "g" .. hex
+end
+
 local function by_host(a: InputSession, b: InputSession): boolean
 	local host_a, host_b = string.lower(a.host), string.lower(b.host)
 	if host_a ~= host_b then
@@ -279,11 +286,11 @@ local function build(input: Input): (Rail, Order)
 		table.insert(items, item)
 	end
 
-	for position, name in ipairs(input.folders.names) do
+	for _, name in ipairs(input.folders.names) do
 		local bucket = by_name[name]
 		if bucket ~= nil then
 			table.sort(bucket, by_host)
-			local group_id = "g" .. position
+			local group_id = group_id_of(name)
 			local items: { Item } = {}
 			local current, locked = false, false
 			for _, session in ipairs(bucket) do
