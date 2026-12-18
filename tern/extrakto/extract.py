@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+from __future__ import annotations
+
 import importlib
 import json
 import os
@@ -7,7 +9,6 @@ import sqlite3
 import subprocess
 import sys
 import time
-from typing import Optional
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True
@@ -36,7 +37,7 @@ def find_tab(ls: dict, me: int) -> dict:
     raise LookupError(f"pane {me} is in no tab")
 
 
-def split_origin(tree: dict, me: int) -> Optional[int]:
+def split_origin(tree: dict, me: int) -> int | None:
     if "Split" not in tree:
         return None
     node = tree["Split"]
@@ -147,7 +148,7 @@ def capture(ls: dict, me: int, lines_by_pane: dict[int, list[str]], db_path: str
         ("created_ms", str(created_ms)),
     ]
 
-    uri = "file:%s?mode=rw" % quote(os.path.abspath(db_path), safe="/")
+    uri = f"file:{quote(os.path.abspath(db_path), safe='/')}?mode=rw"
     conn = sqlite3.connect(uri, uri=True, isolation_level=None)
     try:
         conn.execute("PRAGMA journal_mode = OFF")
@@ -220,14 +221,13 @@ def capture(ls: dict, me: int, lines_by_pane: dict[int, list[str]], db_path: str
 
     return {
         "origin": origin,
-        "db": db_path,
         "panes": panes_meta,
         "candidates": len(candidates_rows),
     }
 
 
 def fail(message: str) -> int:
-    print("extrakto: %s" % message, file=sys.stderr)
+    print(f"extrakto: {message}", file=sys.stderr)
     return 1
 
 
@@ -238,7 +238,7 @@ def process_failure(e: subprocess.CalledProcessError) -> int:
 
 def timeout_failure(e: subprocess.TimeoutExpired) -> int:
     cmd = " ".join(e.cmd)
-    return fail("%s timed out after %ds" % (cmd, e.timeout))
+    return fail(f"{cmd} timed out after {int(e.timeout)}s")
 
 
 def main(argv: list[str]) -> int:

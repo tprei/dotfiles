@@ -184,7 +184,6 @@ class CaptureTests(unittest.TestCase):
             touch_db(db_path)
             result = extract.capture(ls, 9, lines_by_pane, db_path)
             self.assertEqual(result["origin"], 5)
-            self.assertEqual(result["db"], db_path)
             self.assertEqual([pane["id"] for pane in result["panes"]], [5, 3])
             self.assertTrue(result["panes"][0]["origin"])
             self.assertFalse(result["panes"][1]["origin"])
@@ -348,8 +347,7 @@ class CaptureTests(unittest.TestCase):
             os.makedirs(plugin_dir)
             db_path = os.path.join(plugin_dir, "cat alog.db")
             touch_db(db_path)
-            result = extract.capture(ls, 9, lines_by_pane, db_path)
-            self.assertEqual(result["db"], db_path)
+            extract.capture(ls, 9, lines_by_pane, db_path)
             conn = sqlite3.connect(db_path)
             try:
                 count = conn.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
@@ -399,7 +397,6 @@ class MainTests(unittest.TestCase):
             self.assertEqual(code, 0)
             result = json.loads(stdout.getvalue().strip())
             self.assertEqual(result["origin"], 5)
-            self.assertEqual(result["db"], db_path)
             self.assertEqual([pane["id"] for pane in result["panes"]], [5])
             self.assertTrue(result["panes"][0]["origin"])
             self.assertIsInstance(result["candidates"], int)

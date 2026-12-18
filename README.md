@@ -33,10 +33,13 @@ update omp. Restart running sessions to pick up the new version.
   edge you can drag. Then it reloads Tern's plugins. From WSL it targets
   Windows Tern. Run `just tern-host` on every machine that runs panes, including
   WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
-  on `PATH`. Reloading plugins makes Tern fall back to the shortcuts it started
-  with and does not apply `settings.json`, so the workspace plugin runs
-  **Reload settings** each time it loads. If a chord still runs an old action,
-  run **Reload settings** yourself (`Ctrl+A` then `R`).
+  on `PATH`. When Windows Tern owns the panes, copy mode and Extrakto run their
+  helpers in the default WSL distro, which needs `python3` and Windows
+  `tern.exe` on its `PATH`. Reloading plugins makes Tern fall back to the
+  shortcuts it started with and does not apply `settings.json`, so the
+  workspace plugin runs **Reload settings** each time it loads. If a chord
+  still runs an old action, run **Reload settings** yourself (`Ctrl+A` then
+  `R`).
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
 

@@ -46,11 +46,42 @@ type SearchRow = {
 local CAPTURE_TIMEOUT_MS = 60000
 local SEARCH_TIMEOUT_MS = 10000
 local ACTION_TIMEOUT_MS = 20000
+local PLUGIN_DIR = (string.gsub(tern.plugin.dir, "^\\\\%?\\UNC\\", "\\\\"))
+local WSL_DISTRO = string.match(PLUGIN_DIR, "^\\\\wsl[^\\]*\\([^\\]+)\\")
+local HELPER = PLUGIN_DIR .. "/extract.py"
+local PASTE = 'exec tern send "$1" paste "$2"'
+local EDIT = 'exec tern run "$1" "$2"'
+local SEARCH = 'exec python3 "$1" search "$2" "$3" "$4" "$5" "$6"'
+local WSL_SEARCH = 'exec python3 "$(wslpath -u "$1")" search "$(wslpath -u "$2")" "$3" "$4" "$5" "$6"'
+local CAPTURE = 'exec python3 "$1" capture "$2" "$3"'
+local WSL_CAPTURE = 'exec python3 "$(wslpath -u "$1")" capture "$2" "$(wslpath -u "$3")"'
 local running: { [number]: State } = {}
 local serial = 0
 
 local function shell(): string
 	return tern.getenv("SHELL") or "/bin/sh"
+end
+
+local function helper_argv(script: string, wsl_script: string, args: { string }): { string }
+	local argv: { string }
+	if tern.runtime.os == "windows" then
+		argv = { "wsl.exe" }
+		if WSL_DISTRO ~= nil then
+			table.insert(argv, "-d")
+			table.insert(argv, WSL_DISTRO)
+		end
+		table.insert(argv, "-e")
+		table.insert(argv, "sh")
+		table.insert(argv, "-c")
+		table.insert(argv, 'PATH="$(wslpath -u "$0")/wsl:$PATH"; ' .. wsl_script)
+		table.insert(argv, PLUGIN_DIR)
+	else
+		argv = { shell(), "-lc", 'PATH="$HOME/.local/bin:$PATH"; ' .. script, "_" }
+	end
+	for _, arg in args do
+		table.insert(argv, arg)
+	end
+	return argv
 end
 
 local function trim(text: string): string
@@ -240,14 +271,7 @@ local function paste_action(state: State, cx: BlockCx)
 		return
 	end
 	state.busy = true
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec tern send "$1" paste "$2"',
-		"_",
-		tostring(origin),
-		joined(items),
-	}
+	local argv = helper_argv(PASTE, PASTE, { tostring(origin), joined(items) })
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = ACTION_TIMEOUT_MS }, function(result: ProcessResult)
 			state.busy = false
@@ -283,14 +307,7 @@ local function edit_action(state: State, cx: BlockCx)
 		return
 	end
 	state.busy = true
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec tern run "$1" "$2"',
-		"_",
-		tostring(origin),
-		'"${EDITOR:-vi}" -- ' .. quoted(items),
-	}
+	local argv = helper_argv(EDIT, EDIT, { tostring(origin), '"${EDITOR:-vi}" -- ' .. quoted(items) })
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = ACTION_TIMEOUT_MS }, function(result: ProcessResult)
 			state.busy = false
@@ -396,18 +413,7 @@ local function spawn_search(state: State, cx: BlockCx)
 	local req_scope = state.model.scope
 	local req_query = state.model.query
 
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec python3 "$1" search "$2" "$3" "$4" "$5" "$6"',
-		"_",
-		tern.plugin.dir .. "/extract.py",
-		state.db,
-		req_filter,
-		req_scope,
-		tostring(origin),
-		req_query,
-	}
+	local argv = helper_argv(SEARCH, WSL_SEARCH, { HELPER, state.db, req_filter, req_scope, tostring(origin), req_query })
 
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = SEARCH_TIMEOUT_MS }, function(result: ProcessResult)
@@ -653,7 +659,7 @@ local function apply(state: State, intent: Intent, cx: BlockCx): boolean
 	return false
 end
 
-local function decode_capture(text: string, expected_db: string): (any, string?)
+local function decode_capture(text: string): (any, string?)
 	local ok, decoded = pcall(function()
 		return tern.json.decode(text)
 	end)
@@ -662,7 +668,6 @@ local function decode_capture(text: string, expected_db: string): (any, string?)
 	end
 	if
 		type(decoded) ~= "table"
-		or decoded.db ~= expected_db
 		or type(decoded.origin) ~= "number"
 		or type(decoded.panes) ~= "table"
 		or type(decoded.candidates) ~= "number"
@@ -679,15 +684,7 @@ end
 
 local function capture(state: State, cx: BlockCx)
 	local pane = cx.pane
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec python3 "$1" capture "$2" "$3"',
-		"_",
-		tern.plugin.dir .. "/extract.py",
-		tostring(pane),
-		state.db,
-	}
+	local argv = helper_argv(CAPTURE, WSL_CAPTURE, { HELPER, tostring(pane), state.db })
 	local ok, err = pcall(function()
 		if not tern.fs.exists(tern.plugin.data) then
 			tern.fs.mkdir(tern.plugin.data)
@@ -705,7 +702,7 @@ local function capture(state: State, cx: BlockCx)
 				cx:render()
 				return
 			end
-			local decoded, decode_error = decode_capture(result.stdout, state.db)
+			local decoded, decode_error = decode_capture(result.stdout)
 			if decoded == nil then
 				remove_db(state.db)
 				state.model.status = "error"

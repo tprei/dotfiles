@@ -294,7 +294,7 @@ local function advisor_command(): { string }
 	local script = tern.plugin.dir .. "/advisor.py"
 	local launch = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; exec python3 "$1"'
 	if tern.runtime.os == "windows" then
-		local path = string.gsub(script, "\\", "/")
+		local path = string.gsub(string.gsub(script, "\\", "/"), "^//%?/UNC/", "//")
 		local distro, file = string.match(path, "^//wsl[^/]*/([^/]+)(/.*)$")
 		if distro and file then
 			return { "wsl.exe", "-d", distro, "--exec", "/bin/sh", "-lc", launch, "_", file }

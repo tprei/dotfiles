@@ -28,6 +28,13 @@ local PARSE_LINES_PER_TICK = 4000
 local PARSE_BYTES_PER_TICK = 1024 * 1024
 local SWEEP_INTERVAL_MS = 5000
 local SNAPSHOT_PATTERN = "^copymode%-snapshot%-%d+%-%d+%-%d+%.ansi$"
+local PLUGIN_DIR = (string.gsub(tern.plugin.dir, "^\\\\%?\\UNC\\", "\\\\"))
+local WSL_DISTRO = string.match(PLUGIN_DIR, "^\\\\wsl[^\\]*\\([^\\]+)\\")
+local HELPER = PLUGIN_DIR .. "/capture.py"
+local ORIGIN_OF = 'exec python3 "$1" --origin-of "$2"'
+local WSL_ORIGIN_OF = 'exec python3 "$(wslpath -u "$1")" --origin-of "$2"'
+local CAPTURE = 'exec python3 "$1" --origin "$2" --output "$3" --copy "$4"'
+local WSL_CAPTURE = 'exec python3 "$(wslpath -u "$1")" --origin "$2" --output "$(wslpath -u "$3")" --copy "$4"'
 
 local running: { [number]: State } = {}
 local serial = 0
@@ -35,6 +42,28 @@ local sweeper_armed = false
 
 local function shell(): string
 	return tern.getenv("SHELL") or "/bin/sh"
+end
+
+local function helper_argv(script: string, wsl_script: string, args: { string }): { string }
+	local argv: { string }
+	if tern.runtime.os == "windows" then
+		argv = { "wsl.exe" }
+		if WSL_DISTRO ~= nil then
+			table.insert(argv, "-d")
+			table.insert(argv, WSL_DISTRO)
+		end
+		table.insert(argv, "-e")
+		table.insert(argv, "sh")
+		table.insert(argv, "-c")
+		table.insert(argv, 'PATH="$(wslpath -u "$0")/wsl:$PATH"; ' .. wsl_script)
+		table.insert(argv, PLUGIN_DIR)
+	else
+		argv = { shell(), "-lc", 'PATH="$HOME/.local/bin:$PATH"; ' .. script, "_" }
+	end
+	for _, arg in args do
+		table.insert(argv, arg)
+	end
+	return argv
 end
 
 local function trim(text: string): string
@@ -333,16 +362,7 @@ local function start_capture(state: State, cx: BlockCx, origin: number)
 		.. tostring(serial)
 		.. ".ansi"
 	state.snapshot = path
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec python3 "$1" --origin "$2" --output "$3" --copy "$4"',
-		"_",
-		tern.plugin.dir .. "/capture.py",
-		tostring(origin),
-		path,
-		tostring(cx.pane),
-	}
+	local argv = helper_argv(CAPTURE, WSL_CAPTURE, { HELPER, tostring(origin), path, tostring(cx.pane) })
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = CAPTURE_TIMEOUT_MS }, function(result: ProcessResult)
 			if gone(state, cx.pane) then
@@ -408,14 +428,7 @@ local function annotate(state: State, cx: BlockCx)
 end
 
 local function find_origin(state: State, cx: BlockCx)
-	local argv = {
-		shell(),
-		"-lc",
-		'PATH="$HOME/.local/bin:$PATH"; exec python3 "$1" --origin-of "$2"',
-		"_",
-		tern.plugin.dir .. "/capture.py",
-		tostring(cx.pane),
-	}
+	local argv = helper_argv(ORIGIN_OF, WSL_ORIGIN_OF, { HELPER, tostring(cx.pane) })
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = CAPTURE_TIMEOUT_MS }, function(result: ProcessResult)
 			if gone(state, cx.pane) then
