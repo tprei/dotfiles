@@ -107,47 +107,13 @@ Each box gets two dedicated Linux users. Nothing that controls the sandbox is wr
 - Instructions come only from people in `allowed_user_ids`: the worker refuses a ticket unless the issue's creator, every user who edited its description (`IssueHistory.descriptionUpdatedBy`) and the triggering comment's author are allowed. Because the hub and workers share one Linear app with write scope, this stops a compromised hub from rewriting a delegated issue's description.
 - Accepted risks: a hijacked session controls what its own ticket posts to Linear, its own worktree and branches, pushes to the 5 repos through `agent`'s token, `agent`'s model API logins, and the Sprites login the bootstrap copies from yours. Tickets share the `agent` uid, so a hijacked session can also read other tickets' worktrees, prompts and attachments and write into their omp logs, which the worker would post to those tickets; per-ticket uids would remove that and are not built. It cannot read the Linear or hub credentials, change `allowed_user_ids`, the routing, the worker code or the egress rules, or run anything outside the sandbox.
 
-Tailscale policy, the full replacement for the current one. It merges the duplicate `tag:mbn` and `tag:desktop` grants and SSH rules, drops the `ubuntu` SSH user on mini (no such account there), moves `root` on mini from `accept` to `check` (a lost phone in `tag:desktop` no longer means root on mini without a fresh login), adds the hub port, the Funnel attribute and the `agent` Tern port `udp:8377`, and adds tests that fail the save if openclaw ever gains a path to mini or SSH reaches `agent` or `linear-worker`:
+The Tailscale policy is `tailscale-policy.hujson` next to this file; paste it over the current one. Against the policy in place on 2026-12-18 it only adds: `tag:minions` to `tag:openclaw:8445` (workers to the hub), `udp:8377` from your devices to both boxes (`agent`'s Tern), and the Funnel attribute on `tag:openclaw`. It merges the duplicate `tag:mbn` and `tag:desktop` rules and drops the `ubuntu` SSH user on mini (no such account there). Every access you have today stays: `root`, `mbn` and `minions` on mini and `host-admin` on openclaw remain `accept` from `tag:mbn` and `tag:desktop`.
 
-```json
-{
-  "tagOwners": {
-    "tag:minions":  ["thiago.preischadt@gmail.com"],
-    "tag:openclaw": ["thiago.preischadt@gmail.com"],
-    "tag:desktop":  ["thiago.preischadt@gmail.com"],
-    "tag:mbn":      ["thiago.preischadt@gmail.com"]
-  },
-  "grants": [
-    {"src": ["tag:mbn", "tag:desktop"], "dst": ["tag:minions"], "ip": ["tcp:22", "tcp:443", "udp:8376", "udp:8377"]},
-    {"src": ["tag:mbn", "tag:desktop"], "dst": ["tag:openclaw"], "ip": ["tcp:22", "tcp:443", "tcp:8443", "udp:8376", "udp:8377"]},
-    {"src": ["tag:minions"], "dst": ["tag:openclaw"], "ip": ["tcp:8445"]},
-    {"src": ["tag:openclaw", "tag:mbn", "tag:desktop"], "dst": ["100.64.56.49/32"], "ip": ["tcp:22"]}
-  ],
-  "nodeAttrs": [
-    {"target": ["tag:openclaw"], "attr": ["funnel"]}
-  ],
-  "ssh": [
-    {"action": "accept", "src": ["tag:mbn", "tag:desktop"], "dst": ["tag:minions"], "users": ["minions", "mbn"]},
-    {"action": "check", "src": ["tag:mbn", "tag:desktop", "autogroup:member"], "dst": ["tag:minions"], "users": ["root"]},
-    {"action": "check", "src": ["autogroup:member"], "dst": ["tag:minions"], "users": ["minions"]},
-    {"action": "accept", "src": ["tag:mbn", "tag:desktop"], "dst": ["tag:openclaw"], "users": ["host-admin"]}
-  ],
-  "tests": [
-    {"src": "tag:mbn", "accept": ["tag:minions:22", "tag:minions:443", "tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:8443", "100.64.56.49:22"], "deny": ["tag:openclaw:18789", "tag:openclaw:8445", "100.64.56.49:25565", "100.64.56.49:443"]},
-    {"src": "tag:desktop", "accept": ["tag:minions:22", "tag:minions:443", "tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:8443", "100.64.56.49:22"], "deny": ["tag:openclaw:18789", "tag:openclaw:8445", "100.64.56.49:25565", "100.64.56.49:443"]},
-    {"src": "tag:minions", "accept": ["tag:openclaw:8445"], "deny": ["tag:openclaw:22", "tag:openclaw:443", "tag:openclaw:18789"]},
-    {"src": "tag:openclaw", "accept": ["100.64.56.49:22"], "deny": ["tag:minions:22", "tag:minions:443", "tag:minions:8097", "tag:minions:54321", "100.64.56.49:25565", "100.64.56.49:443"]}
-  ],
-  "sshTests": [
-    {"src": "tag:desktop", "dst": ["tag:minions"], "accept": ["mbn", "minions"], "check": ["root"], "deny": ["agent", "linear-worker"]},
-    {"src": "tag:mbn", "dst": ["tag:minions"], "accept": ["mbn", "minions"], "check": ["root"], "deny": ["agent", "linear-worker"]},
-    {"src": "tag:desktop", "dst": ["tag:openclaw"], "accept": ["host-admin"], "deny": ["root", "ubuntu", "opc", "openclaw-agent", "minions", "mbn", "agent", "linear-worker", "linear-hub"]},
-    {"src": "tag:mbn", "dst": ["tag:openclaw"], "accept": ["host-admin"], "deny": ["root", "ubuntu", "opc", "openclaw-agent", "minions", "mbn", "agent", "linear-worker", "linear-hub"]}
-  ]
-}
-```
+`root` on mini cannot move to `check`: Tailscale rejects `check` rules whose source is a tag ("An SSH access rule from a tagged device cannot be in check mode"), and every client device in the tailnet is tagged. A lost unlocked phone in `tag:desktop` therefore has root on mini; closing that needs a separate tag for phones without the `root` rule.
 
-Keep device approval on. Apply it after the mini box setup in step 0, which uses `root@mini-1` over Tailscale SSH under the current `accept` rule.
+The file's `tests` and `sshTests` fail the save if any of these stops holding: your devices reach SSH, 443, 8443 and both Tern ports; openclaw has no path to mini; the user-owned `minecraft` VM has no path to either box; SSH never reaches `agent`, `linear-worker` or `linear-hub`.
+
+Keep device approval on.
 
 ## Speed, memory and failure handling
 
