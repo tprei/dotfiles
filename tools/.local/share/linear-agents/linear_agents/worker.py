@@ -234,12 +234,20 @@ class Worker:
     def accept(self, hub: HubPort, job: HubJob) -> None:
         local = Job(str(job.id), job.agent_session_id, job.kind, job.activity_id)
         inserted = self._store.enqueue(local, acked=False)
-        if not self._ack(hub, job.id):
-            self._store.drop(local.job_id)
-            return
-        self._store.mark_acked(local.job_id)
-        if inserted:
+        if self._settle(hub, local) and inserted:
             self.schedule(local.session_id)
+
+    def _settle(self, hub: HubPort, job: Job) -> bool:
+        if not self._ack(hub, int(job.job_id)):
+            self._store.drop(job.job_id)
+            return False
+        self._store.mark_acked(job.job_id)
+        return True
+
+    def _settle_staged(self, hub: HubPort) -> None:
+        for job in self._store.staged():
+            if self._settle(hub, job):
+                self.schedule(job.session_id)
 
     def schedule(self, session_id: str) -> None:
         self._submit(self.drain, session_id)
@@ -279,6 +287,8 @@ class Worker:
         next_beat = 0.0
         next_reconcile = self._clock()
         delay = 1.0
+        with self._liveness.busy("poll"):
+            self._settle_staged(hub)
         while not self._closing.is_set():
             with self._liveness.busy("poll"):
                 try:

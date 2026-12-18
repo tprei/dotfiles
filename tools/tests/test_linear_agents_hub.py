@@ -153,14 +153,17 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(self.store.session_box("s1"))
         self.assertIsNotNone(self.store.claim("mini", True, now=60.0, delay_s=30))
 
-    def test_ack_succeeds_once(self) -> None:
+    def test_ack_is_idempotent_for_the_claiming_box_only(self) -> None:
         self.store.enqueue("created", "s1", None, now=0.0)
         job = self.store.unrouted_jobs()[0]
         self.store.route_job(job.id, ("mini",), now=0.0)
         self.assertIsNotNone(self.store.claim("mini", True, now=0.0, delay_s=30))
 
         self.assertTrue(self.store.ack(job.id, "mini", now=1.0))
-        self.assertFalse(self.store.ack(job.id, "mini", now=2.0))
+        self.assertTrue(self.store.ack(job.id, "mini", now=2.0))
+        self.assertFalse(self.store.ack(job.id, "openclaw", now=3.0))
+        self.assertEqual(self.store.claimed_box(job.id), "mini")
+        self.assertEqual(self.store.release_stale(now=1000.0, timeout_s=60.0), 0)
 
 
 class HubHttpTest(unittest.TestCase):

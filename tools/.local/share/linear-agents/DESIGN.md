@@ -301,7 +301,7 @@ SQLite `/var/lib/linear-agents/worker.db` (owned by `linear-worker`), table `tic
 
 Table `inbox`: `job_id INTEGER PRIMARY KEY, issue_identifier, kind, payload TEXT (job JSON), done INTEGER DEFAULT 0`.
 
-On receiving any job, the worker first inserts it into `inbox` (and for `created`, a `tickets` row with `phase=starting`) in one transaction, then acks. All work below runs from `inbox` rows in `job_id` order per ticket and sets `done=1` when finished. Every step is idempotent (existing clone, worktree, downloaded file or `session_uuid` is reused), so rerunning a half-finished row is safe.
+On receiving any job, the worker first inserts it into `inbox` as staged (`acked=0`), then acks, retrying for up to 45 s, and runs the row only after an ack returns 2xx. A hub ack is idempotent for the box that claimed the job, so an ack whose reply was lost succeeds again on retry. At startup the worker re-acks every staged row before polling: 2xx runs it, 404 (the hub released it) or another box's claim (403) drops it. All work below runs from acked `inbox` rows in `job_id` order per ticket and sets `done=1` when finished. Every step is idempotent (existing clone, worktree, downloaded file or `session_uuid` is reused), so rerunning a half-finished row is safe.
 
 Capacity is checked before polling: with `count(phase in starting, planning, implementing) >= max_sessions` the worker polls with `created=0`, so it never claims a `created` job it cannot start.
 

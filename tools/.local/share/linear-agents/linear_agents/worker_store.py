@@ -80,7 +80,6 @@ class Store:
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.executescript(_SCHEMA)
-            self._db.execute("DELETE FROM inbox WHERE acked = 0")
 
     def close(self) -> None:
         with self._lock:
@@ -95,6 +94,13 @@ class Store:
                 (job.job_id, job.session_id, job.kind, job.activity_id, int(acked)),
             )
         return inserted.rowcount > 0
+
+    def staged(self) -> list[Job]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT job_id, session_id, kind, activity_id FROM inbox WHERE acked = 0 AND done = 0 ORDER BY seq"
+            ).fetchall()
+        return [Job(row["job_id"], row["session_id"], row["kind"], row["activity_id"]) for row in rows]
 
     def mark_acked(self, job_id: str) -> None:
         with self._lock, self._db:

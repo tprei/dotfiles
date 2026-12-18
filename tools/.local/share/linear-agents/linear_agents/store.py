@@ -183,7 +183,7 @@ class HubStore:
 
     def claimed_box(self, job_id: int) -> str | None:
         row = self._conn().execute(
-            "SELECT box FROM jobs WHERE id = ? AND claimed_at IS NOT NULL AND acked_at IS NULL",
+            "SELECT box FROM jobs WHERE id = ? AND claimed_at IS NOT NULL",
             (job_id,),
         ).fetchone()
         box: str | None = None if row is None else row[0]
@@ -191,8 +191,8 @@ class HubStore:
 
     def ack(self, job_id: int, box: str, now: float) -> bool:
         cursor = self._conn().execute(
-            "UPDATE jobs SET acked_at = ? WHERE id = ? AND box = ?"
-            " AND claimed_at IS NOT NULL AND acked_at IS NULL",
+            "UPDATE jobs SET acked_at = COALESCE(acked_at, ?) WHERE id = ? AND box = ?"
+            " AND claimed_at IS NOT NULL",
             (now, job_id, box),
         )
         return cursor.rowcount == 1

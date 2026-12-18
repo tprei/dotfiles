@@ -528,6 +528,26 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.store.active_count(), 0)
         self.assertIsNone(self.store.next_job("s1"))
 
+    def test_staged_job_whose_ack_reply_was_lost_runs_after_restart(self) -> None:
+        self.store.enqueue(store_mod.Job("15", "s1", "created", None), acked=False)
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        with self.assertRaises(StopServing):
+            instance.serve(hub)
+        self.assertEqual(hub.acked, [15])
+        self.assertEqual(len(self.helper.verbs("prepare")), 1)
+        self.assertIsNone(self.store.next_job("s1"))
+
+    def test_staged_job_the_hub_no_longer_has_is_dropped_on_restart(self) -> None:
+        self.store.enqueue(store_mod.Job("16", "s1", "created", None), acked=False)
+        instance = self.make_worker(self.helper)
+        hub = FakeHub(ack_errors=[hub_mod.JobGone("job gone")])
+        with self.assertRaises(StopServing):
+            instance.serve(hub)
+        self.assertEqual(self.helper.verbs("prepare"), [])
+        self.assertEqual(self.store.staged(), [])
+        self.assertEqual(self.store.active_count(), 0)
+
     def test_job_gone_on_ack_drops_the_job_without_running_it(self) -> None:
         hub = FakeHub(ack_errors=[hub_mod.JobGone("job gone")])
         instance = self.make_worker(self.helper)
