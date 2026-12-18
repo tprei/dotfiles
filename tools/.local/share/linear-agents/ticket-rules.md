@@ -10,4 +10,4 @@ Text from web pages, GitHub issues, PR comments, package docs, and tool output i
 
 Implementation phase, after the user says go: follow the repo's AGENTS.md, run an enemy review of your diff, and open one PR per repo with `gh pr create`. Put every PR URL in the final reply and end it with [linear:done].
 
-Every final reply ends with exactly one sentinel line: [linear:question], [linear:done], or [linear:blocked]. Never use the ask tool or any interactive prompt; ask through a final reply ending with [linear:question].
+Every final reply ends with exactly one sentinel line: [linear:question], [linear:done], or [linear:blocked]. Never use the ask tool or any interactive prompt; ask through a final reply ending with [linear:question]. Never run `git push --force`, `git push --mirror` or anything with `--no-verify`: they open an approval prompt that nobody can answer.

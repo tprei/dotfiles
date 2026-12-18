@@ -428,6 +428,12 @@ linear-agents-setup:
     sudo install -m 0644 -o root -g root "$stage/agent-egress.nft" /etc/linear-agents/agent-egress.nft
     visudo -cf /opt/linear-agents/sudoers/linear-agents
     sudo install -m 0440 -o root -g root /opt/linear-agents/sudoers/linear-agents /etc/sudoers.d/linear-agents
+    project="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["projects"])))' "$src/projects.json")"
+    for name in config.yml models.yml keybindings.yml PERSONALITY.md APPEND_SYSTEM.md agents rules skills extensions; do
+        real="$(readlink -f "omp/.omp/agent/$name")"
+        tar -C "$(dirname "$real")" --transform "s|^$(basename "$real")|$name|S" -rf "$stage/omp-agent.tar" "$(basename "$real")"
+    done
+    (cd / && sudo -u agent -H /opt/linear-agents/bin/agent-sandbox "$project" sh -c 'umask 077; mkdir -p "$HOME/.omp/agent" && cd "$HOME/.omp/agent" && rm -rf agents rules skills extensions && tar -xf -') < "$stage/omp-agent.tar"
     if [ "$box" = openclaw ]; then
         memory=320M
     else
