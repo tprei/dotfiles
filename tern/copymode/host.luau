@@ -10,6 +10,7 @@ type Model = types.Model
 type State = {
 	model: Model,
 	origin: number?,
+	asked_from: number?,
 	snapshot: string?,
 	raw: string?,
 	pos: number,
@@ -20,7 +21,7 @@ type State = {
 
 local CLOSE_URL = "copymode://close"
 local PARK_URL = "copymode://park"
-local ANNOTATE_PREFIX = "copymode://annotate?quote="
+local ANNOTATE_PREFIX = "copymode://annotate?origin="
 local MAX_QUOTE_BYTES = 8 * 1024
 local CAPTURE_TIMEOUT_MS = 60000
 local PARSE_LINES_PER_TICK = 4000
@@ -398,7 +399,12 @@ local function annotate(state: State, cx: BlockCx)
 	if #quote < #text then
 		cx:toast("info", "Quote capped at 8 KiB", "Only the first 8 KiB of the selection was kept")
 	end
-	cx:open(ANNOTATE_PREFIX .. tern.base64.encode(quote, { url = true }))
+	local asked_from = state.asked_from
+	if asked_from == nil then
+		cx:toast("error", "Copy mode lost track of its origin pane", "Close copy mode and start again")
+		return
+	end
+	cx:open(ANNOTATE_PREFIX .. tostring(asked_from) .. "&quote=" .. tern.base64.encode(quote, { url = true }))
 end
 
 local function find_origin(state: State, cx: BlockCx)
@@ -442,7 +448,7 @@ local function find_origin(state: State, cx: BlockCx)
 end
 
 local copy: BlockDef<State> = {
-	init = function(cx: BlockCx, _args: { string }, saved: any): State
+	init = function(cx: BlockCx, args: { string }, saved: any): State
 		serial += 1
 		local previous = running[cx.pane]
 		if previous ~= nil then
@@ -454,6 +460,7 @@ local copy: BlockDef<State> = {
 		local state: State = {
 			model = model,
 			origin = nil,
+			asked_from = nil,
 			snapshot = nil,
 			raw = nil,
 			pos = 1,
@@ -466,9 +473,16 @@ local copy: BlockDef<State> = {
 
 		local origin_id: number? = nil
 		local restore_path: string? = nil
+		local launch_id = tonumber(args[1])
+		if launch_id ~= nil and launch_id > 0 then
+			state.asked_from = launch_id
+		end
 		if type(saved) == "table" then
 			if type(saved.origin) == "number" and saved.origin > 0 then
 				origin_id = saved.origin
+			end
+			if type(saved.asked_from) == "number" and saved.asked_from > 0 then
+				state.asked_from = saved.asked_from
 			end
 			if type(saved.path) == "string" and tern.fs.exists(saved.path) then
 				restore_path = saved.path
@@ -542,9 +556,9 @@ local copy: BlockDef<State> = {
 			return nil
 		end
 		if state.model.status == "ready" and state.snapshot ~= nil then
-			return { origin = state.origin, path = state.snapshot }
+			return { origin = state.origin, asked_from = state.asked_from, path = state.snapshot }
 		end
-		return { origin = state.origin }
+		return { origin = state.origin, asked_from = state.asked_from }
 	end,
 }
 

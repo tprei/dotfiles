@@ -89,6 +89,15 @@ tern-host:
         tern plugin link "{{ justfile_directory() }}/tern/$plugin"
     done
 
+# Zip the Tern plugins (nav, workspace, extrakto, copymode) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
+tern-zip out="tern-plugins.zip":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "{{ out }}")"
+    cd "{{ justfile_directory() }}/tern"
+    python3 -m zipfile -c "$out" nav workspace extrakto copymode
+    echo "wrote $out"
+
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.
 windows-keyboard:
     #!/usr/bin/env bash

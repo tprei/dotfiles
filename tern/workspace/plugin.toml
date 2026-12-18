@@ -1,7 +1,13 @@
 schema = 1
 id = "workspace"
 name = "Workspace"
-version = "0.1.0"
-description = "Session folders, a session and agent overview, agent status in tabs and the status line, and fork launch."
+version = "0.2.0"
+description = "A custom sidebar of sessions and agents, with folders, attention, pins, annotations and fork."
 window = "window.luau"
 styles = ["workspace.css"]
+
+[ui.sidebar]
+entry = "sidebar.luau"
+
+[ui.modal]
+entry = "modal.luau"
