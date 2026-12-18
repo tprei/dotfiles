@@ -58,7 +58,7 @@ ATTACHMENT_MAX_FILES = 10
 RECENT_LIMIT = 20
 IN_PROGRESS = "In Progress"
 BOX_LABEL = "box:"
-CLOSED_STATE_TYPES = frozenset({"completed", "canceled"})
+CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
 ATTACHMENT = re.compile(r"!?\[([^\]\n]*)\]\((https://uploads\.linear\.app/[^)\s]+)\)")
 DEFAULT_HELPER = "sudo -n -u agent /opt/linear-agents/bin/linear-agent-helper"
 DEFAULT_CONFIG = Path("/etc/linear-agents/projects.json")
@@ -70,10 +70,6 @@ log = logging.getLogger(__name__)
 
 class WorkerError(Exception):
     """Startup or configuration failure."""
-
-
-class RetryLater(Exception):
-    """A transient failure; the job stays queued for the next reconcile."""
 
 
 class JobFailed(Exception):
@@ -266,8 +262,6 @@ class Worker:
                     log.info("%s: rejected %s job %s: %s", session_id, job.kind, job.job_id, rejection.reason)
                     if rejection.post:
                         self._post_quietly(job.session_id, {"type": "error", "body": f"Rejected: {rejection.reason}"})
-                except RetryLater:
-                    return
                 except Exception as error:
                     if not _is_failure(error):
                         raise
@@ -337,7 +331,7 @@ class Worker:
             return
         with self._lane(ticket.session_id):
             current = self._store.ticket(identifier)
-            if current is None or current.phase not in OPEN_PHASES:
+            if current is None or current.session_id != ticket.session_id or current.phase not in OPEN_PHASES:
                 return
             try:
                 if self._closed_upstream(current):
@@ -378,8 +372,23 @@ class Worker:
         with self._io:
             session = self._linear.fetch_session(job.session_id)
         issue, project = self._vet_session(session)
-        other = self._store.ticket(issue.identifier)
-        if other is not None and other.session_id != job.session_id and other.phase != "closed":
+        starting = Ticket(
+            identifier=issue.identifier,
+            issue_id=issue.id,
+            team_id=issue.team_id,
+            session_id=job.session_id,
+            project=project.name,
+            phase="starting",
+            session_uuid=str(uuid.uuid4()),
+            tern_block=None,
+            branches={},
+            offload_repos=tuple(repo.key for repo in project.repos if repo.offload),
+            log_offset=0,
+            pr_urls=(),
+            last_output_mtime=0,
+        )
+        claimed = self._store.claim_issue(starting)
+        if claimed is None:
             self._post(
                 job.session_id,
                 {
@@ -389,7 +398,7 @@ class Worker:
             )
             return
         try:
-            ticket = self._launch(job.session_id, session, issue, project, existing)
+            ticket = self._launch(session, issue, project, claimed)
         except Exception as error:
             if _is_failure(error) and not _is_retryable(error):
                 self._discard(issue.identifier, project.name)
@@ -399,31 +408,16 @@ class Worker:
 
     def _launch(
         self,
-        session_id: str,
         session: SessionInfo,
         issue: IssueInfo,
         project: ProjectSpec,
-        existing: Ticket | None,
+        claimed: Ticket,
     ) -> Ticket:
         prepared = self._helper.prepare(issue.identifier, project.name, _slug(issue.title))
-        ticket = existing or Ticket(
-            identifier=issue.identifier,
-            issue_id=issue.id,
-            team_id=issue.team_id,
-            session_id=session_id,
-            project=project.name,
-            phase="starting",
-            session_uuid=str(uuid.uuid4()),
-            tern_block=None,
-            branches=dict(prepared.branches),
-            offload_repos=tuple(repo.key for repo in project.repos if repo.offload),
-            log_offset=0,
-            pr_urls=(),
-            last_output_mtime=0,
-        )
-        self._store.put_ticket(ticket)
+        self._store.set_branches(claimed.identifier, prepared.branches)
+        ticket = replace(claimed, branches=dict(prepared.branches))
         with self._io:
-            activities = self._linear.recent_activities(session_id, RECENT_LIMIT)
+            activities = self._linear.recent_activities(claimed.session_id, RECENT_LIMIT)
         self._store.seed_seen(_delegation_prompt(activities))
         files, transcripts = self._attachments(
             issue.identifier, [issue.description or "", session.source_comment_body or ""], "source"
@@ -447,11 +441,10 @@ class Worker:
             self._helper.run("cleanup", identifier, project)
         except HelperError as error:
             log.warning("%s: cleanup after a failed start: %s", identifier, error)
-        if self._store.ticket(identifier) is not None:
-            self._store.set_phase(identifier, "closed")
         folder = self._handoff / identifier
         if folder.exists():
             shutil.rmtree(folder)
+        self._store.set_phase(identifier, "closed")
 
     def _prompted(self, job: Job) -> None:
         activity = self._vet_activity(job)
@@ -462,7 +455,10 @@ class Worker:
         if activity.kind != "prompt":
             raise Rejected("not a user reply", post=False)
         if ticket is None or ticket.phase not in OPEN_PHASES:
-            raise Rejected("no open ticket for this session", post=False)
+            raise Rejected(
+                f"this session has no running agent on {self._box.name}; assign the issue to the agent again to start one",
+                post=True,
+            )
         body = activity.body or ""
         files, transcripts = self._attachments(ticket.identifier, [body], activity.id)
         live = self._resume(ticket)
@@ -482,7 +478,7 @@ class Worker:
         self._stop(job.session_id, self._store.ticket_for_session(job.session_id))
 
     def _stop(self, session_id: str, ticket: Ticket | None) -> None:
-        if ticket is None or ticket.tern_block is None:
+        if ticket is None or ticket.tern_block is None or ticket.phase not in OPEN_PHASES or not self._is_live(ticket):
             raise Rejected("no running session for this ticket", post=False)
         self._helper.run("stop", ticket.identifier, ticket.tern_block)
         self._post(session_id, {"type": "response", "body": "Stopped. Reply to continue."})
@@ -565,10 +561,10 @@ class Worker:
             return False
         self._helper.run("cleanup", ticket.identifier, ticket.project)
         self._unwatch(ticket.identifier)
-        self._store.set_phase(ticket.identifier, "closed")
         folder = self._handoff / ticket.identifier
         if folder.exists():
             shutil.rmtree(folder)
+        self._store.set_phase(ticket.identifier, "closed")
         return True
 
     def _catch_up(self, ticket: Ticket) -> None:

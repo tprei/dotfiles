@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from http.client import HTTPConnection, RemoteDisconnected
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".local" / "share" 
 store_mod = importlib.import_module("linear_agents.store")
 hub_mod = importlib.import_module("linear_agents.hub")
 config_mod = importlib.import_module("linear_agents.config")
+linear_api_mod = importlib.import_module("linear_agents.linear_api")
 
 PROJECTS = {
     "team_key": "ENG",
@@ -58,10 +60,16 @@ class FakeLinear:
     def __init__(self) -> None:
         self.activities: list[tuple[str, dict[str, str]]] = []
         self.sessions: dict[str, object] = {}
+        self.errors: dict[str, Exception] = {}
+        self.on_fetch: Callable[[], None] | None = None
         self.summaries: list[object] = []
         self.viewer_up = True
 
     def fetch_session(self, session_id: str) -> object:
+        if self.on_fetch is not None:
+            self.on_fetch()
+        if session_id in self.errors:
+            raise self.errors[session_id]
         return self.sessions[session_id]
 
     def viewer(self) -> tuple[str, str]:
@@ -242,7 +250,7 @@ class HubHttpTest(unittest.TestCase):
         return json.dumps(payload).encode()
 
     def _session(self, status: str = "pending", project: str = "dotfiles") -> SimpleNamespace:
-        issue = SimpleNamespace(project_name=project, labels=())
+        issue = SimpleNamespace(id="issue-1", project_name=project, labels=())
         return SimpleNamespace(app_user_id="app-user", status=status, issue=issue)
 
     def _open_session(self, session_id: str, box: str) -> None:
@@ -477,6 +485,108 @@ class HubHttpTest(unittest.TestCase):
         self.assertIsNotNone(job)
         self.assertEqual(job.kind, "created")
 
+    def test_prompted_job_for_removed_box_posts_error_and_drops(self) -> None:
+        self._open_session("s1", "removed")
+        self.store.enqueue("prompted", "s1", "act-1", now=self.clock_value)
+
+        self.hub.tick()
+
+        self.assertEqual(
+            self.linear.activities,
+            [
+                (
+                    "s1",
+                    {
+                        "type": "error",
+                        "body": "The box that ran this session (removed) is no longer configured."
+                        " Assign the issue to the agent again.",
+                    },
+                )
+            ],
+        )
+        self.assertEqual(self.store.unrouted_jobs(), [])
+
+    def test_created_job_for_removed_box_routes_to_project_boxes(self) -> None:
+        self._open_session("s1", "removed")
+        self.linear.sessions["s1"] = self._session()
+        self.store.enqueue("created", "s1", None, now=self.clock_value)
+
+        self.hub.tick()
+
+        job = self.store.claim("mini", True, now=self.clock_value, delay_s=30)
+        self.assertIsNotNone(job)
+        self.assertEqual((job.kind, job.eligible), ("created", ("mini", "openclaw")))
+
+    def test_non_retryable_linear_error_drops_only_that_job(self) -> None:
+        self.linear.errors["bad"] = linear_api_mod.LinearError(
+            "gone", status=404, retryable=False, body=""
+        )
+        self.linear.sessions["good"] = self._session()
+        self.store.enqueue("created", "bad", None, now=self.clock_value)
+        self.store.enqueue("created", "good", None, now=self.clock_value)
+
+        self.hub.tick()
+
+        self.assertEqual(self.store.unrouted_jobs(), [])
+        job = self.store.claim("mini", True, now=self.clock_value, delay_s=0)
+        self.assertIsNotNone(job)
+        self.assertEqual(job.session_id, "good")
+        self.assertIsNone(self.store.claim("openclaw", True, now=self.clock_value, delay_s=0))
+
+    def test_retryable_linear_error_waits_for_backoff_before_retrying(self) -> None:
+        start = self.clock_value
+        self.linear.errors["flaky"] = linear_api_mod.LinearError(
+            "unavailable", status=503, retryable=True, body=""
+        )
+        self.linear.sessions["flaky"] = self._session()
+        self.store.enqueue("created", "flaky", None, now=start)
+
+        self.hub.tick()
+        self.assertEqual([job.session_id for job in self.store.unrouted_jobs()], ["flaky"])
+
+        del self.linear.errors["flaky"]
+        self.clock_value = start + 0.5
+        self.hub.tick()
+        self.assertEqual([job.session_id for job in self.store.unrouted_jobs()], ["flaky"])
+
+        self.clock_value = start + 1.0
+        self.hub.tick()
+        self.assertEqual(self.store.unrouted_jobs(), [])
+
+    def test_routing_pass_stops_at_budget_and_routes_the_rest_next_tick(self) -> None:
+        def fetch_takes_twenty_seconds() -> None:
+            self.clock_value += 20.0
+
+        self.linear.on_fetch = fetch_takes_twenty_seconds
+        for session_id in ("s1", "s2", "s3"):
+            self.linear.sessions[session_id] = self._session()
+            self.store.enqueue("created", session_id, None, now=self.clock_value)
+
+        self.hub.tick()
+        self.assertEqual([job.session_id for job in self.store.unrouted_jobs()], ["s3"])
+
+        self.hub.tick()
+        self.assertEqual(self.store.unrouted_jobs(), [])
+
+    def test_session_on_same_issue_stays_on_the_box_that_has_it(self) -> None:
+        start = self.clock_value
+        self.linear.sessions["s1"] = self._session()
+        self.store.enqueue("created", "s1", None, now=start)
+        self.hub.tick()
+        first = self.store.claim("openclaw", True, now=start + 30, delay_s=30)
+        self.assertIsNotNone(first)
+        self.assertTrue(self.store.ack(first.id, "openclaw", start + 30))
+
+        self.clock_value = start + 61
+        self.linear.sessions["s2"] = self._session()
+        self.store.enqueue("created", "s2", None, now=self.clock_value)
+        self.hub.tick()
+
+        self.assertIsNone(self.store.claim("mini", True, now=self.clock_value, delay_s=30))
+        second = self.store.claim("openclaw", True, now=self.clock_value, delay_s=30)
+        self.assertIsNotNone(second)
+        self.assertEqual((second.session_id, second.eligible), ("s2", ("openclaw",)))
+
     def test_catch_up_enqueues_missed_pending_session_of_this_app_once(self) -> None:
         self.linear.summaries = [
             SimpleNamespace(id="missed", status="pending", app_user_id="app-user"),
@@ -499,7 +609,7 @@ class HubHttpTest(unittest.TestCase):
         self.linear.sessions["s1"] = SimpleNamespace(
             app_user_id="app-user",
             status="pending",
-            issue=SimpleNamespace(project_name="dotfiles", labels=()),
+            issue=SimpleNamespace(id="issue-1", project_name="dotfiles", labels=()),
         )
         port = self.public.server_address[1]
         body = self._created_body("wh-1")

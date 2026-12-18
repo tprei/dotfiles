@@ -9,6 +9,9 @@ if [ "${1:-}" = "--stage2" ]; then
   run_dir=/run/user/$uid
   mount -t tmpfs -o mode=0700 tmpfs "$run_dir"
   printf 'nameserver 169.254.1.53\n' > "$run_dir/resolv.conf"
+  if [ -d /run/tailscale ]; then
+    mount -t tmpfs -o mode=0755 tmpfs /run/tailscale
+  fi
   if [ -d /run/WSL ]; then
     mount -t tmpfs -o mode=0755 tmpfs /run/WSL
     mount -t tmpfs -o mode=0755 tmpfs /mnt
@@ -22,7 +25,7 @@ if [ "${1:-}" = "--stage2" ]; then
   fi
   mount --bind "$HOME" "$HOME"
   mount -o remount,bind,ro "$HOME"
-  for dir in "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox"; do
+  for dir in "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox" "$HOME/.sprites"; do
     mount --bind "$dir" "$dir"
     mount -o remount,bind,rw "$dir"
   done
@@ -33,7 +36,8 @@ if [ "${1:-}" = "--stage2" ]; then
   XDG_DATA_HOME=$HOME/.sandbox/data
   BUN_INSTALL_CACHE_DIR=$HOME/.sandbox/cache/bun
   npm_config_cache=$HOME/.sandbox/cache/npm
-  export HOME PATH XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME BUN_INSTALL_CACHE_DIR npm_config_cache
+  OFF_HOST=agent-$(hostname)
+  export HOME PATH XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME BUN_INSTALL_CACHE_DIR npm_config_cache OFF_HOST
   exec unshare --user --map-user="$uid" --map-group="$gid" -- "$@"
 fi
 
@@ -55,6 +59,6 @@ if spec is None:
 print(",".join(str(port) for port in spec.loopback_ports) or "none")
 ' "$project")
 
-mkdir -p "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox/cache" "$HOME/.sandbox/state" "$HOME/.sandbox/data"
+mkdir -p "$HOME/linear-agents" "$HOME/.omp" "$HOME/.sandbox" "$HOME/.sprites"
 exec pasta --quiet --config-net --no-map-gw -t none -u none -U none -T "$tcp_ports" --dns-forward 169.254.1.53 -- \
   unshare --mount --pid --fork --mount-proc --propagation private "$0" --stage2 "$(id -u)" "$(id -g)" "$@"

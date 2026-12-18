@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -291,6 +292,33 @@ class FakeHub:
         self.acked.append(job_id)
 
 
+class BlockingPrepare(FakeHelper):
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def prepare(self, ticket: str, project: str, slug: str) -> helper_mod.Prepared:
+        if not self.entered.is_set():
+            self.entered.set()
+            self.release.wait(5)
+        return super().prepare(ticket, project, slug)
+
+
+class ReplacingStore(store_mod.Store):
+    def __init__(self, path: Path, replacement: store_mod.Ticket) -> None:
+        super().__init__(path)
+        self.replacement = replacement
+        self.reads = 0
+
+    def ticket(self, identifier: str) -> store_mod.Ticket | None:
+        self.reads += 1
+        found = super().ticket(identifier)
+        if self.reads == 1:
+            self.put_ticket(self.replacement)
+        return found
+
+
 class WorkerTest(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -397,10 +425,11 @@ class WorkerTest(unittest.TestCase):
             instance.serve(hub)
         self.assertEqual(hub.acked, [7])
         self.assertIsNotNone(self.store.next_job("s1"))
+        claimed_uuid = self.ticket_now().session_uuid
         restarted = FakeHelper()
         restart = self.make_worker(restarted)
         restart.reconcile()
-        self.assertEqual(len(restarted.verbs("start")), 1)
+        self.assertEqual(restarted.verbs("start"), [("start", "ABC-1", "api", claimed_uuid, "4G")])
         self.assertIsNone(self.store.next_job("s1"))
 
     def test_acked_job_is_not_started_again_after_restart(self) -> None:
@@ -724,6 +753,102 @@ class WorkerTest(unittest.TestCase):
         self.linear.session = replace(SESSION, issue=replace(ISSUE, labels=("box:box-a",)))
         instance.accept(hub, hub_mod.HubJob(72, "created", "s1", None))
         self.assertEqual(self.helper.verbs("prepare"), [("prepare", "ABC-1", "api", "fix-login")])
+
+    def race_for_the_issue(self) -> BlockingPrepare:
+        helper = BlockingPrepare()
+        instance = self.make_worker(helper)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(instance.accept, FakeHub(), hub_mod.HubJob(81, "created", "s1", None))
+            self.assertTrue(helper.entered.wait(5))
+            self.linear.session = replace(SESSION, id="s2")
+            try:
+                instance.accept(FakeHub(), hub_mod.HubJob(82, "created", "s2", None))
+            finally:
+                helper.release.set()
+            first.result(5)
+        return helper
+
+    def test_second_session_on_an_issue_is_refused_while_the_first_session_starts(self) -> None:
+        helper = self.race_for_the_issue()
+        self.assertEqual(len(helper.verbs("prepare")), 1)
+        self.assertEqual(len(helper.verbs("start")), 1)
+        self.assertEqual(helper.verbs("cleanup"), [])
+        self.assertEqual(
+            self.linear.posts,
+            [
+                (
+                    "s2",
+                    {
+                        "type": "elicitation",
+                        "body": "This issue already has a running session on box-a; reply in that thread.",
+                    },
+                )
+            ],
+        )
+        ticket = self.ticket_now()
+        self.assertEqual((ticket.session_id, ticket.phase), ("s1", "planning"))
+
+    def test_closed_ticket_lets_a_new_session_start_on_the_issue(self) -> None:
+        self.store.put_ticket(ticket_row("closed"))
+        self.linear.session = replace(SESSION, id="s2")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(82, "created", "s2", None))
+        self.assertEqual(len(self.helper.verbs("prepare")), 1)
+        self.assertEqual(len(self.helper.verbs("start")), 1)
+        self.assertEqual(self.linear.posts, [])
+        ticket = self.ticket_now()
+        self.assertEqual((ticket.session_id, ticket.phase), ("s2", "planning"))
+
+    def test_created_job_stores_the_prepared_branches_on_the_ticket(self) -> None:
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(83, "created", "s1", None))
+        self.assertEqual(dict(self.ticket_now().branches), {"api": "linear/abc-1"})
+
+    def test_reconcile_skips_a_ticket_whose_row_was_replaced_after_it_was_read(self) -> None:
+        self.store = ReplacingStore(self.root / "replacing.db", ticket_row(session_id="s2", session_uuid="uuid-2"))
+        self.addCleanup(self.store.close)
+        self.store.put_ticket(ticket_row())
+        self.helper.blocks = {}
+        self.helper.restorable = True
+        self.make_worker(self.helper).reconcile()
+        self.assertEqual(self.helper.verbs("restore"), [])
+        self.assertEqual(self.linear.posts, [])
+
+    def test_reply_to_a_closed_ticket_tells_the_user_to_assign_the_issue_again(self) -> None:
+        self.store.put_ticket(ticket_row("closed"))
+        self.linear.activities["a80"] = prompt("a80", "user-1", "still there?")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(80, "prompted", "s1", "a80"))
+        self.assertEqual(self.helper.sent(), [])
+        self.assertEqual(
+            self.linear.posts,
+            [
+                (
+                    "s1",
+                    {
+                        "type": "error",
+                        "body": "Rejected: this session has no running agent on box-a; assign the issue to the agent again to start one",
+                    },
+                )
+            ],
+        )
+
+    def test_stop_for_a_block_not_listed_under_its_session_is_refused(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.helper.blocks = {"ABC-1": ["42949672990"]}
+        self.linear.activities["a90"] = replace(prompt("a90", "user-1", "stop"), signal="stop")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(90, "prompted", "s1", "a90"))
+        self.assertEqual(self.helper.verbs("stop"), [])
+        self.assertEqual(self.linear.posts, [])
+
+    def test_stop_for_a_closed_ticket_is_refused_even_while_its_block_is_listed(self) -> None:
+        self.store.put_ticket(ticket_row("closed"))
+        self.linear.activities["a91"] = replace(prompt("a91", "user-1", "stop"), signal="stop")
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(91, "prompted", "s1", "a91"))
+        self.assertEqual(self.helper.verbs("stop"), [])
+        self.assertEqual(self.linear.posts, [])
 
     def test_stop_job_without_a_stop_signal_is_rejected(self) -> None:
         self.store.put_ticket(ticket_row())

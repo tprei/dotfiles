@@ -23,6 +23,7 @@ from linear_agents.config import (
     load_config,
     load_hub_credentials,
 )
+from linear_agents.linear_api import LinearClient, LinearError
 from linear_agents.store import HubStore, Job
 from linear_agents.webhook import WebhookError, parse_session_event
 
@@ -43,6 +44,9 @@ PRUNE_EVERY_S = 86_400.0
 CLAIM_TIMEOUT_S = 60.0
 RETENTION_S = 7 * 86_400.0
 CATCH_UP_LIMIT = 50
+ROUTING_BUDGET_S = 30.0
+RETRY_FIRST_S = 1.0
+RETRY_MAX_S = 60.0
 BOX_LABEL = "box:"
 CLOSED_STATUSES = frozenset({"complete", "error", "stale"})
 CATCH_UP_STATUSES = frozenset({"pending", "active"})
@@ -50,6 +54,9 @@ LOGGER = logging.getLogger(__name__)
 
 
 class IssueInfo(Protocol):
+    @property
+    def id(self) -> str: ...
+
     @property
     def project_name(self) -> str | None: ...
 
@@ -132,6 +139,7 @@ class Hub:
             "catch_up": 0.0,
             "prune": 0.0,
         }
+        self._retry: dict[int, tuple[float, float]] = {}
 
     def box_known(self, box: str) -> bool:
         return box in self._conditions
@@ -221,8 +229,7 @@ class Hub:
         if self._app_user_id is None and self._due("viewer", VIEWER_RETRY_EVERY_S, now):
             _attempt("resolving app user", self._resolve_app_user)
         if self._app_user_id is not None:
-            for job in self._store.unrouted_jobs():
-                _attempt(f"routing job {job.id}", partial(self._route, job, now))
+            self._route_unrouted()
             if self._due("catch_up", CATCH_UP_EVERY_S, now):
                 _attempt("catch-up", partial(self._catch_up, now))
         self._post_notices()
@@ -240,8 +247,52 @@ class Hub:
         self._next_due[name] = now + every_s
         return True
 
+    def _route_unrouted(self) -> None:
+        started = self._clock()
+        for job in self._store.unrouted_jobs():
+            now = self._clock()
+            if now - started >= ROUTING_BUDGET_S:
+                return
+            retry = self._retry.get(job.id)
+            if retry is not None and now < retry[0]:
+                continue
+            _attempt(f"routing job {job.id}", partial(self._route_one, job, now))
+
+    def _route_one(self, job: Job, now: float) -> None:
+        try:
+            self._route(job, now)
+        except LinearError as error:
+            self._route_failed(job, error, now)
+        else:
+            self._retry.pop(job.id, None)
+
+    def _route_failed(self, job: Job, error: LinearError, now: float) -> None:
+        if not error.retryable:
+            LOGGER.warning("dropping job %d after Linear error: %s", job.id, error)
+            self._retry.pop(job.id, None)
+            self._store.drop_job(job.id)
+            return
+        previous = self._retry.get(job.id)
+        delay = RETRY_FIRST_S if previous is None else min(previous[1] * 2, RETRY_MAX_S)
+        self._retry[job.id] = (now + delay, delay)
+        LOGGER.warning("routing job %d failed, retrying in %.0f s: %s", job.id, delay, error)
+
     def _route(self, job: Job, now: float) -> None:
         box = self._store.session_box(job.session_id)
+        if box is not None and box not in self._config.boxes:
+            if job.kind != "created":
+                self._linear.create_activity(
+                    job.session_id,
+                    {
+                        "type": "error",
+                        "body": f"The box that ran this session ({box}) is no longer configured."
+                        " Assign the issue to the agent again.",
+                    },
+                )
+                self._store.drop_job(job.id)
+                return
+            self._store.forget_session(job.session_id)
+            box = None
         if box is not None:
             self._store.route_job(job.id, (box,), now)
             self._wake_boxes((box,))
@@ -259,21 +310,21 @@ class Hub:
             self._store.drop_job(job.id)
             return
         try:
-            eligible = self._eligible(session)
+            issue_id, eligible = self._eligible(session)
         except RoutingRefused as refusal:
-            self._store.refuse(job.session_id, str(refusal), now)
-            self._store.drop_job(job.id)
             self._linear.create_activity(
                 job.session_id, {"type": "elicitation", "body": str(refusal)}
             )
+            self._store.refuse(job.session_id, str(refusal), now)
+            self._store.drop_job(job.id)
             return
-        self._store.route_job(job.id, eligible, now)
         self._linear.create_activity(
             job.session_id, {"type": "thought", "body": f"Queued for {', '.join(eligible)}"}
         )
+        self._store.route_job(job.id, eligible, now, issue_id)
         self._wake_boxes(eligible)
 
-    def _eligible(self, session: SessionInfo) -> tuple[str, ...]:
+    def _eligible(self, session: SessionInfo) -> tuple[str, tuple[str, ...]]:
         issue = session.issue
         project = (
             None
@@ -285,13 +336,22 @@ class Hub:
             raise RoutingRefused(f"Which project is this for? Add it to one of: {names}.")
         pins = [label.removeprefix(BOX_LABEL) for label in issue.labels if label.startswith(BOX_LABEL)]
         if not pins:
-            return project.boxes
+            sticky = self._sticky_box(issue.id)
+            if sticky is None:
+                return issue.id, project.boxes
+            return issue.id, (sticky,)
         if len(pins) == 1 and pins[0] in project.boxes:
-            return (pins[0],)
+            return issue.id, (pins[0],)
         boxes = ", ".join(project.boxes)
         raise RoutingRefused(
             f"Which box should run this? Add one label box:<name> for one of: {boxes}."
         )
+
+    def _sticky_box(self, issue_id: str) -> str | None:
+        for box in self._store.sticky_boxes(issue_id):
+            if box in self._config.boxes:
+                return box
+        return None
 
     def _wake_boxes(self, boxes: Iterable[str]) -> None:
         for box in boxes:
@@ -490,8 +550,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     config = load_config(args.config)
     credentials = load_hub_credentials(args.credentials)
-    from linear_agents.linear_api import LinearClient
-
     linear = LinearClient(
         client_id=credentials.client_id,
         client_secret=credentials.client_secret,

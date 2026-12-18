@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-omp_version="${1:?usage: agent-toolchain.sh <omp-version>}"
+usage="usage: agent-toolchain.sh <omp-version> <git-name> <git-email>"
+omp_version="${1:?$usage}"
+git_name="${2:?$usage}"
+git_email="${3:?$usage}"
 bun_version="bun-v1.4.5"
 
 [[ "$(id -un)" == "agent" ]] || { echo "run as agent" >&2; exit 1; }
 cd "$HOME"
-mkdir -p "$HOME/.local/bin" "$HOME/.local/state/docker"
+mkdir -p "$HOME/.local/bin"
+git config --global user.name "$git_name"
+git config --global user.email "$git_email"
 
 if [[ ! -x "$HOME/.bun/bin/bun" ]]; then
     curl -fsSL https://bun.sh/install | bash -s -- "$bun_version" >/dev/null

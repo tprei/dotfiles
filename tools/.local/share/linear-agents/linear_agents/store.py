@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     closed INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS session_issues (
+    session_id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_issues_issue ON session_issues(issue_id);
 CREATE TABLE IF NOT EXISTS webhooks_seen (
     webhook_id TEXT PRIMARY KEY,
     seen_at REAL NOT NULL
@@ -143,11 +148,21 @@ class HubStore:
         ).fetchall()
         return [_job(row) for row in rows]
 
-    def route_job(self, job_id: int, eligible: Sequence[str], now: float) -> None:
-        self._conn().execute(
-            "UPDATE jobs SET eligible = ?, routed_at = ? WHERE id = ?",
-            (",".join(eligible), now, job_id),
-        )
+    def route_job(
+        self, job_id: int, eligible: Sequence[str], now: float, issue_id: str | None = None
+    ) -> None:
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET eligible = ?, routed_at = ? WHERE id = ?",
+                (",".join(eligible), now, job_id),
+            )
+            if issue_id is not None:
+                conn.execute(
+                    "INSERT INTO session_issues(session_id, issue_id)"
+                    " VALUES ((SELECT session_id FROM jobs WHERE id = ?), ?)"
+                    " ON CONFLICT(session_id) DO UPDATE SET issue_id = excluded.issue_id",
+                    (job_id, issue_id),
+                )
 
     def drop_job(self, job_id: int) -> None:
         self._conn().execute("DELETE FROM jobs WHERE id = ?", (job_id,))
@@ -236,6 +251,19 @@ class HubStore:
         ).fetchone()
         box: str | None = None if row is None else row[0]
         return box
+
+    def sticky_boxes(self, issue_id: str) -> list[str]:
+        rows = self._conn().execute(
+            "SELECT sessions.box FROM sessions"
+            " JOIN session_issues ON session_issues.session_id = sessions.session_id"
+            " WHERE session_issues.issue_id = ? AND sessions.closed = 0"
+            " ORDER BY sessions.created_at DESC",
+            (issue_id,),
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def forget_session(self, session_id: str) -> None:
+        self._conn().execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
 
     def open_sessions(self, box: str) -> list[str]:
         rows = self._conn().execute(

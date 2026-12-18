@@ -337,6 +337,10 @@ linear-agents-bootstrap:
     omp_version="$(omp --version)"
     omp_version="${omp_version#omp/}"
     tern_bin="$(readlink -f "$(command -v tern)")"
+    git_name="$(git config --global user.name)" || { echo "linear-agents: set git config --global user.name first; agent commits reuse it" >&2; exit 1; }
+    git_email="$(git config --global user.email)" || { echo "linear-agents: set git config --global user.email first; agent commits reuse it" >&2; exit 1; }
+    sprite_bin="$(readlink -f "$(command -v sprite)")" || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
+    [ -d "$HOME/.sprites" ] && [ -s "$HOME/.config/off/org" ] || { echo "linear-agents: run just sprites-setup <org> first; agent sessions reuse that Sprites login" >&2; exit 1; }
     id -u linear-worker >/dev/null 2>&1 || sudo useradd --system --shell /usr/sbin/nologin --no-create-home linear-worker
     if [ "$box" = openclaw ]; then
         id -u linear-hub >/dev/null 2>&1 || sudo useradd --system --shell /usr/sbin/nologin --no-create-home linear-hub
@@ -349,7 +353,7 @@ linear-agents-bootstrap:
         sudo grep -qx agent "$list" 2>/dev/null || echo agent | sudo tee -a "$list" >/dev/null
     done
     missing=""
-    for pkg in passt unzip cmake g++ ffmpeg git; do
+    for pkg in passt unzip cmake g++ ffmpeg git gh nftables rsync; do
         dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
     done
     if [ -n "$missing" ]; then
@@ -357,11 +361,15 @@ linear-agents-bootstrap:
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing
     fi
     sudo install -D -m 0755 -o root -g root "$tern_bin" /usr/local/lib/linear-agents/bin/tern
+    sudo install -D -m 0755 -o root -g root "$sprite_bin" /usr/local/lib/linear-agents/bin/sprite
+    if ! (cd / && sudo -u agent -H sh -c 'test -e "$HOME/.sprites/sprites.json"'); then
+        tar -C "$HOME" -cf - .sprites .config/off/org | (cd / && sudo -u agent -H sh -c 'umask 077; tar -C "$HOME" -xf -')
+    fi
     if [ -s "$HOME/.config/tern/authorized_keys" ]; then
         (cd / && sudo -u agent -H sh -c 'umask 077; mkdir -p "$HOME/.config/tern"; cat > "$HOME/.config/tern/authorized_keys"') < "$HOME/.config/tern/authorized_keys"
     fi
     sudo bash "$src/whisper-install.sh" "$whisper_model"
-    (cd / && sudo -u agent -H bash -s -- "$omp_version") < "$src/agent-toolchain.sh"
+    (cd / && sudo -u agent -H bash -s -- "$omp_version" "$git_name" "$git_email") < "$src/agent-toolchain.sh"
     echo "linear-agents: bootstrap done on $box"
 
 # Copies the package to /opt, installs egress rules, sudo rule, AppArmor profile and units, then starts them.
@@ -390,6 +398,17 @@ linear-agents-setup:
     sudo find /opt/linear-agents -type d -exec chmod 0755 {} +
     sudo find /opt/linear-agents -type f -exec chmod 0644 {} +
     sudo find /opt/linear-agents/bin -type f -exec chmod 0755 {} +
+    off_stage="$(mktemp -d)"
+    install -d "$off_stage/bin" "$off_stage/share"
+    install -m 0755 tools/.local/bin/off "$off_stage/bin/off"
+    tar --exclude=__pycache__ -C tools/.local/share -cf - off | tar -C "$off_stage/share" -xf -
+    sudo rm -rf /usr/local/lib/linear-agents/off
+    sudo install -d -m 0755 -o root -g root /usr/local/lib/linear-agents/bin
+    sudo cp -r "$off_stage" /usr/local/lib/linear-agents/off
+    rm -rf "$off_stage"
+    sudo chown -R root:root /usr/local/lib/linear-agents/off
+    sudo chmod -R u=rwX,go=rX /usr/local/lib/linear-agents/off
+    sudo ln -sfn ../off/bin/off /usr/local/lib/linear-agents/bin/off
     sudo install -d -m 0755 -o root -g root /etc/linear-agents
     sudo install -m 0644 -o root -g root /opt/linear-agents/projects.json /etc/linear-agents/projects.json
     sudo install -d -m 2750 -o linear-worker -g agent /var/lib/linear-agents-in

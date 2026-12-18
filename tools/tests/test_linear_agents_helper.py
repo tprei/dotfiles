@@ -129,6 +129,19 @@ class HelperTest(unittest.TestCase):
     def _records(self, out: io.StringIO) -> list[dict[str, object]]:
         return [json.loads(line) for line in out.getvalue().splitlines()]
 
+    def _watched_records(self) -> list[dict[str, object]]:
+        watches: dict[str, helper._Watch] = {}
+        helper._apply_op(helper._load(), self._watch_op(0), watches)
+        out = io.StringIO()
+        helper._poll(watches, out)
+        return self._records(out)
+
+    def _assert_no_session_found(self) -> None:
+        self.assertEqual(self._watched_records(), [])
+        self.assertEqual(self._main("prepare", "AG-12", "Dotfiles", "fix")[0], 0)
+        self.assertEqual(self._main("restore", "AG-12", "Dotfiles", UUID, "1G")[0], 3)
+        self.assertEqual(self._new_session_calls(), [])
+
     def _new_session_calls(self) -> list[list[str]]:
         return [call for call in self._calls() if call[:3] == ["tern", "new", "session"]]
 
@@ -259,20 +272,39 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(argv[index : index + 2], ["--restore", str(session)])
 
     def test_send_pastes_the_message_then_presses_enter(self) -> None:
-        with mock.patch.object(sys, "stdin", io.StringIO("hello\n- bullet")):
-            code, out = self._main("send", "AG-12", "block-1")
+        with (
+            mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(RUNNING)}),
+            mock.patch.object(sys, "stdin", io.StringIO("hello\n- bullet")),
+        ):
+            code, out = self._main("send", "AG-12", "4294967299")
         self.assertEqual((code, out), (0, ""))
         self.assertEqual(
             self._calls(),
             [
-                ["tern", "send", "block-1", "paste", "--", "hello\n- bullet"],
-                ["tern", "send", "block-1", "keys", "Enter"],
+                ["tern", "ls", "--json"],
+                ["tern", "send", "4294967299", "paste", "--", "hello\n- bullet"],
+                ["tern", "send", "4294967299", "keys", "Enter"],
             ],
         )
 
     def test_stop_presses_escape(self) -> None:
-        self.assertEqual(self._main("stop", "AG-12", "block-1"), (0, ""))
-        self.assertEqual(self._calls(), [["tern", "send", "block-1", "keys", "Escape"]])
+        with mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(RUNNING)}):
+            self.assertEqual(self._main("stop", "AG-12", "4294967299"), (0, ""))
+        self.assertEqual(self._calls(), [["tern", "ls", "--json"], ["tern", "send", "4294967299", "keys", "Escape"]])
+
+    def test_send_and_stop_refuse_a_block_listed_under_another_session(self) -> None:
+        listing = {"sessions": [{"name": "AG-13", "tabs": [{"blocks": [{"id": 4294967309}]}]}]}
+        with mock.patch.dict(os.environ, {"FAKE_TERN_LS": json.dumps(listing)}), mock.patch.object(
+            sys, "stdin", io.StringIO("hello")
+        ):
+            for command in ("send", "stop"):
+                with self.subTest(command=command):
+                    err = io.StringIO()
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                        code = helper.main([command, "AG-12", "4294967309"])
+                    self.assertEqual(code, 5)
+                    self.assertEqual(err.getvalue(), "linear-agent-helper: block 4294967309 does not belong to AG-12\n")
+        self.assertEqual(self._calls(), [["tern", "ls", "--json"], ["tern", "ls", "--json"]])
 
     def test_watch_emits_each_complete_line_once_with_its_offset(self) -> None:
         session = self._session()
@@ -525,6 +557,92 @@ class HelperTest(unittest.TestCase):
         out = io.StringIO()
         helper._poll(watches, out)
         self.assertEqual(self._records(out), [])
+
+    def test_outputs_ignores_a_symlink_on_the_out_directory_path(self) -> None:
+        outside = self.home.parent / "outside"
+        (outside / "out").mkdir(parents=True)
+        (outside / "out" / "plan.png").write_bytes(b"fake-png")
+        ticket_root = self.home / "linear-agents" / "worktrees" / "AG-12"
+        ticket_root.mkdir(parents=True)
+        (ticket_root / ".linear").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(self._main("outputs", "AG-12", "0"), (0, "[]\n"))
+
+    def test_watch_and_restore_ignore_a_sessions_directory_symlinked_outside_home(self) -> None:
+        outside = self.home.parent / "outside"
+        (outside / "x").mkdir(parents=True)
+        (outside / "x" / f"{UUID}.jsonl").write_bytes(b"secret\n")
+        sessions = self.home / ".omp" / "agent" / "sessions"
+        sessions.parent.mkdir(parents=True)
+        sessions.symlink_to(outside, target_is_directory=True)
+        self._assert_no_session_found()
+
+    def test_watch_and_restore_ignore_an_agent_directory_symlinked_outside_home(self) -> None:
+        outside = self.home.parent / "outside"
+        (outside / "sessions" / "x").mkdir(parents=True)
+        (outside / "sessions" / "x" / f"{UUID}.jsonl").write_bytes(b"secret\n")
+        omp = self.home / ".omp"
+        omp.mkdir()
+        (omp / "agent").symlink_to(outside, target_is_directory=True)
+        self._assert_no_session_found()
+
+    def test_watch_rechecks_a_cached_session_path_through_its_directories(self) -> None:
+        self._session().write_bytes(b"one\n")
+        watches: dict[str, helper._Watch] = {}
+        helper._apply_op(helper._load(), self._watch_op(0), watches)
+        out = io.StringIO()
+        helper._poll(watches, out)
+        sessions = self.home / ".omp" / "agent" / "sessions"
+        moved = self.home.parent / "moved"
+        sessions.rename(moved)
+        sessions.symlink_to(moved, target_is_directory=True)
+        (moved / "x" / f"{UUID}.jsonl").write_bytes(b"one\nleaked\n")
+        helper._poll(watches, out)
+        self.assertEqual(self._records(out), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
+
+    def test_session_search_stops_at_the_entry_bound(self) -> None:
+        self._session().write_bytes(b"one\n")
+        sessions = self.home / ".omp" / "agent" / "sessions"
+        for index in range(5):
+            (sessions / f"decoy-{index}.txt").touch()
+        with mock.patch.object(helper, "SESSION_SEARCH_ENTRIES", 6):
+            self.assertEqual(self._watched_records(), [])
+        with mock.patch.object(helper, "SESSION_SEARCH_ENTRIES", 7):
+            self.assertEqual(self._watched_records(), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
+
+    def test_session_search_does_not_descend_past_its_depth_bound(self) -> None:
+        sessions = self.home / ".omp" / "agent" / "sessions"
+        too_deep = sessions / "a" / "b" / "c" / "d"
+        too_deep.mkdir(parents=True)
+        (too_deep / f"{UUID}.jsonl").write_bytes(b"one\n")
+        self.assertEqual(self._watched_records(), [])
+        shutil.rmtree(sessions)
+        within = sessions / "a" / "b" / "c"
+        within.mkdir(parents=True)
+        (within / f"{UUID}.jsonl").write_bytes(b"one\n")
+        self.assertEqual(self._watched_records(), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
+
+    def test_watch_does_not_search_again_within_five_seconds_of_a_miss(self) -> None:
+        clock = [100.0]
+        watches: dict[str, helper._Watch] = {}
+        helper._apply_op(helper._load(), self._watch_op(0), watches)
+        out = io.StringIO()
+        with mock.patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]):
+            helper._poll(watches, out)
+            self._session().write_bytes(b"one\n")
+            clock[0] = 104.9
+            helper._poll(watches, out)
+            self.assertEqual(self._records(out), [])
+            clock[0] = 105.0
+            helper._poll(watches, out)
+        self.assertEqual(self._records(out), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
+
+    def test_watch_skips_an_unreadable_session_subdirectory(self) -> None:
+        self._session().write_bytes(b"one\n")
+        locked = self.home / ".omp" / "agent" / "sessions" / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        self.assertEqual(self._watched_records(), [{"ticket": "AG-12", "offset": 4, "line": "one"}])
 
 
 if __name__ == "__main__":

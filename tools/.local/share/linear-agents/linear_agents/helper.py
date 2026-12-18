@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,7 +47,12 @@ MAX_OUTPUT_FILES: Final = 10
 MAX_OUTPUTS_BYTES: Final = 20 * 1024 * 1024
 POLL_BUDGET_BYTES: Final = 4 * 1024 * 1024
 BLOCK_LISTED_TIMEOUT_S: Final = 3
-SKIPPED_OPEN_ERRORS: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENXIO})
+SKIPPED_OPEN_ERRORS: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENXIO, errno.EACCES})
+DIRECTORY_FLAGS: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+SESSION_SEARCH_DEPTH: Final = 4
+SESSION_SEARCH_ENTRIES: Final = 5000
+SESSION_RETRY_S: Final = 5
 LOG: Final = logging.getLogger(__name__)
 MEMORY_MAX: Final = re.compile(r"[1-9][0-9]{0,5}[MG]")
 NON_NEGATIVE: Final = re.compile(r"0|[1-9][0-9]*")
@@ -78,6 +84,7 @@ class _Watch:
     offset: int
     scanned: int
     path: Path | None = None
+    search_after: float | None = None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -128,16 +135,16 @@ def _dispatch(args: argparse.Namespace) -> None:
             memory_max = _matching(MEMORY_MAX, args.memory_max, "memory_max")
             print(_restore(ticket, project, session_uuid, memory_max))
         case "send":
-            _ticket(config, args.ticket)
-            block = _matching(BLOCK, args.block, "block")
+            ticket = _ticket(config, args.ticket)
+            block = _owned_block(ticket, args.block)
             message = sys.stdin.read()
             if message == "":
                 raise HelperError("message on stdin is empty", 2)
             tern.send_paste(block, message)
             tern.send_keys(block, "Enter")
         case "stop":
-            _ticket(config, args.ticket)
-            tern.send_keys(_matching(BLOCK, args.block, "block"), "Escape")
+            ticket = _ticket(config, args.ticket)
+            tern.send_keys(_owned_block(ticket, args.block), "Escape")
         case "outputs":
             ticket = _ticket(config, args.ticket)
             since = int(_matching(NON_NEGATIVE, args.since_epoch, "since_epoch"))
@@ -172,6 +179,13 @@ def _project(config: AgentsConfig, name: str) -> ProjectSpec:
     if spec is None:
         raise HelperError(f"unknown project: {name}", 2)
     return spec
+
+
+def _owned_block(ticket: str, value: str) -> str:
+    block = _matching(BLOCK, value, "block")
+    if block not in tern.session_blocks(ticket):
+        raise HelperError(f"block {block} does not belong to {ticket}", 5)
+    return block
 
 
 def _agent_root() -> Path:
@@ -347,9 +361,24 @@ def _block_listed(ticket: str, block: str) -> bool:
     return True
 
 
-def _open_regular(path: Path) -> BinaryIO | None:
+def _open_dir(path: Path) -> int | None:
+    descriptor = os.open(Path.home(), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    for name in path.relative_to(Path.home()).parts:
+        try:
+            child = os.open(name, DIRECTORY_FLAGS, dir_fd=descriptor)
+        except OSError as error:
+            os.close(descriptor)
+            if error.errno in SKIPPED_OPEN_ERRORS:
+                return None
+            raise
+        os.close(descriptor)
+        descriptor = child
+    return descriptor
+
+
+def _open_regular_at(directory: int, name: str) -> BinaryIO | None:
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(name, FILE_FLAGS, dir_fd=directory)
     except OSError as error:
         if error.errno in SKIPPED_OPEN_ERRORS:
             return None
@@ -361,51 +390,85 @@ def _open_regular(path: Path) -> BinaryIO | None:
     return handle
 
 
+def _open_regular(path: Path) -> BinaryIO | None:
+    directory = _open_dir(path.parent)
+    if directory is None:
+        return None
+    try:
+        return _open_regular_at(directory, path.name)
+    finally:
+        os.close(directory)
+
+
+def _session_candidates(sessions: Path) -> list[Path]:
+    found: list[Path] = []
+    pending: deque[tuple[Path, int]] = deque([(sessions, 0)])
+    scanned = 0
+    while pending:
+        directory, depth = pending.popleft()
+        descriptor = _open_dir(directory)
+        if descriptor is None:
+            continue
+        try:
+            with os.scandir(descriptor) as entries:
+                for entry in entries:
+                    scanned += 1
+                    if scanned > SESSION_SEARCH_ENTRIES:
+                        return found
+                    child = directory / entry.name
+                    if entry.is_dir(follow_symlinks=False) and depth + 1 < SESSION_SEARCH_DEPTH:
+                        pending.append((child, depth + 1))
+                    elif entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False):
+                        found.append(child)
+        finally:
+            os.close(descriptor)
+    return found
+
+
 def _session_file(session_uuid: str) -> Path | None:
     sessions = Path.home() / ".omp" / "agent" / "sessions"
-    for path in sorted(sessions.rglob("*.jsonl")):
-        if _names_session(path, session_uuid):
+    for path in sorted(_session_candidates(sessions)):
+        if session_uuid in path.name:
             return path
     return None
 
 
-def _names_session(path: Path, session_uuid: str) -> bool:
-    if session_uuid in path.name:
-        return True
-    handle = _open_regular(path)
-    if handle is None:
-        return False
-    with handle:
-        return session_uuid.encode("ascii") in handle.readline(SCAN_CHUNK_BYTES)
-
-
 def _outputs(ticket: str, since: int) -> list[dict[str, object]]:
     out_dir = _agent_root() / "worktrees" / ticket / ".linear" / "out"
-    if not out_dir.is_dir():
+    directory = _open_dir(out_dir)
+    if directory is None:
         return []
-    candidates: list[tuple[int, str, Path]] = []
-    for path in out_dir.iterdir():
-        if path.suffix != ".png":
-            continue
-        info = os.lstat(path)
-        if stat.S_ISREG(info.st_mode) and since < info.st_mtime_ns and info.st_size <= MAX_OUTPUT_BYTES:
-            candidates.append((info.st_mtime_ns, path.name, path))
-    outputs: list[dict[str, object]] = []
-    total = 0
-    for mtime_ns, name, path in sorted(candidates):
-        if len(outputs) == MAX_OUTPUT_FILES:
-            break
-        handle = _open_regular(path)
-        if handle is None:
-            continue
-        with handle:
-            size = os.fstat(handle.fileno()).st_size
-            if total + size > MAX_OUTPUTS_BYTES:
+    try:
+        outputs: list[dict[str, object]] = []
+        total = 0
+        for mtime_ns, name in sorted(_fresh_pngs(directory, since)):
+            if len(outputs) == MAX_OUTPUT_FILES:
                 break
-            data = handle.read(size)
-        total += size
-        outputs.append({"name": name, "mtime_ns": mtime_ns, "base64": base64.b64encode(data).decode("ascii")})
-    return outputs
+            handle = _open_regular_at(directory, name)
+            if handle is None:
+                continue
+            with handle:
+                size = os.fstat(handle.fileno()).st_size
+                if total + size > MAX_OUTPUTS_BYTES:
+                    break
+                data = handle.read(size)
+            total += size
+            outputs.append({"name": name, "mtime_ns": mtime_ns, "base64": base64.b64encode(data).decode("ascii")})
+        return outputs
+    finally:
+        os.close(directory)
+
+
+def _fresh_pngs(directory: int, since: int) -> list[tuple[int, str]]:
+    candidates: list[tuple[int, str]] = []
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if Path(entry.name).suffix != ".png":
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and since < info.st_mtime_ns and info.st_size <= MAX_OUTPUT_BYTES:
+                candidates.append((info.st_mtime_ns, entry.name))
+    return candidates
 
 
 def _pump(stream: TextIO, lines: queue.Queue[str | None]) -> None:
@@ -483,11 +546,7 @@ def _poll(watches: dict[str, _Watch], stdout: TextIO) -> None:
     for watch in watches.values():
         if budget <= 0:
             break
-        if watch.path is None:
-            watch.path = _session_file(watch.uuid)
-        if watch.path is None:
-            continue
-        handle = _open_regular(watch.path)
+        handle = _open_session(watch)
         if handle is None:
             continue
         with handle:
@@ -499,6 +558,22 @@ def _poll(watches: dict[str, _Watch], stdout: TextIO) -> None:
     first = next(iter(watches), None)
     if first is not None:
         watches[first] = watches.pop(first)
+
+
+def _open_session(watch: _Watch) -> BinaryIO | None:
+    if watch.path is not None:
+        handle = _open_regular(watch.path)
+        if handle is not None:
+            return handle
+        watch.path = None
+    if watch.search_after is not None and time.monotonic() < watch.search_after:
+        return None
+    watch.path = _session_file(watch.uuid)
+    if watch.path is None:
+        watch.search_after = time.monotonic() + SESSION_RETRY_S
+        return None
+    watch.search_after = None
+    return _open_regular(watch.path)
 
 
 def _drain(watch: _Watch, handle: BinaryIO, size: int, budget: int) -> list[str]:

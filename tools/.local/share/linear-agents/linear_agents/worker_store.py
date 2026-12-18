@@ -176,23 +176,44 @@ class Store:
 
     def put_ticket(self, ticket: Ticket) -> None:
         with self._lock, self._db:
+            self._write_ticket(ticket)
+
+    def claim_issue(self, ticket: Ticket) -> Ticket | None:
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            row = self._db.execute(
+                f"SELECT {_TICKET_COLUMNS} FROM tickets WHERE identifier = ?", (ticket.identifier,)
+            ).fetchone()
+            if row is None or row["phase"] == "closed":
+                self._write_ticket(ticket)
+                return ticket
+            return _ticket(row) if row["session_id"] == ticket.session_id else None
+
+    def _write_ticket(self, ticket: Ticket) -> None:
+        self._db.execute(
+            f"INSERT OR REPLACE INTO tickets ({_TICKET_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                ticket.identifier,
+                ticket.issue_id,
+                ticket.team_id,
+                ticket.session_id,
+                ticket.project,
+                ticket.phase,
+                ticket.session_uuid,
+                ticket.tern_block,
+                json.dumps(dict(ticket.branches)),
+                json.dumps(list(ticket.offload_repos)),
+                ticket.log_offset,
+                json.dumps(list(ticket.pr_urls)),
+                ticket.last_output_mtime,
+            ),
+        )
+
+    def set_branches(self, identifier: str, branches: Mapping[str, str]) -> None:
+        with self._lock, self._db:
             self._db.execute(
-                f"INSERT OR REPLACE INTO tickets ({_TICKET_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    ticket.identifier,
-                    ticket.issue_id,
-                    ticket.team_id,
-                    ticket.session_id,
-                    ticket.project,
-                    ticket.phase,
-                    ticket.session_uuid,
-                    ticket.tern_block,
-                    json.dumps(dict(ticket.branches)),
-                    json.dumps(list(ticket.offload_repos)),
-                    ticket.log_offset,
-                    json.dumps(list(ticket.pr_urls)),
-                    ticket.last_output_mtime,
-                ),
+                "UPDATE tickets SET branches = ? WHERE identifier = ?",
+                (json.dumps(dict(branches)), identifier),
             )
 
     def set_phase(self, identifier: str, phase: str) -> None:
