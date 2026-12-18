@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph repo["dotfiles checkout"]
+    shell["zsh · starship · tmux · vim · nvim"]
+    agents["omp · claude · codex · pi"]
+    term["ghostty · alacritty · herdr"]
+    mac["karabiner · aerospace · sketchybar · borders"]
+    raycast["raycast"]
+    tern["tern"]
+    win["windows/"]
+  end
+  shell -- "just stow pkg" --> home["$HOME on macOS, Linux, WSL"]
+  agents -- "just stow pkg (shares shared/skills)" --> home
+  term -- "just stow pkg" --> home
+  mac -- "just stow pkg" --> macos["macOS desktop"]
+  raycast -- "just raycast-import" --> macos
+  tern -- "just tern-keys" --> terncfg["Tern config dir"]
+  win -- "just windows-keyboard (from WSL)" --> windows["Windows: AutoHotkey, GlazeWM, Zebar"]

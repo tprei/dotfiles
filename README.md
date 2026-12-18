@@ -2,6 +2,8 @@
 
 My macOS, Linux, and WSL setup for omp, Tern, and desktop shortcuts.
 
+![Each package in this checkout is linked into $HOME with just stow, or deployed with its own just recipe](assets/diagrams/stow.png)
+
 ## Start here
 
 Install [just](https://github.com/casey/just) and [GNU Stow](https://www.gnu.org/software/stow/).
@@ -19,9 +21,12 @@ update omp. Restart running sessions to pick up the new version.
 
 ## omp and Tern
 
+![just tern-keys sets up the window machine, just tern-host every pane host, and just tern-zip the iPhone](assets/diagrams/tern.png)
+
 - **omp:** Edit the [config](omp/.omp/agent/config.yml), [profiles](omp/.omp/profiles/),
   [rules](omp/.omp/agent/rules/), and [shared skills](shared/skills/) in this
-  checkout. Run `just omp-config-check` after changing the setup.
+  checkout. Run `just omp-config-check` after changing the setup, and `just ci`
+  or `off run <task>` before opening a pull request.
 - **Tern:** Run `just tern-keys` on the window machine. It links the
   [plugins](tern/), replaces the [keybindings](tern/keys.json) and selects
   Gruvbox with vertical tabs, which the sidebar takes over. From WSL it targets
@@ -116,6 +121,8 @@ WSL, the advisor runs in that WSL distribution.
 
 ## Usage reports and offload
 
+![Changes are checked with just omp-config-check, just ci, or off run on Sprite workers before a pull request](assets/diagrams/checks.png)
+
 - **Usage:** `just usage` prints provider usage. After `just stow tools`, run
   `systemctl --user daemon-reload`. Enable the [report timer](tools/.config/systemd/user/codex-usage-report.timer)
   on `openclaw` and the [relay timer](tools/.config/systemd/user/codex-usage-relay.timer)
@@ -132,3 +139,6 @@ WSL, the advisor runs in that WSL distribution.
   [repo config](offload.toml) and the [offload skill](shared/skills/offload/SKILL.md).
 
 `just private <name>` opens a Git-ignored workspace under `private/`.
+
+The diagram sources live in [assets/diagrams](assets/diagrams/). Run `just diagrams`
+after editing them.

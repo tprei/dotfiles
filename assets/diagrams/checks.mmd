@@ -1,0 +1,8 @@
+flowchart TB
+  edit["Edit config, skills, tools"] --> check["just omp-config-check (quick)"]
+  edit --> ci["just ci: tests, ruff, shellcheck, omp-config-check, secret scan"]
+  edit --> off["off run task: unit, types, lint, slop-rules"]
+  off --> sprites["Sprite workers (offload.toml); omp-config stays local"]
+  ci --> pr["Pull request"]
+  sprites --> pr
+  check --> ci

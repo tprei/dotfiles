@@ -261,6 +261,15 @@ lint-tools:
     uvx ruff@0.17.6 --version
     uvx --from shellcheck-py@0.11.0.1 shellcheck --version
 
+# Render the README diagrams in assets/diagrams to PNGs next to their sources. Needs bun and a Chromium that puppeteer can find.
+diagrams:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    for src in assets/diagrams/*.mmd; do
+        bunx -p @mermaid-js/mermaid-cli@11.17.1 mmdc -q -i "$src" -o "${src%.mmd}.png" -w 1000 -s 2 -b '#282828' -c assets/diagrams/mermaid-config.json
+    done
+
 # Lean CI gate: Python, Bun, and Node tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
