@@ -20,6 +20,8 @@ type State = {
 
 local CLOSE_URL = "copymode://close"
 local PARK_URL = "copymode://park"
+local ANNOTATE_PREFIX = "copymode://annotate?quote="
+local MAX_QUOTE_BYTES = 8 * 1024
 local CAPTURE_TIMEOUT_MS = 60000
 local PARSE_LINES_PER_TICK = 4000
 local PARSE_BYTES_PER_TICK = 1024 * 1024
@@ -371,6 +373,34 @@ local function request_close(state: State, cx: BlockCx)
 	cx:open(CLOSE_URL)
 end
 
+local function continuation(byte: number?): boolean
+	return byte ~= nil and byte >= 0x80 and byte < 0xC0
+end
+
+local function cap_quote(text: string): string
+	if #text <= MAX_QUOTE_BYTES then
+		return text
+	end
+	local cut = MAX_QUOTE_BYTES
+	while cut > 0 and continuation(string.byte(text, cut + 1)) do
+		cut -= 1
+	end
+	return string.sub(text, 1, cut)
+end
+
+local function annotate(state: State, cx: BlockCx)
+	local text = engine.selection(state.model)
+	if text == nil or is_blank(text) then
+		cx:toast("error", "Nothing to annotate", "The selection is blank")
+		return
+	end
+	local quote = cap_quote(text)
+	if #quote < #text then
+		cx:toast("info", "Quote capped at 8 KiB", "Only the first 8 KiB of the selection was kept")
+	end
+	cx:open(ANNOTATE_PREFIX .. tern.base64.encode(quote, { url = true }))
+end
+
 local function find_origin(state: State, cx: BlockCx)
 	local argv = {
 		shell(),
@@ -486,6 +516,10 @@ local copy: BlockDef<State> = {
 			if key.name == "q" or key.name == "escape" then
 				request_close(state, cx)
 			end
+			return false
+		end
+		if key.name == "m" and not model.searching and not (key.ctrl or key.alt or key.meta or key.shift) then
+			annotate(state, cx)
 			return false
 		end
 		local result = engine.key(model, key)

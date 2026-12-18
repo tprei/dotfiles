@@ -1,0 +1,29 @@
+#statusline .sl-plugin[data-plugin='workspace'] {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+#statusline .sl-plugin[data-plugin='workspace'] + .sl-plugin[data-plugin='workspace'] {
+	margin-left: 4px;
+}
+
+#statusline .sl-plugin[data-plugin='workspace'][data-tone='warn']::before,
+#statusline .sl-plugin[data-plugin='workspace'][data-tone='ok']::before {
+	content: "";
+	display: inline-block;
+	width: 1.15em;
+	height: 1.15em;
+	margin-right: 5px;
+	vertical-align: middle;
+	background-repeat: no-repeat;
+	background-position: center;
+	background-size: contain;
+}
+
+#statusline .sl-plugin[data-plugin='workspace'][data-tone='warn']::before {
+	background-image: url(bufo/needs-input.png);
+}
+
+#statusline .sl-plugin[data-plugin='workspace'][data-tone='ok']::before {
+	background-image: url(bufo/working.gif);
+}

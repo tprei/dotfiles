@@ -1,0 +1,288 @@
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from collections import namedtuple
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+
+SCRIPT = Path(__file__).resolve().parents[1] / ".local" / "bin" / "tern-omp-fork"
+LOADER = importlib.machinery.SourceFileLoader("tern_omp_fork", str(SCRIPT))
+SPEC = importlib.util.spec_from_loader("tern_omp_fork", LOADER)
+tern_omp_fork = importlib.util.module_from_spec(SPEC)
+LOADER.exec_module(tern_omp_fork)
+
+DEFAULT_ENV = {"TERN_PANE": "9", "PATH": "/usr/bin:/bin"}
+Outcome = namedtuple("Outcome", "status stderr events runs")
+
+
+def listing(*trees):
+    return {"sessions": [{"tabs": [{"splits": tree} for tree in trees]}]}
+
+
+def row(a, b):
+    return {"Split": {"axis": "Row", "a": a, "b": b}}
+
+
+def column(a, b):
+    return {"Split": {"axis": "Column", "a": a, "b": b}}
+
+
+def leaf(pane):
+    return {"Leaf": pane}
+
+
+def inspection(*entries):
+    return {"panes": list(entries)}
+
+
+def entry(pane, **fields):
+    return {"pane": pane, **fields}
+
+
+def completed(command, stdout="", returncode=0, stderr=""):
+    return subprocess.CompletedProcess(command, returncode, stdout=stdout, stderr=stderr)
+
+
+def answers(listing_doc, inspection_doc):
+    documents = {"ls": listing_doc, "inspect": inspection_doc}
+
+    def run(command, **kwargs):
+        return completed(command, stdout=json.dumps(documents[command[1]]))
+
+    return run
+
+
+def recorder(events, kind, error):
+    def record(*args):
+        events.append((kind, *args))
+        if error is not None:
+            raise error
+
+    return record
+
+
+class OriginTests(unittest.TestCase):
+    def test_right_split_origin_is_the_a_leaf(self):
+        self.assertEqual(tern_omp_fork.origin_pane(listing(row(leaf(5), leaf(9))), 9), 5)
+
+    def test_fork_nested_under_a_column_split_is_found(self):
+        tree = column(leaf(3), row(leaf(5), leaf(9)))
+        self.assertEqual(tern_omp_fork.origin_pane(listing(tree), 9), 5)
+
+    def test_origin_is_found_in_any_tab(self):
+        self.assertEqual(tern_omp_fork.origin_pane(listing(leaf(1), row(leaf(5), leaf(9))), 9), 5)
+
+    def test_own_pane_on_the_left_of_a_split_is_not_a_fork(self):
+        with self.assertRaises(tern_omp_fork.ForkError):
+            tern_omp_fork.origin_pane(listing(row(leaf(9), leaf(5))), 9)
+
+    def test_column_split_is_not_a_fork(self):
+        with self.assertRaises(tern_omp_fork.ForkError):
+            tern_omp_fork.origin_pane(listing(column(leaf(5), leaf(9))), 9)
+
+    def test_origin_must_be_a_leaf(self):
+        with self.assertRaises(tern_omp_fork.ForkError):
+            tern_omp_fork.origin_pane(listing(row(column(leaf(5), leaf(6)), leaf(9))), 9)
+
+    def test_pane_outside_every_split_is_rejected(self):
+        with self.assertRaises(tern_omp_fork.ForkError):
+            tern_omp_fork.origin_pane(listing(row(leaf(5), leaf(6))), 9)
+
+
+class ForkTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.session = os.path.join(directory.name, "session.jsonl")
+        self.missing = os.path.join(directory.name, "gone.jsonl")
+        Path(self.session).touch()
+
+    def fork(self, run, environ=DEFAULT_ENV, chdir_error=None, exec_error=None):
+        events = []
+        stderr = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, environ, clear=True))
+            tern = stack.enter_context(mock.patch("subprocess.run", side_effect=run))
+            stack.enter_context(mock.patch("os.chdir", side_effect=recorder(events, "chdir", chdir_error)))
+            stack.enter_context(mock.patch("os.execvp", side_effect=recorder(events, "exec", exec_error)))
+            stack.enter_context(contextlib.redirect_stderr(stderr))
+            status = tern_omp_fork.main()
+        return Outcome(status, stderr.getvalue(), events, tern.call_args_list)
+
+    def test_execs_the_origin_session_from_the_origin_directory(self):
+        outcome = self.fork(
+            answers(
+                listing(row(leaf(5), leaf(9))),
+                inspection(entry(5, omp_session_file=self.session, cwd="/home/me/app")),
+            )
+        )
+        self.assertEqual(outcome.stderr, "")
+        self.assertEqual(
+            outcome.events,
+            [("chdir", "/home/me/app"), ("exec", "omp", ["omp", "--fork", self.session])],
+        )
+
+    def test_origin_without_a_cwd_keeps_the_current_directory(self):
+        outcome = self.fork(
+            answers(listing(row(leaf(5), leaf(9))), inspection(entry(5, omp_session_file=self.session)))
+        )
+        self.assertEqual(outcome.stderr, "")
+        self.assertEqual(outcome.events, [("exec", "omp", ["omp", "--fork", self.session])])
+
+    def test_tern_calls_drop_window_identity_and_keep_the_pane(self):
+        environ = {
+            "TERN_PANE": "9",
+            "TERN_PANE_SOCKET": "/run/pane.sock",
+            "TERN_WINDOW_KEY": "window-key",
+            "TERN_WINDOW_SOCKET": "/run/window.sock",
+            "TERN_DAEMON_SOCKET": "/run/daemon.sock",
+            "PATH": "/usr/bin:/bin",
+        }
+        outcome = self.fork(
+            answers(listing(row(leaf(5), leaf(9))), inspection(entry(5, omp_session_file=self.session))),
+            environ=environ,
+        )
+        self.assertEqual(
+            [call.args[0] for call in outcome.runs],
+            [["tern", "ls", "--json"], ["tern", "inspect", "--json"]],
+        )
+        for call in outcome.runs:
+            self.assertEqual(
+                call.kwargs["env"],
+                {"TERN_PANE": "9", "TERN_DAEMON_SOCKET": "/run/daemon.sock", "PATH": "/usr/bin:/bin"},
+            )
+
+    def test_pane_identity_must_be_a_pane_id(self):
+        cases = (
+            (
+                {"PATH": "/usr/bin:/bin"},
+                "tern-omp-fork: TERN_PANE is not set; run tern-omp-fork inside a Tern pane\n",
+            ),
+            ({"TERN_PANE": "nine"}, "tern-omp-fork: TERN_PANE is not a pane id: 'nine'\n"),
+        )
+        for environ, expected in cases:
+            with self.subTest(environ=environ):
+                outcome = self.fork(answers(listing(row(leaf(5), leaf(9))), inspection()), environ=environ)
+                self.assertEqual(outcome.status, 1)
+                self.assertEqual(outcome.stderr, expected)
+                self.assertEqual(outcome.runs, [])
+
+    def test_pane_that_was_not_forked_is_rejected(self):
+        outcome = self.fork(answers(listing(leaf(9)), inspection()))
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            "tern-omp-fork: pane 9 is not the right half of a split; run tern-omp-fork from a forked pane\n",
+        )
+        self.assertEqual(outcome.events, [])
+
+    def test_origin_missing_from_inspect_is_reported(self):
+        outcome = self.fork(answers(listing(row(leaf(5), leaf(9))), inspection()))
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            "tern-omp-fork: origin pane 5 is missing from the daemon's pane list\n",
+        )
+        self.assertEqual(outcome.events, [])
+
+    def test_origin_without_an_omp_session_file_is_not_an_omp_session(self):
+        for origin in (entry(5), entry(5, omp_session_file="")):
+            with self.subTest(origin=origin):
+                outcome = self.fork(answers(listing(row(leaf(5), leaf(9))), inspection(origin)))
+                self.assertEqual(outcome.status, 1)
+                self.assertEqual(
+                    outcome.stderr,
+                    "tern-omp-fork: origin pane 5 has no omp_session_file (not an omp session)\n",
+                )
+                self.assertEqual(outcome.events, [])
+
+    def test_missing_session_file_is_rejected_before_entering_the_origin(self):
+        outcome = self.fork(
+            answers(
+                listing(row(leaf(5), leaf(9))),
+                inspection(entry(5, omp_session_file=self.missing, cwd="/home/me/app")),
+            )
+        )
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            f"tern-omp-fork: omp session file does not exist: {self.missing}\n",
+        )
+        self.assertEqual(outcome.events, [])
+
+    def test_tern_failures_are_reported(self):
+        def failed(command, **kwargs):
+            return completed(command, returncode=2, stderr="daemon is not running\n")
+
+        def not_on_path(command, **kwargs):
+            raise FileNotFoundError(2, "No such file or directory", "tern")
+
+        def timed_out(command, **kwargs):
+            raise subprocess.TimeoutExpired(command, 30)
+
+        def not_an_object(command, **kwargs):
+            return completed(command, stdout="[]")
+
+        cases = (
+            (failed, "tern-omp-fork: `tern ls --json` exited 2: daemon is not running\n"),
+            (
+                not_on_path,
+                "tern-omp-fork: could not run `tern ls --json`: [Errno 2] No such file or directory: 'tern'\n",
+            ),
+            (timed_out, "tern-omp-fork: `tern ls --json` timed out after 30s\n"),
+            (
+                not_an_object,
+                "tern-omp-fork: `tern ls --json` printed a JSON value that is not an object\n",
+            ),
+        )
+        for run, expected in cases:
+            with self.subTest(expected=expected):
+                outcome = self.fork(run)
+                self.assertEqual(outcome.status, 1)
+                self.assertEqual(outcome.stderr, expected)
+                self.assertEqual(outcome.events, [])
+
+    def test_invalid_tern_json_is_reported(self):
+        outcome = self.fork(lambda command, **kwargs: completed(command, stdout="{"))
+        self.assertEqual(outcome.status, 1)
+        self.assertTrue(outcome.stderr.startswith("tern-omp-fork: `tern ls --json` printed invalid JSON: "))
+
+    def test_chdir_failure_is_reported_and_omp_is_not_started(self):
+        outcome = self.fork(
+            answers(
+                listing(row(leaf(5), leaf(9))),
+                inspection(entry(5, omp_session_file=self.session, cwd="/home/me/app")),
+            ),
+            chdir_error=FileNotFoundError(2, "No such file or directory", "/home/me/app"),
+        )
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            "tern-omp-fork: [Errno 2] No such file or directory: '/home/me/app'\n",
+        )
+        self.assertEqual(outcome.events, [("chdir", "/home/me/app")])
+
+    def test_missing_omp_is_reported(self):
+        outcome = self.fork(
+            answers(listing(row(leaf(5), leaf(9))), inspection(entry(5, omp_session_file=self.session))),
+            exec_error=FileNotFoundError(2, "No such file or directory", "omp"),
+        )
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            "tern-omp-fork: [Errno 2] No such file or directory: 'omp'\n",
+        )
+        self.assertEqual(outcome.events, [("exec", "omp", ["omp", "--fork", self.session])])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -46,79 +46,84 @@ local function navigate(cx: WindowCx, dir: Dir)
 	cx:action("focus_pane:" .. dir)
 end
 
-type Key = { rank: number, position: number }
-
-local function session_ranks(cx: WindowCx): { [number]: number }
-	local ranks: { [number]: number } = {}
-	for index, session in cx.sessions:list() do
-		ranks[session.id] = index
-	end
-	return ranks
-end
-
-type Row = { session: number, tab: number, position: number, pane: number }
-
-local function sidebar_rows(cx: WindowCx, session_rank: { [number]: number }): { Row }
-	local rows: { Row } = {}
-	for _, tab in cx.session:tabs() do
-		if session_rank[tab.session] ~= nil then
-			table.insert(rows, { session = tab.session, tab = tab.id, position = tab.position, pane = tab.pane })
-		end
-	end
-	table.sort(rows, function(a: Row, b: Row): boolean
-		if a.session ~= b.session then
-			return session_rank[a.session] < session_rank[b.session]
-		end
-		return a.position < b.position
-	end)
-	return rows
-end
-
-local function key_before(a: Key, b: Key): boolean
-	if a.rank ~= b.rank then
-		return a.rank < b.rank
-	end
-	return a.position < b.position
-end
-
-local function step_workspace(cx: WindowCx, delta: number)
-	local session_rank = session_ranks(cx)
-	local rows = sidebar_rows(cx, session_rank)
-	if #rows == 0 then
-		return
-	end
-	local anchor: Key = { rank = session_rank[cx.sessions:current().id] or 0, position = 0 }
+local function agents_in_order(cx: WindowCx): ({ AgentBlock }, number, number?)
 	local focused = cx.session:focused()
-	if focused ~= nil then
-		local current_tab = cx.session:tab_of(focused)
-		if current_tab ~= nil then
-			for _, row in rows do
-				if row.tab == current_tab then
-					anchor = { rank = session_rank[row.session], position = row.position }
-					break
+	local focused_tab = if focused ~= nil then cx.session:tab_of(focused) else nil
+	local by_tab: { [number]: { AgentBlock } } = {}
+	for _, agent in cx.agents:list() do
+		local tab = cx.session:tab_of(agent.pane)
+		if agent.state ~= "exited" and tab ~= nil then
+			local bucket = by_tab[tab] or {}
+			table.insert(bucket, agent)
+			by_tab[tab] = bucket
+		end
+	end
+	local tabs_of: { [number]: { number } } = {}
+	for _, info in cx.session:sessions() do
+		tabs_of[info.id] = info.tabs
+	end
+	local agents: { AgentBlock } = {}
+	local before_focus = 0
+	local focus_index: number? = nil
+	for _, session in cx.sessions:list() do
+		local tabs = tabs_of[session.id]
+		if tabs == nil then
+			continue
+		end
+		for _, tab in tabs do
+			if tab == focused_tab then
+				before_focus = #agents
+			end
+			local bucket = by_tab[tab]
+			if bucket == nil then
+				continue
+			end
+			for _, agent in bucket do
+				table.insert(agents, agent)
+				if agent.pane == focused then
+					focus_index = #agents
 				end
 			end
 		end
 	end
-	local target: Row? = nil
-	if delta > 0 then
-		for _, row in rows do
-			if key_before(anchor, { rank = session_rank[row.session], position = row.position }) then
-				target = row
-				break
-			end
-		end
-	else
-		for index = #rows, 1, -1 do
-			local row = rows[index]
-			if key_before({ rank = session_rank[row.session], position = row.position }, anchor) then
-				target = row
-				break
-			end
+	return agents, before_focus, focus_index
+end
+
+local function step_session(cx: WindowCx, delta: number)
+	local sessions = cx.sessions:list()
+	local count = #sessions
+	local index = 0
+	for position, session in sessions do
+		if session.current then
+			index = position
 		end
 	end
-	local chosen: Row = target or rows[if delta > 0 then 1 else #rows]
-	cx.layout:focus(chosen.pane)
+	for step = 1, count - 1 do
+		local session = sessions[(index - 1 + delta * step) % count + 1]
+		if session.tabs > 0 then
+			cx.sessions:switch(session.id)
+			return
+		end
+	end
+end
+
+local function step_agent(cx: WindowCx, delta: number, attention: boolean)
+	local agents, before_focus, focus_index = agents_in_order(cx)
+	local count = #agents
+	local cursor = before_focus
+	if focus_index ~= nil then
+		cursor = focus_index
+	elseif delta < 0 then
+		cursor = before_focus + 1
+	end
+	for step = 1, count do
+		local agent = agents[(cursor - 1 + delta * step) % count + 1]
+		if not attention or agent.state == "waiting_input" then
+			cx.layout:focus(agent.pane)
+			return
+		end
+	end
+	cx:toast("info", if attention then "No agent needs input" else "No agents")
 end
 
 local DIRS: { Dir } = { "left", "down", "up", "right" }
@@ -137,7 +142,7 @@ tern.command({
 	id = "next_session",
 	title = "Next workspace in the sidebar, skipping empty ones",
 	run = function(cx)
-		step_workspace(cx, 1)
+		step_session(cx, 1)
 	end,
 })
 
@@ -145,7 +150,31 @@ tern.command({
 	id = "previous_session",
 	title = "Previous workspace in the sidebar, skipping empty ones",
 	run = function(cx)
-		step_workspace(cx, -1)
+		step_session(cx, -1)
+	end,
+})
+
+tern.command({
+	id = "next_agent",
+	title = "Next agent across sessions",
+	run = function(cx)
+		step_agent(cx, 1, false)
+	end,
+})
+
+tern.command({
+	id = "previous_agent",
+	title = "Previous agent across sessions",
+	run = function(cx)
+		step_agent(cx, -1, false)
+	end,
+})
+
+tern.command({
+	id = "next_attention",
+	title = "Next agent that needs input",
+	run = function(cx)
+		step_agent(cx, 1, true)
 	end,
 })
 
@@ -165,9 +194,11 @@ for n = 1, 9 do
 		id = "agent_" .. n,
 		title = "Focus agent " .. n,
 		run = function(cx)
-			local agent = cx.agents:list()[n]
+			local agent = agents_in_order(cx)[n]
 			if agent ~= nil then
 				cx.layout:focus(agent.pane)
+			else
+				cx:toast("info", "No agent " .. n)
 			end
 		end,
 	})

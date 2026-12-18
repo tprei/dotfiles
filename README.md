@@ -22,9 +22,32 @@ update omp. Restart running sessions to pick up the new version.
 - **omp:** Edit the [config](omp/.omp/agent/config.yml), [profiles](omp/.omp/profiles/),
   [rules](omp/.omp/agent/rules/), and [shared skills](shared/skills/) in this
   checkout. Run `just omp-config-check` after changing the setup.
-- **Tern:** Run `just tern-keys` on the machine that shows the window. From WSL,
-  it targets Windows Tern. The recipe links the [plugins](tern/) and merges the
-  [keys](tern/keys.json). Choose **Reload settings** in Tern afterward.
+- **Tern:** Run `just tern-keys` on the window machine. It links the
+  [plugins](tern/), replaces the [keybindings](tern/keys.json) and selects
+  Gruvbox with a vertical sidebar. From WSL it targets Windows Tern.
+  Run `just tern-host` on each machine that runs panes, including WSL. The
+  interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin` on `PATH`.
+  In Tern, run **Reload plugins** first and **Reload settings** last.
+  Tern 0.9.4 can restore old shortcuts when it reloads plugins.
+
+### Tern shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Alt+W` | Find sessions and agents grouped by folder across hosts. `Alt+Shift+L` toggles summaries. |
+| `Alt+Shift+G` / `Alt+Shift+T` | Create a folder for this session / move it. Rename or delete folders in the `Alt+G` palette. |
+| `Alt+J/K` / `Alt+Shift+J/K` | Cycle agents / sessions. `Alt+O` jumps to the next agent waiting for input. |
+| `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
+| `Alt+M` | Quote a line over the current OMP chat. For a range or terminal output use `Alt+[`, select with `v`, then `m` to comment and `q` to return. |
+| `Alt+Shift+M` | Review, edit or delete pending comments. |
+| `Alt+S` / `Alt+Shift+S` | Paste into the focused OMP chat using the clipboard / submit directly. Changing the target asks for confirmation. |
+| `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model. Its answer becomes a pending comment. Requires `python3` and `omp` on Tern's `PATH`. |
+| `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files, `Alt+U` runs Extrakto. |
+
+Folders are logical groups in `Alt+W`. Use unique session names within each host.
+Tern keeps the vertical sidebar in its own order. The status bar shows the
+current folder. Pending quotes and notes stay in the window's copy mode plugin
+data. When linked from WSL, the advisor runs in that WSL distribution.
 
 ## Desktop setup
 

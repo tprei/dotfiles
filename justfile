@@ -44,32 +44,49 @@ mac-hide-menu-bar:
 tern-keys: tern-plugin
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+    if [[ -n "${TERN_CONFIG_DIR:-}" ]]; then
+        dir="$TERN_CONFIG_DIR"
+    elif [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
         dir="$(wslpath "$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r')")/Tern"
     elif [[ "$(uname -s)" == Darwin ]]; then
         dir="$HOME/Library/Application Support/Tern"
     else
         dir="${XDG_CONFIG_HOME:-$HOME/.config}/tern"
     fi
-    dir="${TERN_CONFIG_DIR:-$dir}"
     settings="$dir/settings.json"
     mkdir -p "$dir"
     [[ -f "$settings" ]] || echo '{}' > "$settings"
     jq -s '.[0] + .[1]' "$settings" "{{ justfile_directory() }}/tern/keys.json" > "$settings.keys-tmp"
     mv "$settings.keys-tmp" "$settings"
-    echo "merged tern/keys.json into $settings; run Reload settings in Tern"
+    echo "merged tern/keys.json into $settings; in Tern run Reload plugins, then Reload settings"
 
-# Link the Tern plugins (tern/nav, tern/extrakto, tern/copymode) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL).
+# Link the Tern plugins (tern/nav, tern/workspace, tern/extrakto, tern/copymode) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set).
 tern-plugin:
     #!/usr/bin/env bash
     set -euo pipefail
-    for plugin in nav extrakto copymode; do
+    for plugin in nav workspace extrakto copymode; do
         src="{{ justfile_directory() }}/tern/$plugin"
-        if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+        if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
             tern.exe plugin link "$(wslpath -w "$src")"
         else
             tern plugin link "$src"
         fi
+    done
+
+tern-host:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src="{{ justfile_directory() }}/tools/.local/bin/tern-omp-fork"
+    bin="$HOME/.local/bin"
+    dst="$bin/tern-omp-fork"
+    mkdir -p "$bin"
+    if [[ ! -e "$dst" && ! -L "$dst" ]]; then
+        rel="$(python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$src" "$bin")"
+        ln -s "$rel" "$dst"
+    fi
+    [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
+    for plugin in copymode extrakto; do
+        tern plugin link "{{ justfile_directory() }}/tern/$plugin"
     done
 
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.
