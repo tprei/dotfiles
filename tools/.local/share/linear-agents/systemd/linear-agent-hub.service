@@ -1,0 +1,26 @@
+[Unit]
+Description=Linear agent hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=linear-hub
+ExecStart=/usr/bin/python3 -I /opt/linear-agents/bin/linear-agent-hub
+LoadCredential=hub-credentials.json:/etc/linear-agents/hub-credentials.json
+StateDirectory=linear-agents-hub
+Restart=always
+RestartSec=10
+WatchdogSec=60
+MemoryMax=96M
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+
+[Install]
+WantedBy=multi-user.target

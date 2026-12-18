@@ -99,3 +99,13 @@ data. When linked from WSL, the advisor runs in that WSL distribution.
   [repo config](offload.toml) and the [offload skill](shared/skills/offload/SKILL.md).
 
 `just private <name>` opens a Git-ignored workspace under `private/`.
+
+### Linear agents
+
+Linear issues assigned to the agent run as omp sessions on `openclaw` and `mini`. The design and security model are in [DESIGN.md](tools/.local/share/linear-agents/DESIGN.md). The code is in `tools/.local/share/linear-agents/`.
+
+- **Linear:** a workspace with team `AG`, and an OAuth app `omp` whose webhook URL is `https://openclaw.tail2fec5e.ts.net:10000/linear/webhook`. Step 0 of the plan covers the rest of the Linear setup, the accounts, and the Windows and WSL settings on `mini`.
+- **Credentials:** root-owned, mode 0600, never in git: `/etc/linear-agents/hub-credentials.json` on `openclaw`, `/etc/linear-agents/worker-credentials.json` on each box.
+- **Tailscale policy:** replace the admin console's policy with [tailscale-policy.hujson](tools/.local/share/linear-agents/tailscale-policy.hujson) and keep device approval on. The editor runs the policy's tests on save. Apply it after `mini`'s Step 0 setup, which logs in as `root@mini-1` over Tailscale SSH under the current `accept` rule.
+- **Per box:** `just linear-agents-bootstrap` once, then `just linear-agents-setup`. The setup installs the code, egress rules, sudo rule and units, and starts the worker. On `openclaw` it also starts the hub and its Funnel and Serve routes.
+- **New machine:** add its box to `projects.json` and one line to `_linear-agents-box` in the `justfile`.

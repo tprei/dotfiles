@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+import os
+import pwd
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from linear_agents.helper import main
+
+HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+os.environ["HOME"] = str(HOME)
+os.environ["TERN_DAEMON_SOCKET"] = f"/run/user/{os.getuid()}/tern/daemon.sock"
+os.environ["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+os.environ["PATH"] = "/usr/local/lib/linear-agents/bin:/usr/bin:/bin"
+
+raise SystemExit(main())
