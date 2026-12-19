@@ -5,6 +5,7 @@ type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" 
 
 type Link = "ok" | "connecting" | "stalled" | "down"
 type Sub = { name: string, state: "working" | "waiting" | "done" | "failed", doing: string? }
+type Kids = { total: number, finished: number, waiting: number, working: number, failed: number }
 
 type Item = {
 	id: string,
@@ -28,6 +29,12 @@ type Item = {
 	fork_of: string?,
 	notes: number,
 	pinned: boolean,
+	depth: number,
+	last: boolean,
+	guides: string,
+	folded: boolean,
+	hidden: boolean,
+	kids: Kids?,
 }
 
 type Group = {
@@ -92,7 +99,7 @@ type Rec = {
 
 type Click = { name: string, value: string }
 type Target =
-	{ kind: "agent", id: string, title: string, pinned: boolean }
+	{ kind: "agent", id: string, title: string, pinned: boolean, child: boolean, parent: boolean, folded: boolean }
 	| { kind: "term" | "pin", id: string, title: string }
 	| { kind: "folder", id: string, title: string, locked: boolean, color: Color }
 type Timer = { since: number, suffix: string, rec: Rec }
@@ -650,9 +657,64 @@ local function details(p: Pass, a: Item, key: string)
 	end
 end
 
+local KID_SEGMENTS = 6
+local GUIDE_LEVELS = 2
+
+local function plural(n: number, one: string, many: string): string
+	return n .. " " .. (if n == 1 then one else many)
+end
+
+local function rollup(p: Pass, key: string, l1: string, kids: Kids)
+	local said = kids.finished .. " of " .. plural(kids.total, "agent", "agents") .. " finished"
+	local k = el(p, key .. "/kids", l1, "span", { class = "kids", attrs = { title = said } })
+	label(p, k .. "/n", k, "kn", kids.finished .. "/" .. kids.total)
+	local bar = el(p, k .. "/bar", k, "span", { class = "kbar" })
+	local parts: { { name: string, n: number } } = {
+		{ name = "finished", n = kids.finished },
+		{ name = "waiting", n = kids.waiting },
+		{ name = "failed", n = kids.failed },
+		{ name = "working", n = kids.working },
+	}
+	local scale = math.min(1, KID_SEGMENTS / kids.total)
+	local index = 0
+	for _, part in parts do
+		local segments = if part.n == 0 then 0 else math.max(1, math.floor(part.n * scale + 0.5))
+		for _ = 1, segments do
+			index += 1
+			el(p, bar .. "/" .. index, bar, "span", { class = "ks ks-" .. part.name })
+		end
+	end
+end
+
+local function threadSummary(p: Pass, key: string, kids: Kids)
+	local s = el(p, key .. "/ksum", key, "span", { class = "ksum" })
+	if kids.waiting > 0 then
+		label(p, s .. "/w", s, "kw kw-waiting", plural(kids.waiting, "needs you", "need you"))
+	end
+	if kids.failed > 0 then
+		label(p, s .. "/f", s, "kw kw-failed", kids.failed .. " failed")
+	end
+	if kids.working > 0 then
+		label(p, s .. "/r", s, "kw", kids.working .. " working")
+	end
+	if kids.finished > 0 then
+		label(p, s .. "/d", s, "kw", kids.finished .. " done")
+	end
+end
+
 local function agentContent(p: Pass, a: Item, key: string, l1: string)
 	local open = not p.model.compact
+	local kids = a.kids
+	if kids then
+		icon(p, key .. "/kc", l1, if a.folded then "shut" else "open", "chev")
+	end
 	titled(p, key, l1, a.title)
+	if kids then
+		rollup(p, key, l1, kids)
+		if a.folded and open then
+			threadSummary(p, key, kids)
+		end
+	end
 	local n = #a.subs
 	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
 		local marks = el(p, key .. "/marks", l1, "span", { class = "marks" })
@@ -720,13 +782,29 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 		said ..= ", " .. host
 		title ..= "\n" .. host
 	end
+	local kids = item.kids
+	if kids then
+		said ..= ", parent of " .. plural(kids.total, "agent", "agents")
+		if item.folded then
+			said ..= ", folded"
+		end
+	end
+	local class = "row item " .. (if agent then "arow st-" .. item.state else "trow")
+	if item.focused then
+		class ..= " cur"
+	end
+	if item.depth > 0 then
+		class ..= if item.last then " kid kid-last" else " kid"
+	end
 	p.homes[item.id] = group
 	el(p, key, parent, "button", {
-		class = "row item " .. (if agent then "arow st-" .. item.state else "trow") .. (if item.focused then " cur" else ""),
+		class = class,
 		attrs = {
 			["aria-label"] = said,
 			["aria-current"] = tostring(item.focused),
 			["aria-haspopup"] = "menu",
+			["aria-level"] = tostring(item.depth + 1),
+			["data-depth"] = tostring(math.min(item.depth, 3)),
 			title = title,
 		},
 		on = MENU,
@@ -735,8 +813,21 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 	})
 	p.clicks[key] = { name = "open", value = item.id }
 	local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
+	for level = 1, math.min(#item.guides, GUIDE_LEVELS) do
+		if string.sub(item.guides, level, level) == "1" then
+			el(p, key .. "/kg" .. level, key, "span", { class = "kg kg-" .. level, attrs = { ["aria-hidden"] = "true" } })
+		end
+	end
 	if agent then
-		p.targets[key] = { kind = "agent", id = item.id, title = item.title, pinned = item.pinned }
+		p.targets[key] = {
+			kind = "agent",
+			id = item.id,
+			title = item.title,
+			pinned = item.pinned,
+			child = item.depth > 0,
+			parent = kids ~= nil,
+			folded = item.folded,
+		}
 		agentContent(p, item, key, l1)
 	else
 		p.targets[key] = { kind = "term", id = item.id, title = item.title }
@@ -861,12 +952,14 @@ local function groupBlock(p: Pass, g: Group)
 	local previousHost = ""
 	local previousLink: Link = "ok"
 	for _, item in g.items do
-		if mixed and item.host ~= "" and (item.host ~= previousHost or item.link ~= previousLink) then
-			hostCaption(p, body, item)
+		if not item.hidden then
+			if mixed and item.host ~= "" and (item.host ~= previousHost or item.link ~= previousLink) then
+				hostCaption(p, body, item)
+			end
+			itemRow(p, item, body, g.id)
+			previousHost = item.host
+			previousLink = item.link
 		end
-		itemRow(p, item, body, g.id)
-		previousHost = item.host
-		previousLink = item.link
 	end
 end
 
@@ -1016,6 +1109,18 @@ local function menuRows(t: Target): { MenuRow | string }
 		table.insert(rows, { id = if pinned then "unpin" else "pin", label = if pinned then "Unpin" else "Pin", keys = keys.toggle_pin })
 		table.insert(rows, { id = "fork", label = "Fork", keys = keys.fork })
 		table.insert(rows, { id = "notes", label = "Comments…", keys = keys.comments })
+		table.insert(rows, "-")
+	end
+	if t.kind == "agent" then
+		table.insert(rows, { id = "parent", label = "Set parent…", keys = keys.set_parent })
+		if t.child then
+			table.insert(rows, { id = "orphan", label = "Remove from thread" })
+		else
+			table.insert(rows, { id = "adopt", label = "Adopt this folder's agents", keys = keys.adopt_agents })
+		end
+		if t.parent then
+			table.insert(rows, { id = "fold_thread", label = if t.folded then "Unfold thread" else "Fold thread", keys = keys.fold_thread })
+		end
 		table.insert(rows, "-")
 	end
 	if t.kind == "folder" then

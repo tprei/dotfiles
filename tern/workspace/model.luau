@@ -5,6 +5,7 @@ export type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited
 export type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
 export type Link = "ok" | "connecting" | "stalled" | "down"
 export type Sub = omp.Sub
+export type Kids = { total: number, finished: number, waiting: number, working: number, failed: number }
 
 export type Item = {
 	id: string,
@@ -28,6 +29,12 @@ export type Item = {
 	fork_of: string?,
 	notes: number,
 	pinned: boolean,
+	depth: number,
+	last: boolean,
+	guides: string,
+	folded: boolean,
+	hidden: boolean,
+	kids: Kids?,
 }
 
 export type Group = {
@@ -108,6 +115,8 @@ export type Input = {
 	agents: { InputAgent },
 	pins: { [string]: boolean },
 	lineage: { [string]: string },
+	parents: { [string]: string },
+	folded: { [string]: boolean },
 	waits: { [number]: number },
 	unseen: { [number]: "done" | "failed" },
 	notes: { [number]: number },
@@ -117,6 +126,7 @@ export type Input = {
 }
 
 type Entry = { pane: number, item: Item, where: string, group: string, order: number }
+type Node = { item: Item, key: string?, pane: number?, where: string, up: Node?, down: { Node } }
 
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
 local EMPTY_READING: omp.Reading = { subs = {} }
@@ -210,6 +220,11 @@ local function term_item(session: InputSession, tab: InputTab, host: string): It
 		subs = {},
 		notes = 0,
 		pinned = false,
+		depth = 0,
+		last = false,
+		guides = "",
+		folded = false,
+		hidden = false,
 	}
 end
 
@@ -244,7 +259,64 @@ local function agent_item(input: Input, ia: InputAgent, session: InputSession, h
 		fork_of = input.lineage[ia.key],
 		notes = input.notes[ia.pane] or 0,
 		pinned = input.pins[ia.key] == true,
+		depth = 0,
+		last = false,
+		guides = "",
+		folded = false,
+		hidden = false,
 	}
+end
+
+local function link(nodes: { Node }, parents: { [string]: string })
+	local by_key: { [string]: Node } = {}
+	for _, node in ipairs(nodes) do
+		local key = node.key
+		if key ~= nil then
+			by_key[key] = node
+		end
+	end
+	for _, node in ipairs(nodes) do
+		local key = node.key
+		local parent = if key then parents[key] else nil
+		local up = if parent then by_key[parent] else nil
+		if up ~= nil and up ~= node and up.item.host == node.item.host then
+			node.up = up
+		end
+	end
+	for _, node in ipairs(nodes) do
+		local walker = node.up
+		local steps = 0
+		while walker ~= nil and walker ~= node and steps < #nodes do
+			walker = walker.up
+			steps += 1
+		end
+		if walker == node then
+			node.up = nil
+		end
+	end
+	for _, node in ipairs(nodes) do
+		local up = node.up
+		if up ~= nil then
+			table.insert(up.down, node)
+		end
+	end
+end
+
+local function tally(node: Node, kids: Kids)
+	for _, child in ipairs(node.down) do
+		local state = child.item.state
+		kids.total += 1
+		if state == "waiting" then
+			kids.waiting += 1
+		elseif state == "working" then
+			kids.working += 1
+		elseif state == "failed" then
+			kids.failed += 1
+		else
+			kids.finished += 1
+		end
+		tally(child, kids)
+	end
 end
 
 local function build(input: Input): (Rail, Order)
@@ -292,6 +364,7 @@ local function build(input: Input): (Rail, Order)
 			table.sort(bucket, by_host)
 			local group_id = group_id_of(name)
 			local items: { Item } = {}
+			local nodes: { Node } = {}
 			local current, locked = false, false
 			for _, session in ipairs(bucket) do
 				current = current or session.current
@@ -301,14 +374,52 @@ local function build(input: Input): (Rail, Order)
 				for _, tab in ipairs(session.tabs) do
 					local agents = by_tab[tab.id]
 					if agents == nil then
-						place(items, term_item(session, tab, host))
+						table.insert(nodes, { item = term_item(session, tab, host), where = where, down = {} })
 					else
 						for _, ia in ipairs(agents) do
-							local item = agent_item(input, ia, session, host)
-							place(items, item)
-							table.insert(entries, { pane = ia.pane, item = item, where = where, group = group_id, order = rows })
+							table.insert(nodes, {
+								item = agent_item(input, ia, session, host),
+								key = ia.key,
+								pane = ia.pane,
+								where = where,
+								down = {},
+							})
 						end
 					end
+				end
+			end
+			link(nodes, input.parents)
+
+			local function emit(node: Node, depth: number, last: boolean, hidden: boolean, guides: string)
+				local item = node.item
+				local key = node.key
+				item.depth = depth
+				item.last = last or hidden
+				item.guides = guides
+				item.hidden = hidden and not item.focused
+				if #node.down > 0 then
+					local kids: Kids = { total = 0, finished = 0, waiting = 0, working = 0, failed = 0 }
+					tally(node, kids)
+					item.kids = kids
+					item.folded = key ~= nil and input.folded[key] == true
+				end
+				if item.hidden then
+					table.insert(items, item)
+				else
+					place(items, item)
+				end
+				local pane = node.pane
+				if pane ~= nil then
+					table.insert(entries, { pane = pane, item = item, where = node.where, group = group_id, order = rows })
+				end
+				local below = if depth == 0 then "" else guides .. (if item.last then "0" else "1")
+				for index, child in ipairs(node.down) do
+					emit(child, depth + 1, index == #node.down, hidden or item.folded, below)
+				end
+			end
+			for _, node in ipairs(nodes) do
+				if node.up == nil then
+					emit(node, 0, false, false, "")
 				end
 			end
 

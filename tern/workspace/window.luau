@@ -51,6 +51,14 @@ local function agent_act(cx: WindowCx, verb: string, pane: number)
 	elseif verb == "fork" then
 		cx.layout:focus(pane)
 		nav.fork(cx, pane)
+	elseif verb == "parent" then
+		nav.set_parent(cx, pane)
+	elseif verb == "adopt" then
+		nav.adopt_peers(cx, pane)
+	elseif verb == "orphan" then
+		nav.leave_thread(pane)
+	elseif verb == "fold_thread" then
+		nav.fold_thread(cx, pane)
 	elseif verb == "interrupt" then
 		cx.agents:interrupt(pane)
 	elseif verb == "stop" then
@@ -251,6 +259,7 @@ tern.on("pane_closed", function(ev: PaneEvent, cx: WindowCx)
 		state.recent_at[rail.recent_key(entry)] = tern.now()
 		store.set_pin(seen.key, false)
 		store.set_lineage(seen.key, nil)
+		store.forget_thread(seen.key)
 	end
 	state.seen[ev.pane] = nil
 	state.waits[ev.pane] = nil
@@ -337,6 +346,18 @@ command("back", "Go back", nav.back)
 command("toggle_pin", "Pin or unpin the focused agent", nav.toggle_pin)
 
 command("fold_folder", "Fold or unfold the current folder", nav.fold_current)
+
+command("set_parent", "Set the focused agent's parent", function(cx: WindowCx)
+	nav.set_parent(cx, cx.session:focused())
+end)
+
+command("adopt_agents", "Make the focused agent the parent of this folder's agents", function(cx: WindowCx)
+	nav.adopt_peers(cx, cx.session:focused())
+end)
+
+command("fold_thread", "Fold or unfold the focused agent's thread", function(cx: WindowCx)
+	nav.fold_thread(cx, cx.session:focused())
+end)
 
 tern.command({
 	id = "resume",

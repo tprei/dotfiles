@@ -224,6 +224,8 @@ function rail.sync(cx: WindowCx)
 		agents = snap.agents,
 		pins = store.pins(),
 		lineage = store.lineage(),
+		parents = store.threads(),
+		folded = store.folded(),
 		waits = state.waits,
 		unseen = state.unseen,
 		notes = notes.counts(),
