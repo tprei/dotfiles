@@ -1,15 +1,11 @@
 --!strict
 local snapshot = require("./snapshot")
+local pick = require("./pick")
 
-local ANNOTATE_PATTERN = "^copymode://annotate%?origin=(%d+)&quote=([%w%-_]+)$"
-local COPY_BLOCK = "copymode.copy"
 local COMMENTS_KEY = "comments"
 local MODAL_ID = "ws-notes"
 local CLIP_CHARS = 8000
 local TRANSCRIPT_MESSAGES = 200
-local HISTORY_MESSAGES = 12
-local MAX_PICK_ITEMS = 200
-local MAX_LINE_BYTES = 8192
 local MIN_MATCH_CHARS = 12
 local PASTE_CONFIRM_MS = 500
 local ADVISOR_TIMEOUT_MS = 135000
@@ -22,6 +18,8 @@ type Comment = {
 	note: string,
 	origin: number,
 	title: string,
+	nodes: { string },
+	probe: string,
 }
 
 type Quote = {
@@ -29,6 +27,8 @@ type Quote = {
 	title: string,
 	quote: string,
 	clipped: boolean,
+	nodes: { string },
+	probe: string,
 }
 
 type CommentRow = {
@@ -98,10 +98,6 @@ local function quote_matches(quote: string, texts: { string }): boolean
 	return length >= MIN_MATCH_CHARS and string.find(normalize(table.concat(texts, "\n")), needle, 1, true) ~= nil
 end
 
-local function hint(cx: WindowCx)
-	cx:toast("info", "Select with v, then press m to comment", "Press q to return to the original pane")
-end
-
 local function source_title(cx: WindowCx): string
 	return cx.sessions:current().name .. " · " .. cx.hosts:current().name
 end
@@ -150,7 +146,23 @@ local function decode_comments(value: any): { Comment }
 	end
 	for _, entry in value do
 		if type(entry) == "table" and type(entry.id) == "string" and type(entry.quote) == "string" and type(entry.note) == "string" and type(entry.origin) == "number" and type(entry.title) == "string" then
-			decoded[#decoded + 1] = { id = entry.id, quote = entry.quote, note = entry.note, origin = entry.origin, title = entry.title }
+			local nodes: { string } = {}
+			if type(entry.nodes) == "table" then
+				for _, id in entry.nodes do
+					if type(id) == "string" then
+						nodes[#nodes + 1] = id
+					end
+				end
+			end
+			decoded[#decoded + 1] = {
+				id = entry.id,
+				quote = entry.quote,
+				note = entry.note,
+				origin = entry.origin,
+				title = entry.title,
+				nodes = nodes,
+				probe = if type(entry.probe) == "string" then entry.probe else "",
+			}
 		end
 	end
 	return decoded
@@ -173,6 +185,19 @@ local function transcript_texts(cx: WindowCx, pane: number): { string }
 	return texts
 end
 
+local function belongs(cx: WindowCx, comment: Comment, texts: { string }): boolean
+	return quote_matches(comment.quote, texts)
+		or pick.holds(cx, { origin = comment.origin, nodes = comment.nodes, probe = comment.probe })
+end
+
+local function mark(cx: WindowCx)
+	local marks: { pick.Mark } = {}
+	for _, comment in load_comments() do
+		marks[#marks + 1] = { origin = comment.origin, nodes = comment.nodes, probe = comment.probe }
+	end
+	pick.mark(cx, marks)
+end
+
 local function review_model(cx: WindowCx): ReviewModel
 	local focused = cx.session:pane("@focused")
 	local chat = if focused ~= nil and is_omp(cx, focused) then focused else nil
@@ -184,7 +209,7 @@ local function review_model(cx: WindowCx): ReviewModel
 			quote = comment.quote,
 			note = comment.note,
 			source = comment.title,
-			here = chat ~= nil and comment.origin == chat.pane and quote_matches(comment.quote, texts),
+			here = chat ~= nil and comment.origin == chat.pane and belongs(cx, comment, texts),
 		}
 	end
 	return {
@@ -222,6 +247,7 @@ end
 local function store_comments(cx: WindowCx, comments: { Comment })
 	tern.kv.set(COMMENTS_KEY, comments)
 	refresh_view(cx)
+	mark(cx)
 	for _, listener in listeners do
 		listener(cx)
 	end
@@ -256,7 +282,15 @@ local function edit_note(cx: WindowCx, value: string)
 	for _, comment in load_comments() do
 		if comment.id == id then
 			found = true
-			edited[#edited + 1] = { id = comment.id, quote = comment.quote, note = note, origin = comment.origin, title = comment.title }
+			edited[#edited + 1] = {
+				id = comment.id,
+				quote = comment.quote,
+				note = note,
+				origin = comment.origin,
+				title = comment.title,
+				nodes = comment.nodes,
+				probe = comment.probe,
+			}
 		else
 			edited[#edited + 1] = comment
 		end
@@ -285,6 +319,8 @@ local function save_note(cx: WindowCx, source: Quote, note: string)
 		note = note,
 		origin = source.origin,
 		title = source.title,
+		nodes = source.nodes,
+		probe = source.probe,
 	}
 	store_comments(cx, comments)
 	cx:toast("success", "Comment saved", count_text(#comments) .. " pending · Alt+Shift+M to review")
@@ -360,7 +396,7 @@ local function delivery_problem(cx: WindowCx, target: PaneInfo, comments: { Comm
 	end
 	local texts = transcript_texts(cx, target.pane)
 	for _, comment in comments do
-		if not quote_matches(comment.quote, texts) then
+		if not belongs(cx, comment, texts) then
 			return "Can't match these comments to this chat"
 		end
 	end
@@ -459,7 +495,12 @@ local function close_view()
 	tern.ui.unmount(MODAL_ID)
 end
 
+pick.exclusive(function(_: WindowCx)
+	close_view()
+end)
+
 local function mount_modal(cx: WindowCx, model: Modal, event: (ev: ModalEvent, cx: WindowCx) -> (), view: MountedView)
+	pick.close()
 	tern.ui.unmount(MODAL_ID)
 	mounted = nil
 	local spec: UiMount = {
@@ -480,6 +521,11 @@ local function mount_modal(cx: WindowCx, model: Modal, event: (ev: ModalEvent, c
 		return
 	end
 	mounted = view
+	tern.timer(0, function(next_cx: WindowCx?)
+		if next_cx ~= nil and mounted == view then
+			refresh_view(next_cx)
+		end
+	end)
 end
 
 local function review_event(ev: ModalEvent, cx: WindowCx)
@@ -503,6 +549,10 @@ end
 local function compose_event(cx: WindowCx, quote: Quote, ev: ModalEvent)
 	if ev.ev == "close" then
 		close_view()
+	elseif ev.ev == "quote" then
+		if string.find(ev.value, "%S") ~= nil then
+			quote.quote = ev.value
+		end
 	elseif ev.ev == "save" then
 		local note = trim(ev.value)
 		if note == "" then
@@ -547,40 +597,26 @@ local function selection_quote(cx: WindowCx, pane: PaneInfo): Quote?
 		title = source_title(cx),
 		quote = selection.text,
 		clipped = selection.chars_clipped == true,
+		nodes = {},
+		probe = "",
 	}
 end
 
-local function choose_quote(cx: WindowCx, pane: PaneInfo)
-	local history = cx.agents:transcript(pane.pane, { last = HISTORY_MESSAGES })
-	local items: { PickItem } = {}
-	for index = #history, 1, -1 do
-		local message = history[index]
-		local role = if message.role == "assistant" then "OMP" else "You"
-		for line in string.gmatch(message.text, "[^\r\n]+") do
-			if #items < MAX_PICK_ITEMS and #line <= MAX_LINE_BYTES and string.find(line, "%S") ~= nil then
-				items[#items + 1] = { label = line, group = role }
-			end
-		end
-	end
-	if #items == 0 then
-		cx:toast("info", "No recent text to quote", "Use Alt+[ to select text in copy mode")
-		return
-	end
-	local title = source_title(cx)
-	cx:pick({
-		items = items,
-		placeholder = "Find a line to quote · Alt+[ for a range",
-		action = "comment",
-	}):next(function(choice, _, picked)
-		if choice and picked then
-			show_compose(picked, { origin = pane.pane, title = title, quote = choice.label, clipped = false })
-		end
-	end)
+local function picked_quote(cx: WindowCx, picked: pick.Picked): Quote
+	local cut = utf8.offset(picked.text, CLIP_CHARS + 1)
+	return {
+		origin = picked.origin,
+		title = source_title(cx),
+		quote = if cut then string.sub(picked.text, 1, cut - 1) else picked.text,
+		clipped = cut ~= nil,
+		nodes = picked.nodes,
+		probe = picked.probe,
+	}
 end
 
-local function quote_focused(cx: WindowCx): boolean
+local function quote_focused(cx: WindowCx, verb: string): boolean
 	local pane = cx.session:pane("@focused")
-	if pane == nil or pane.block == COPY_BLOCK then
+	if pane == nil then
 		return false
 	end
 	local quote = selection_quote(cx, pane)
@@ -588,11 +624,16 @@ local function quote_focused(cx: WindowCx): boolean
 		show_compose(cx, quote)
 		return true
 	end
-	if is_omp(cx, pane) then
-		choose_quote(cx, pane)
-		return true
+	if not is_omp(cx, pane) then
+		return false
 	end
-	return false
+	local opened = pick.open(cx, pane.pane, verb, function(next_cx: WindowCx, picked: pick.Picked)
+		show_compose(next_cx, picked_quote(next_cx, picked))
+	end)
+	if not opened then
+		cx:toast("info", "Nothing to quote in this conversation yet")
+	end
+	return true
 end
 
 function notes.counts(): { [number]: number }
@@ -615,31 +656,49 @@ function notes.changed(fn: (cx: WindowCx) -> ())
 	table.insert(listeners, fn)
 end
 
+function notes.mark(cx: WindowCx)
+	mark(cx)
+end
+
 tern.command({
 	id = "annotate",
-	title = "Comment on the selected text",
+	title = "Comment on the selection or a block of the conversation",
 	run = function(cx: WindowCx)
-		if quote_focused(cx) then
-			return
+		if not quote_focused(cx, "Comment") then
+			cx:toast("info", "Select text in the pane first", "In an OMP conversation, pick a block instead")
 		end
-		local pane = cx.session:pane("@focused")
-		if pane == nil or pane.block ~= COPY_BLOCK then
-			cx:action("plugin.copymode.open")
-		end
-		hint(cx)
 	end,
 })
 
 tern.command({
 	id = "advisor",
-	title = "Ask the advisor about the selected text",
+	title = "Ask the advisor about the selection or a block of the conversation",
 	run = function(cx: WindowCx)
 		if not CAN_ADVISE then
 			cx:toast("info", "The advisor needs desktop Tern")
 			return
 		end
-		if not quote_focused(cx) then
+		if not quote_focused(cx, "Ask the advisor") then
 			cx:toast("info", "Focus an OMP conversation", "Or select text in a pane first")
+		end
+	end,
+})
+
+tern.command({
+	id = "copy_block",
+	title = "Copy a block of the conversation",
+	run = function(cx: WindowCx)
+		local pane = cx.session:pane("@focused")
+		if pane == nil or not is_omp(cx, pane) then
+			cx:toast("info", "Focus an OMP conversation to copy a block", "Elsewhere, select text and copy it")
+			return
+		end
+		local opened = pick.open(cx, pane.pane, "Copy", function(next_cx: WindowCx, picked: pick.Picked)
+			next_cx:copy(picked.text)
+			next_cx:toast("success", "Copied", tostring(#lines_of(picked.text)) .. " lines")
+		end)
+		if not opened then
+			cx:toast("info", "Nothing to copy in this conversation yet")
 		end
 	end,
 })
@@ -667,27 +726,5 @@ tern.command({
 		deliver_all(cx, true)
 	end,
 })
-
-tern.route.link(function(link, cx)
-	local origin_text, encoded = string.match(link.url, ANNOTATE_PATTERN)
-	if origin_text == nil or encoded == nil then
-		return nil
-	end
-	local origin = tonumber(origin_text)
-	if origin == nil then
-		return nil
-	end
-	if cx.session:pane(origin) == nil then
-		cx:toast("error", "Copy mode's origin pane exited", "The comment was not saved")
-		return { handled = true }
-	end
-	local ok, quote = pcall(tern.base64.decode, encoded)
-	if not ok then
-		cx:toast("error", "Copy mode couldn't read the selection", tostring(quote))
-		return { handled = true }
-	end
-	show_compose(cx, { origin = origin, title = source_title(cx), quote = quote, clipped = false })
-	return { handled = true }
-end)
 
 return notes

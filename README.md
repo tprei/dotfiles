@@ -33,7 +33,7 @@ update omp. Restart running sessions to pick up the new version.
   edge you can drag. Then it reloads Tern's plugins. From WSL it targets
   Windows Tern. Run `just tern-host` on every machine that runs panes, including
   WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
-  on `PATH`. When Windows Tern owns the panes, copy mode and Extrakto run their
+  on `PATH`. When Windows Tern owns the panes, Extrakto runs its
   helpers in the default WSL distro, which needs `python3` and Windows
   `tern.exe` on its `PATH`. Reloading plugins makes Tern fall back to the
   shortcuts it started with and does not apply `settings.json`, so the
@@ -67,8 +67,8 @@ digit and each control's chord. Click a recently closed conversation to open
 OMP's resume picker in its directory.
 
 The sidebar works with the pointer and touch, and the chords below are the
-keyboard controls. `Alt+W`, `Alt+I` and `Alt+Shift+M` open panels that take the
-keyboard. To get Tern's native tab list back, run
+keyboard controls. `Alt+W`, `Alt+I`, `Alt+M`, `Alt+Y` and `Alt+Shift+M` open
+panels that take the keyboard. To get Tern's native tab list back, run
 `plugin.workspace.toggle_rail` from the palette (`Alt+G`). Run it again to bring
 the sidebar back; the choice is kept across restarts.
 
@@ -87,10 +87,11 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+Shift+B` | Pin or unpin the focused agent. |
 | `Alt+Shift+Z` | Collapse or expand the current folder. |
 | `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
-| `Alt+M` | Comment on the selected text. Without a selection, quote a line of the current OMP chat. For a range or terminal output use `Alt+[`, select with `v`, then `m` to comment and `q` to return. |
+| `Alt+M` | Comment on the selected text. Without a selection in an OMP chat, every message, reply and visible tool call gets one or two letters in the margin: type them to quote that block. `V` then two blocks quotes the range, `PgUp`/`PgDn` scroll, `Esc` leaves. Trim the quote in the comment window to the part you mean. Blocks with a pending comment stay tinted. |
+| `Alt+Y` | Copy a block of the OMP chat, picked the same way. |
 | `Alt+Shift+M` | Review, edit or delete pending comments. |
 | `Alt+S` / `Alt+Shift+S` | Deliver pending comments to the focused OMP chat: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
-| `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
+| `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model, from the selection or a picked block. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files, `Alt+U` runs Extrakto. |
 
 Within a folder, terminals sort by host label, then by tab order. A folder's

@@ -117,6 +117,8 @@ local CLICK: { Ev } = { "click" }
 local INPUT: { Ev } = { "input" }
 local INPUT_BLUR: { Ev } = { "input", "blur" }
 local EMPTY: { string } = {}
+local QUOTE_COLUMNS = 70
+local QUOTE_ROWS = 8
 local LIST_KEYS: { [string]: string } = {
 	down = "down",
 	up = "up",
@@ -135,6 +137,8 @@ local query = ""
 local pick: string? = nil
 local order: { string } = {}
 local draft = ""
+local quote_draft = ""
+local awaiting_focus = false
 
 local function chord(text: string): string
 	local steps = {}
@@ -349,6 +353,17 @@ end
 
 local function blank(text: string): boolean
 	return string.match(text, "^%s*$") ~= nil
+end
+
+local function quoteRows(text: string): number
+	local rows = 0
+	for line in string.gmatch(text .. "\n", "(.-)\n") do
+		rows += math.max(1, math.ceil((utf8.len(line) or #line) / QUOTE_COLUMNS))
+		if rows >= QUOTE_ROWS then
+			return QUOTE_ROWS
+		end
+	end
+	return math.max(rows, 2)
 end
 
 local function found(needle: string, haystack: { string }): boolean
@@ -591,13 +606,20 @@ end
 local function composeView(p: Pass, m: ComposeModel)
 	frame(p, "compose", "compose", "Comment on the selection")
 	label(p, "wm/src", "wm", "src", m.source)
-	label(p, "wm/quote", "wm", "quote", m.quote)
-	if m.clipped then
-		label(p, "wm/clip", "wm", "clip", "Shortened to fit")
-	end
 	local claims: { [string]: string } = { ["ctrl+enter"] = "save" }
 	if m.advisor then
 		claims["ctrl+shift+enter"] = "ask"
+	end
+	label(p, "wm/qcap", "wm", "qcap", "Quote · trim it to the part you mean")
+	el(p, "quote", "wm", "textarea", {
+		class = "fld quoted r" .. tostring(quoteRows(m.quote)),
+		field = quote_draft,
+		attrs = { rows = "5", ["aria-label"] = "Quoted text, trim it to what the comment is about" },
+		on = INPUT,
+		keys = claims,
+	})
+	if m.clipped then
+		label(p, "wm/clip", "wm", "clip", "Shortened to fit")
 	end
 	el(p, "note", "wm", "textarea", {
 		class = "fld note big",
@@ -632,6 +654,7 @@ local function render(ui: PaneUI, m: Modal)
 		query = ""
 		pick = nil
 		draft = ""
+		quote_draft = if m.view == "compose" then m.quote else ""
 	end
 	shown = m.view
 	current = m
@@ -648,12 +671,23 @@ local function render(ui: PaneUI, m: Modal)
 	settle(p)
 	clicks = p.clicks
 	edits = p.edits
-	if fresh then
-		if m.view == "switch" or m.view == "keys" then
-			ui.focus("q")
-		elseif m.view == "compose" then
-			ui.focus("note")
-		end
+end
+
+local function mount(ui: PaneUI, m: Modal)
+	awaiting_focus = true
+	render(ui, m)
+end
+
+local function update(ui: PaneUI, m: Modal)
+	render(ui, m)
+	if not awaiting_focus then
+		return
+	end
+	awaiting_focus = false
+	if m.view == "switch" or m.view == "keys" then
+		ui.focus("q")
+	elseif m.view == "compose" then
+		ui.focus("note")
 	end
 end
 
@@ -683,6 +717,9 @@ end
 local function activate(ui: PaneUI, key: string)
 	local c = clicks[key]
 	if c then
+		if c.name == "save" or c.name == "ask" then
+			ui.send("quote", "quote", quote_draft)
+		end
 		ui.send(key, c.name, c.value)
 	end
 end
@@ -718,6 +755,8 @@ local function event(ui: PaneUI, ev: PaneEvent)
 		elseif ev.key == "note" then
 			draft = ev.value
 			redraw(ui)
+		elseif ev.key == "quote" then
+			quote_draft = ev.value
 		else
 			local id = edits[ev.key]
 			if id then
@@ -741,8 +780,8 @@ local function event(ui: PaneUI, ev: PaneEvent)
 end
 
 local program: PaneProgram<Modal> = {
-	mount = render,
-	update = render,
+	mount = mount,
+	update = update,
 	event = event,
 	unmount = function()
 		prev = {}
@@ -755,6 +794,8 @@ local program: PaneProgram<Modal> = {
 		pick = nil
 		order = {}
 		draft = ""
+		quote_draft = ""
+		awaiting_focus = false
 	end,
 }
 

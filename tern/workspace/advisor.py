@@ -15,7 +15,7 @@ REVIEW_PROMPT = "Review the quoted text and answer the question above."
 
 
 def fail(message: str) -> int:
-    print(f"copymode: {message}", file=sys.stderr)
+    print(f"advisor: {message}", file=sys.stderr)
     return 1
 
 

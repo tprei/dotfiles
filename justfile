@@ -72,11 +72,11 @@ tern-keys: tern-plugin
         echo "merged tern/keys.json into $settings and reloaded Tern's plugins; the workspace plugin then reloads settings"
     fi
 
-# Link the Tern plugins (tern/nav, tern/workspace, tern/extrakto, tern/copymode) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set).
+# Link the Tern plugins (tern/nav, tern/workspace, tern/extrakto) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set).
 tern-plugin:
     #!/usr/bin/env bash
     set -euo pipefail
-    for plugin in nav workspace extrakto copymode; do
+    for plugin in nav workspace extrakto; do
         src="{{ justfile_directory() }}/tern/$plugin"
         if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
             tern.exe plugin link "$(wslpath -w "$src")"
@@ -97,17 +97,15 @@ tern-host:
         ln -s "$rel" "$dst"
     fi
     [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
-    for plugin in copymode extrakto; do
-        tern plugin link "{{ justfile_directory() }}/tern/$plugin"
-    done
+    tern plugin link "{{ justfile_directory() }}/tern/extrakto"
 
-# Zip the Tern plugins (nav, workspace, extrakto, copymode) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
+# Zip the Tern plugins (nav, workspace, extrakto) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
 tern-zip out="tern-plugins.zip":
     #!/usr/bin/env bash
     set -euo pipefail
     out="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "{{ out }}")"
     cd "{{ justfile_directory() }}/tern"
-    python3 -m zipfile -c "$out" nav workspace extrakto copymode
+    python3 -m zipfile -c "$out" nav workspace extrakto
     echo "wrote $out"
 
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.
@@ -287,7 +285,7 @@ ci:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ justfile_directory() }}"
-    for dir in tools/tests tern/extrakto/tests tern/copymode/tests raycast/tests herdr-app/tests; do
+    for dir in tools/tests tern/extrakto/tests raycast/tests herdr-app/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
     "{{ just_executable() }}" lint-tools

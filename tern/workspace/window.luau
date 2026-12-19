@@ -6,6 +6,7 @@ local snapshot = require("./snapshot")
 local switcher = require("./switcher")
 local folders = require("./folders")
 local notes = require("./notes")
+local pick = require("./pick")
 
 local state = rail.state
 local POLL_MS = 1500
@@ -228,6 +229,8 @@ end)
 tern.on("focus", function(ev: { pane: number }, cx: WindowCx)
 	state.unseen[ev.pane] = nil
 	snapshot.mark_stale(ev.pane)
+	pick.left(ev.pane)
+	notes.mark(cx)
 	rail.sync(cx)
 end)
 
@@ -460,5 +463,6 @@ tern.timer(0, function(cx: WindowCx?)
 		return
 	end
 	cx:action("reload_config")
+	notes.mark(cx)
 	poll(cx)
 end)

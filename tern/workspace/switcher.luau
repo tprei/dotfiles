@@ -1,5 +1,6 @@
 --!strict
 local model = require("./model")
+local pick = require("./pick")
 
 export type Handlers = {
 	open: (cx: WindowCx, id: string) -> (),
@@ -134,7 +135,15 @@ local function on_event(ev: MountEvent, cx: WindowCx)
 	end
 end
 
+pick.exclusive(function(cx: WindowCx)
+	if mounted ~= nil then
+		tern.ui.unmount(MODAL)
+		set_view(cx, nil)
+	end
+end)
+
 local function mount(cx: WindowCx, model_value: ViewModel): boolean
+	pick.close()
 	local message = try_mount({
 		ui = "modal", slot = "overlay.modal", model = model_value, event = on_event, closed = on_closed,
 	})
@@ -143,6 +152,11 @@ local function mount(cx: WindowCx, model_value: ViewModel): boolean
 		return false
 	end
 	set_view(cx, model_value.view)
+	tern.timer(0, function(_: WindowCx?)
+		if mounted == model_value.view then
+			tern.ui.update(MODAL, model_value)
+		end
+	end)
 	return true
 end
 

@@ -11,3 +11,6 @@ entry = "sidebar.luau"
 
 [ui.modal]
 entry = "modal.luau"
+
+[ui.strip]
+entry = "strip.luau"
