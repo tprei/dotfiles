@@ -306,7 +306,11 @@ function nav.set_parent(cx: WindowCx, pane: number?)
 		end
 	end
 	if #items == 0 then
-		cx:toast("info", "No other agent in this folder")
+		if #peers == 0 then
+			cx:toast("info", "No other agent in this folder")
+		else
+			cx:toast("info", "Every other agent here is already under this one")
+		end
 		return
 	end
 	cx:pick({ items = items, placeholder = "Parent agent", action = "set parent" })
