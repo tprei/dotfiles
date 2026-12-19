@@ -8,6 +8,9 @@ from typing import Optional
 
 TIMEOUT = 30
 OMP = "omp"
+PROC = "/proc"
+SESSION_SUFFIX = ".jsonl"
+GONE = (FileNotFoundError, ProcessLookupError, PermissionError)
 
 
 class ForkError(Exception):
@@ -89,12 +92,95 @@ def origin_session(inspection: dict, origin: int) -> tuple[str, Optional[str]]:
     return session_file, cwd
 
 
-def main() -> int:
+def reported_session() -> tuple[str, Optional[str]]:
+    pane = own_pane()
+    env = child_env()
+    origin = origin_pane(tern_json("ls", env), pane)
+    return origin_session(tern_json("inspect", env), origin)
+
+
+def origin_argument(argv: list[str]) -> Optional[int]:
+    if not argv:
+        return None
+    if len(argv) > 1:
+        raise ForkError("usage: tern-omp-fork [PANE]")
     try:
-        pane = own_pane()
-        env = child_env()
-        origin = origin_pane(tern_json("ls", env), pane)
-        session_file, cwd = origin_session(tern_json("inspect", env), origin)
+        return int(argv[0])
+    except ValueError as error:
+        raise ForkError(f"not a pane id: {argv[0]!r}") from error
+
+
+def read_bytes(path: str) -> Optional[bytes]:
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except GONE:
+        return None
+
+
+def link_target(path: str) -> Optional[str]:
+    try:
+        return os.readlink(path)
+    except GONE:
+        return None
+
+
+def open_session_files(process: str) -> list[str]:
+    directory = os.path.join(process, "fd")
+    try:
+        names = os.listdir(directory)
+    except GONE:
+        return []
+    targets = {link_target(os.path.join(directory, name)) for name in names}
+    files = sorted(target for target in targets if target is not None and target.endswith(SESSION_SUFFIX))
+    return [
+        file
+        for file in files
+        if not any(file.startswith(other[: -len(SESSION_SUFFIX)] + "/") for other in files)
+    ]
+
+
+def pane_session(pane: int) -> tuple[str, str]:
+    marker = f"TERN_PANE={pane}".encode()
+    in_pane = False
+    chats = []
+    for name in os.listdir(PROC):
+        if not name.isdigit():
+            continue
+        process = os.path.join(PROC, name)
+        environ = read_bytes(os.path.join(process, "environ"))
+        if environ is None or marker not in environ.split(b"\0"):
+            continue
+        in_pane = True
+        command = read_bytes(os.path.join(process, "cmdline"))
+        stdin = link_target(os.path.join(process, "fd", "0"))
+        cwd = link_target(os.path.join(process, "cwd"))
+        if command is None or stdin is None or cwd is None:
+            continue
+        if not stdin.startswith("/dev/pts/"):
+            continue
+        if not any(os.path.basename(word) == b"omp" for word in command.split(b"\0")[:2]):
+            continue
+        chats.append((cwd, open_session_files(process)))
+    if not in_pane:
+        raise ForkError(
+            f"no process here carries TERN_PANE={pane}; open the chat in a terminal started after its shell began passing TERN_PANE"
+        )
+    if len(chats) != 1:
+        raise ForkError(f"pane {pane} runs {len(chats)} interactive omp chats, expected one")
+    cwd, files = chats[0]
+    if len(files) != 1:
+        raise ForkError(f"omp in pane {pane} has {len(files)} session files open, expected one")
+    return files[0], cwd
+
+
+def main(argv: list[str]) -> int:
+    try:
+        origin = origin_argument(argv)
+        if origin is None:
+            session_file, cwd = reported_session()
+        else:
+            session_file, cwd = pane_session(origin)
         if not os.path.isfile(session_file):
             raise ForkError(f"omp session file does not exist: {session_file}")
         if cwd is not None:
@@ -106,4 +192,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

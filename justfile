@@ -40,7 +40,7 @@ mac-hide-menu-bar:
     defaults write -g _HIHideMenuBar -bool true
     defaults write -g AppleMenuBarVisibleInFullscreen -bool false
 
-# Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call, then reload Tern's plugins. Tern rewrites settings.json whole on every preference change, so it can't be stowed.
+# Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call, then reload Tern's plugins. Tern rewrites settings.json whole on every preference change, so it can't be stowed. From WSL it also installs tern/wsl-pane.cmd and makes it the shell Windows Tern starts panes with.
 tern-keys: tern-plugin
     #!/usr/bin/env bash
     set -euo pipefail
@@ -56,13 +56,16 @@ tern-keys: tern-plugin
     settings="$dir/settings.json"
     mkdir -p "$dir"
     [[ -f "$settings" ]] || echo '{}' > "$settings"
-    jq -s '.[0] + .[1]' "$settings" "{{ justfile_directory() }}/tern/keys.json" > "$settings.keys-tmp"
-    mv "$settings.keys-tmp" "$settings"
     if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
+        cp "{{ justfile_directory() }}/tern/wsl-pane.cmd" "$dir/wsl-pane.cmd"
+        shell="$(jq -n --arg shell "$(wslpath -w "$dir/wsl-pane.cmd") ~" '{shell: $shell}')"
         reload=(tern.exe plugin reload)
     else
+        shell='{}'
         reload=(tern plugin reload)
     fi
+    jq -s --argjson shell "$shell" '.[0] + .[1] + $shell' "$settings" "{{ justfile_directory() }}/tern/keys.json" > "$settings.keys-tmp"
+    mv "$settings.keys-tmp" "$settings"
     set +e
     output="$("${reload[@]}" 2>&1)"
     set -e
