@@ -392,9 +392,20 @@ linear-agents-setup:
     (cd / && sudo -u agent -H gh auth setup-git)
     (cd / && sudo -u agent -H git config --global user.name "${github_identity%%$'\t'*}")
     (cd / && sudo -u agent -H git config --global user.email "${github_identity##*$'\t'}")
+    untracked="$(git ls-files --others --exclude-standard -- "$src" tools/.local/share/off tools/.local/bin/off)"
+    [ -z "$untracked" ] || { printf 'linear-agents: setup installs only git-tracked files; git add or remove these first:\n%s\n' "$untracked" >&2; exit 1; }
     stage="$(mktemp -d)"
-    trap 'rm -rf "$stage"' EXIT
-    tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=.mypy_cache -C "$src" -cf - . | tar -C "$stage" -xf -
+    egress="$(mktemp)"
+    trap 'rm -rf "$stage" "$egress"' EXIT
+    git -C "$src" ls-files -z | tar -C "$src" --null -T - -cf - | tar -C "$stage" -xf -
+    resolvers="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127\./ { print $2 }' /etc/resolv.conf | paste -sd, - | sed 's/,/, /g')"
+    if [ -n "$resolvers" ]; then
+        sed "s/@RESOLVERS@/$resolvers/" "$stage/nftables/agent-egress.nft.in" > "$egress"
+    else
+        sed '/@RESOLVERS@/d' "$stage/nftables/agent-egress.nft.in" > "$egress"
+    fi
+    sudo nft -c -f "$egress"
+    visudo -cf "$stage/sudoers/linear-agents"
     sudo rm -rf /opt/linear-agents
     sudo cp -r "$stage" /opt/linear-agents
     sudo find /opt/linear-agents -type d -exec chmod 0755 {} +
@@ -403,7 +414,7 @@ linear-agents-setup:
     off_stage="$(mktemp -d)"
     install -d "$off_stage/bin" "$off_stage/share"
     install -m 0755 tools/.local/bin/off "$off_stage/bin/off"
-    tar --exclude=__pycache__ -C tools/.local/share -cf - off | tar -C "$off_stage/share" -xf -
+    git -C tools/.local/share ls-files -z -- off | tar -C tools/.local/share --null -T - -cf - | tar -C "$off_stage/share" -xf -
     sudo rm -rf /usr/local/lib/linear-agents/off
     sudo install -d -m 0755 -o root -g root /usr/local/lib/linear-agents/bin
     sudo cp -r "$off_stage" /usr/local/lib/linear-agents/off
@@ -418,15 +429,7 @@ linear-agents-setup:
         sudo install -m 0644 -o root -g root /opt/linear-agents/apparmor/linear-agents-pasta /etc/apparmor.d/linear-agents-pasta
         sudo apparmor_parser -r /etc/apparmor.d/linear-agents-pasta
     fi
-    resolvers="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127\./ { print $2 }' /etc/resolv.conf | paste -sd, - | sed 's/,/, /g')"
-    if [ -n "$resolvers" ]; then
-        sed "s/@RESOLVERS@/$resolvers/" /opt/linear-agents/nftables/agent-egress.nft.in > "$stage/agent-egress.nft"
-    else
-        sed '/@RESOLVERS@/d' /opt/linear-agents/nftables/agent-egress.nft.in > "$stage/agent-egress.nft"
-    fi
-    sudo nft -c -f "$stage/agent-egress.nft"
-    sudo install -m 0644 -o root -g root "$stage/agent-egress.nft" /etc/linear-agents/agent-egress.nft
-    visudo -cf /opt/linear-agents/sudoers/linear-agents
+    sudo install -m 0644 -o root -g root "$egress" /etc/linear-agents/agent-egress.nft
     sudo install -m 0440 -o root -g root /opt/linear-agents/sudoers/linear-agents /etc/sudoers.d/linear-agents
     project="$(python3 -c 'import json, sys; print(next(iter(json.load(open(sys.argv[1]))["projects"])))' "$src/projects.json")"
     for name in config.yml models.yml keybindings.yml PERSONALITY.md APPEND_SYSTEM.md agents rules skills extensions; do

@@ -18,3 +18,4 @@ _darcs
 
 # Repo tests for the package's scripts; they don't belong in $HOME.
 ^/tests
+^/\.local/share/linear-agents
