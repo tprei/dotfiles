@@ -307,6 +307,7 @@ local function choose(cx: WindowCx, state: State, hit: number)
 		end
 	end
 	pick.close()
+	cx.layout:focus(state.pane)
 	if #texts == 0 then
 		cx:toast("info", "That block has no text")
 		return
@@ -349,8 +350,11 @@ local function on_event(ev: StripEvent, cx: WindowCx)
 	if state == nil then
 		return
 	end
-	if ev.ev == "blur" or (ev.ev == "key" and ev.value == "close") then
+	if ev.ev == "blur" then
 		pick.close()
+	elseif ev.ev == "key" and ev.value == "close" then
+		pick.close()
+		cx.layout:focus(state.pane)
 	elseif ev.ev == "letter" then
 		type_letter(cx, state, ev.value)
 	elseif ev.ev == "key" and ev.value == "back" then
