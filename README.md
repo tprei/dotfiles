@@ -85,13 +85,13 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+Shift+B` | Pin or unpin the focused agent. |
 | `Alt+Shift+Z` | Collapse or expand the current folder. |
 | `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
-| `Alt+M` | Comment on the selected text. Without a selection in an OMP chat, every message, reply and visible tool call gets one or two letters in the margin: type them to quote that block. `V` then two blocks quotes the range, `PgUp`/`PgDn` scroll, `Esc` leaves. Trim the quote in the comment window to the part you mean. Blocks with a pending comment stay tinted. |
+| `Alt+M` | Comment on the selected text. Without a selection in an OMP chat, every message, reply and visible tool call gets one or two letters in the margin: type them to quote that block. `V` then two blocks quotes the range, `Esc` leaves. `J`/`K` scroll three lines, `D`/`U` half a page, `G`/`Shift+G` jump to the top and bottom; `Ctrl+E`/`Ctrl+Y`, `Ctrl+D`/`Ctrl+U` and `Ctrl+F`/`Ctrl+B` work too. Trim the quote in the comment window to the part you mean. Blocks with a pending comment stay tinted. |
 | `Alt+Y` | Copy a block of the OMP chat, picked the same way. |
 | `Alt+Shift+M` | Review, edit or delete pending comments. |
 | `Alt+S` / `Alt+Shift+S` | Deliver pending comments to the focused OMP chat: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
 | `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model, from the selection or a picked block. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files. |
-| `Alt+U` | Extrakto. Letters appear on the URLs, paths, quoted text and commit hashes on screen, or on the file paths of an OMP chat. Type a letter to copy. `Space` switches to pasting into the pane, `/` lists everything in the tab's last 2000 lines, `Esc` closes. |
+| `Alt+U` | Extrakto. Letters appear on the URLs, paths, quoted text and commit hashes on screen; in an OMP chat they appear on inline code, links and code blocks. Type a letter to copy. `Space` switches to pasting into the pane, `/` lists everything in the tab's last 2000 lines, `Esc` or `Alt+U` again closes. The scroll keys of `Alt+M` work here and the letters follow. A letter keeps its text while new output arrives. |
 
 Within a folder, terminals sort by host label, then by tab order. A folder's
 color, order and collapsed state belong to the workspace plugin on that client.

@@ -2,22 +2,33 @@
 
 type Model = { verb: string, typed: string, hint: string }
 
-local LETTERS = "abcdefghijklmnopqrstuvwxyz"
+local LETTERS = "abcefhilmnopqrstvwxyz"
 local KEYS: { [string]: string } = {
 	escape = "close",
 	backspace = "back",
-	pageup = "pgup",
-	["ctrl+u"] = "pgup",
-	pagedown = "pgdn",
-	["ctrl+d"] = "pgdn",
-	up = "up",
+	j = "down",
 	down = "down",
+	["ctrl+e"] = "down",
+	k = "up",
+	up = "up",
+	["ctrl+y"] = "up",
+	d = "half_down",
+	["ctrl+d"] = "half_down",
+	u = "half_up",
+	["ctrl+u"] = "half_up",
+	pagedown = "pgdn",
+	["ctrl+f"] = "pgdn",
+	pageup = "pgup",
+	["ctrl+b"] = "pgup",
+	g = "top",
 	home = "top",
+	["shift+g"] = "bottom",
 	["end"] = "bottom",
 }
 local LEGEND: { { key: string, caps: { string }, label: string? } } = {
 	{ key = "range", caps = { "V" }, label = "range" },
-	{ key = "scroll", caps = { "PgUp", "PgDn" }, label = "scroll" },
+	{ key = "scroll", caps = { "J", "K" }, label = "scroll" },
+	{ key = "half", caps = { "D", "U" }, label = "half page" },
 	{ key = "close", caps = { "Esc" } },
 }
 

@@ -1,33 +1,35 @@
 --!strict
 local scan = require("./scan")
+local chat = require("./chat")
 
-export type GridItem = { label: string, text: string, row: number, col: number }
-export type ChatItem = { label: string, text: string }
-export type Plan = { mode: "grid", items: { GridItem } } | { mode: "chat", items: { ChatItem } }
+export type Item = { label: string, text: string }
+export type Cell = { label: string, row: number, col: number }
+export type Plan = {
+	mode: "grid" | "chat",
+	items: { Item },
+	pool: { string },
+	cells: { Cell },
+	marks: { chat.Mark },
+	rows: number,
+}
 
-type Mark = { col: number, glyph: string }
-type Cells = { [number]: { Mark } }
+type Glyph = { col: number, glyph: string }
+type Cells = { [number]: { Glyph } }
 
-local LETTERS = "asdfghjklqwertyuiopzxcvbnm"
+local LETTERS = "asfhlqwertyiopzxcvbnm"
 local MAX_HINTS = 300
+local SPARE_LABELS = 20
+local STAMP_LINES = 80
 local MAX_LINES = 2000
 local VIEW_NODES = 400
 local VIEW_DEPTH = 16
-local MAX_NODES = 5000
-local MAX_DEPTH = 64
 local MAX_CHARS = 64000
-local CHAT_SECONDS = 0.02
 local GRID_WANT: scan.Want = { url = true, path = true, quote = true, word = true }
-local LINK_WANT: scan.Want = { url = true, path = true }
 local SCOPE = ".tn-pane.on"
 local FILL = "\\200B "
 local BLOCK = "\\2588 "
 local NEWLINE = "\\a "
 local LAYER = "{position:absolute;left:0;top:0;white-space:pre;pointer-events:none;letter-spacing:1ch;font-weight:700}"
-local LINK = "{position:relative}"
-local BADGE = "{position:absolute;left:0;top:0;z-index:3;transform:translate(-45%,-70%);padding:0 4px;border-radius:4px;"
-	.. "background:#fabd2f;color:#1d2021;font:700 11px/1.45 var(--mono);letter-spacing:0;white-space:nowrap;"
-	.. "pointer-events:none;box-shadow:0 1px 3px rgb(0 0 0 / 35%)}"
 
 local hints = {}
 
@@ -47,6 +49,48 @@ local function assign(count: number): { string }
 		end
 	end
 	return labels
+end
+
+local function label(order: { string }, previous: Plan?): ({ Item }, { [string]: string }, { string })
+	local label_of: { [string]: string } = {}
+	local shown: { [string]: boolean } = {}
+	local kept = previous ~= nil and #previous.pool > 0
+	local pool = if previous ~= nil and kept then previous.pool else assign(math.min(MAX_HINTS, #order + SPARE_LABELS))
+	local carried = 0
+	if previous ~= nil and kept then
+		local wanted: { [string]: boolean } = {}
+		for _, text in order do
+			wanted[text] = true
+		end
+		for _, item in previous.items do
+			shown[item.label] = true
+			if wanted[item.text] then
+				label_of[item.text] = item.label
+				carried += 1
+			end
+		end
+	end
+	local unused: { string } = {}
+	for _, candidate in pool do
+		if not shown[candidate] then
+			unused[#unused + 1] = candidate
+		end
+	end
+	if #order - carried > #unused then
+		return label(order, nil)
+	end
+	local free = 0
+	local items: { Item } = {}
+	for _, text in order do
+		local chosen = label_of[text]
+		if chosen == nil then
+			free += 1
+			chosen = unused[free]
+			label_of[text] = chosen
+		end
+		items[#items + 1] = { label = chosen, text = text }
+	end
+	return items, label_of, pool
 end
 
 local function terminal_text(node: ViewNode): string?
@@ -199,7 +243,7 @@ local function wraps(
 	return whole, skip
 end
 
-local function grid(cx: WindowCx, pane: number): { GridItem }
+local function grid(cx: WindowCx, pane: number, previous: Plan?): Plan
 	local rows = screen(cx, pane)
 	local tokens: { { scan.Token } } = {}
 	for row, line in rows do
@@ -225,73 +269,36 @@ local function grid(cx: WindowCx, pane: number): { GridItem }
 			end
 		end
 	end
-	local labels = assign(#order)
-	local label_of: { [string]: string } = {}
-	for at, text in order do
-		label_of[text] = labels[at]
-	end
-	local items: { GridItem } = {}
+	local items, label_of, pool = label(order, previous)
+	local cells: { Cell } = {}
 	for _, hit in found do
-		items[#items + 1] = { label = label_of[hit.text], text = hit.text, row = hit.row, col = hit.col }
-	end
-	return items
-end
-
-local function read(cx: WindowCx, pane: number, root: string?, depth: number): TspNode?
-	local tree = cx.session:surface(pane, { root = root, depth = depth, nodes = MAX_NODES, max_chars = MAX_CHARS })
-	if type(tree) ~= "table" then
-		return nil
-	end
-	return tree.main
-end
-
-local function links(node: TspNode, order: { string }, known: { [string]: boolean })
-	local props = node.p
-	if node.k == "md" and props ~= nil and type(props.text) == "string" then
-		for code in string.gmatch(props.text, "`([^`\n]+)`") do
-			local token = scan.tokens(code, LINK_WANT)[1]
-			local plain = string.find(code, "%c") == nil
-			if plain and token ~= nil and token.from == 1 and token.to == #code and known[code] == nil and #order < MAX_HINTS then
-				known[code] = true
-				order[#order + 1] = code
-			end
-		end
-		return
-	end
-	if node.c then
-		for _, child in node.c do
-			links(child, order, known)
+		local chosen = label_of[hit.text]
+		if chosen ~= nil then
+			cells[#cells + 1] = { label = chosen, row = hit.row, col = hit.col }
 		end
 	end
+	return { mode = "grid", items = items, pool = pool, cells = cells, marks = {}, rows = #rows }
 end
 
-local function chat(cx: WindowCx, pane: number): { ChatItem }
+local function chat_plan(cx: WindowCx, pane: number, previous: Plan?): Plan
+	local found = chat.scan(cx, pane)
 	local order: { string } = {}
 	local known: { [string]: boolean } = {}
-	local main = read(cx, pane, nil, 1)
-	local started = os.clock()
-	if main ~= nil and main.c ~= nil then
-		for at = #main.c, 1, -1 do
-			if #order >= MAX_HINTS or os.clock() - started > CHAT_SECONDS then
-				break
-			end
-			local top = main.c[at]
-			if top.more ~= nil and top.more > 0 then
-				local subtree = read(cx, pane, top.id, MAX_DEPTH)
-				if subtree ~= nil then
-					links(subtree, order, known)
-				end
-			else
-				links(top, order, known)
-			end
+	for _, hit in found do
+		if known[hit.text] == nil and #order < MAX_HINTS then
+			known[hit.text] = true
+			order[#order + 1] = hit.text
 		end
 	end
-	local labels = assign(#order)
-	local items: { ChatItem } = {}
-	for at, text in order do
-		items[at] = { label = labels[at], text = text }
+	local items, label_of, pool = label(order, previous)
+	local marks: { chat.Mark } = {}
+	for _, hit in found do
+		local chosen = label_of[hit.text]
+		if chosen ~= nil then
+			marks[#marks + 1] = { label = chosen, selector = hit.selector, place = hit.place }
+		end
 	end
-	return items
+	return { mode = "chat", items = items, pool = pool, cells = {}, marks = marks, rows = #screen(cx, pane) }
 end
 
 local function is_chat(cx: WindowCx, pane: PaneInfo): boolean
@@ -302,11 +309,26 @@ local function is_chat(cx: WindowCx, pane: PaneInfo): boolean
 	return type(surface) == "table" and surface.surface.role == "omp.session"
 end
 
-function hints.plan(cx: WindowCx, pane: PaneInfo): Plan
+function hints.none(): Plan
+	return { mode = "grid", items = {}, pool = {}, cells = {}, marks = {}, rows = 0 }
+end
+
+function hints.stamp(cx: WindowCx, pane: PaneInfo): string
 	if is_chat(cx, pane) then
-		return { mode = "chat", items = chat(cx, pane.pane) }
+		return chat.stamp(cx, pane.pane)
 	end
-	return { mode = "grid", items = grid(cx, pane.pane) }
+	local read = cx.session:read(pane.pane, { lines = STAMP_LINES, max_chars = MAX_CHARS })
+	if type(read) == "table" and (read.kind == "terminal" or read.kind == "agent") then
+		return table.concat(read.lines, "\n")
+	end
+	return ""
+end
+
+function hints.plan(cx: WindowCx, pane: PaneInfo, previous: Plan?): Plan
+	if is_chat(cx, pane) then
+		return chat_plan(cx, pane.pane, if previous ~= nil and previous.mode == "chat" then previous else nil)
+	end
+	return grid(cx, pane.pane, if previous ~= nil and previous.mode == "grid" then previous else nil)
 end
 
 function hints.text(plan: Plan, label: string): string?
@@ -342,7 +364,7 @@ local function layer(cells: Cells, rows: number, block: boolean): string
 		local marks = cells[row]
 		local parts: { string } = {}
 		if marks ~= nil then
-			table.sort(marks, function(a: Mark, b: Mark): boolean
+			table.sort(marks, function(a: Glyph, b: Glyph): boolean
 				return a.col < b.col
 			end)
 			local previous: number? = nil
@@ -359,7 +381,7 @@ local function layer(cells: Cells, rows: number, block: boolean): string
 	return table.concat(lines, NEWLINE)
 end
 
-local function grid_sheet(items: { GridItem }, typed: string): string
+local function grid_sheet(items: { Cell }, typed: string): string
 	local first: Cells = {}
 	local second: Cells = {}
 	local rows = 0
@@ -388,29 +410,11 @@ local function grid_sheet(items: { GridItem }, typed: string): string
 	}, "\n")
 end
 
-local function chat_sheet(items: { ChatItem }, typed: string): string
-	local hosts: { string } = {}
-	local badges: { string } = {}
-	local rules: { string } = {}
-	for _, item in items do
-		if string.sub(item.label, 1, #typed) == typed then
-			local host = SCOPE .. ' [data-href="' .. string.gsub(item.text, '[\\"]', "\\%0") .. '"]'
-			hosts[#hosts + 1] = host
-			badges[#badges + 1] = host .. "::after"
-			rules[#rules + 1] = host .. '::after{content:"' .. string.sub(item.label, #typed + 1) .. '"}'
-		end
-	end
-	if #hosts == 0 then
-		return ""
-	end
-	return table.concat(hosts, ",") .. LINK .. "\n" .. table.concat(badges, ",") .. BADGE .. "\n" .. table.concat(rules, "\n")
-end
-
 function hints.sheet(plan: Plan, typed: string): string
 	if plan.mode == "grid" then
-		return grid_sheet(plan.items, typed)
+		return grid_sheet(plan.cells, typed)
 	end
-	return chat_sheet(plan.items, typed)
+	return chat.sheet(plan.marks, typed)
 end
 
 return hints
