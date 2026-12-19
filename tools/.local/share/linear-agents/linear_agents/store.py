@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_session ON jobs(session_id);
 CREATE INDEX IF NOT EXISTS jobs_open ON jobs(routed_at) WHERE claimed_at IS NULL AND acked_at IS NULL;
+CREATE INDEX IF NOT EXISTS jobs_activity ON jobs(activity_id) WHERE activity_id IS NOT NULL;
+DELETE FROM jobs WHERE kind = 'created' AND activity_id IS NULL
+    AND claimed_at IS NULL AND acked_at IS NULL
+    AND EXISTS (
+        SELECT 1 FROM jobs AS other
+        WHERE other.kind = 'created' AND other.session_id = jobs.session_id
+            AND (other.id < jobs.id OR other.claimed_at IS NOT NULL OR other.acked_at IS NOT NULL)
+    );
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
     box TEXT NOT NULL,
@@ -31,10 +39,7 @@ CREATE TABLE IF NOT EXISTS session_issues (
     issue_id TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_issues_issue ON session_issues(issue_id);
-CREATE TABLE IF NOT EXISTS webhooks_seen (
-    webhook_id TEXT PRIMARY KEY,
-    seen_at REAL NOT NULL
-);
+DROP TABLE IF EXISTS webhooks_seen;
 CREATE TABLE IF NOT EXISTS heartbeats (
     box TEXT PRIMARY KEY,
     at REAL NOT NULL
@@ -125,16 +130,22 @@ class HubStore:
         session_id: str,
         activity_id: str | None,
         now: float,
-        webhook_id: str | None = None,
     ) -> bool:
         with self._tx() as conn:
-            if webhook_id is not None:
-                seen = conn.execute(
-                    "INSERT OR IGNORE INTO webhooks_seen(webhook_id, seen_at) VALUES (?, ?)",
-                    (webhook_id, now),
-                )
-                if seen.rowcount == 0:
-                    return False
+            if kind == "created":
+                row = conn.execute(
+                    "SELECT 1 FROM jobs WHERE kind = 'created' AND session_id = ?"
+                    " UNION ALL SELECT 1 FROM sessions WHERE session_id = ? LIMIT 1",
+                    (session_id, session_id),
+                ).fetchone()
+            elif activity_id is not None:
+                row = conn.execute(
+                    "SELECT 1 FROM jobs WHERE activity_id = ? LIMIT 1", (activity_id,)
+                ).fetchone()
+            else:
+                row = None
+            if row is not None:
+                return False
             conn.execute(
                 "INSERT INTO jobs(kind, session_id, activity_id, created_at) VALUES (?, ?, ?, ?)",
                 (kind, session_id, activity_id, now),
@@ -323,4 +334,3 @@ class HubStore:
     def prune(self, cutoff: float) -> None:
         with self._tx() as conn:
             conn.execute("DELETE FROM jobs WHERE acked_at IS NOT NULL AND acked_at < ?", (cutoff,))
-            conn.execute("DELETE FROM webhooks_seen WHERE seen_at < ?", (cutoff,))

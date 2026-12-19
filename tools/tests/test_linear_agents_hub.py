@@ -96,10 +96,55 @@ class StoreTest(unittest.TestCase):
         self.store.enqueue("created", "s1", None, 1_000.0)
         self.store.route_job(self.store.unrouted_jobs()[0].id, ("mini",), 1_000.0)
         self.assertIsNotNone(self.store.claim("mini", True, 1_000.0, 30))
-        self.store.enqueue("created", "s1", None, 1_000.0)
+        self.store.enqueue("prompted", "s1", "act-1", 1_000.0)
+        self.store.adopt_prompted(self.store.unrouted_jobs()[0].id, "s1")
         self.store.route_job(self.store.unrouted_jobs()[0].id, ("openclaw",), 1_000.0)
         self.assertIsNotNone(self.store.claim("openclaw", True, 1_000.0, 30))
         self.assertEqual(self.store.session_box("s1"), "mini")
+
+    def _insert_created_job(self, session_id: str, claimed_at: float | None = None) -> None:
+        self.store._conn().execute(
+            "INSERT INTO jobs(kind, session_id, created_at, routed_at, claimed_at)"
+            " VALUES ('created', ?, 1000.0, 1000.0, ?)",
+            (session_id, claimed_at),
+        )
+
+    def _created_rows_after_reopen(self) -> list[tuple[int, str]]:
+        reopened = store_mod.HubStore(Path(self._dir.name) / "hub.db")
+        return reopened._conn().execute(
+            "SELECT id, session_id FROM jobs WHERE kind = 'created' ORDER BY id"
+        ).fetchall()
+
+    def test_reopen_keeps_lowest_open_created_job_per_session(self) -> None:
+        self._insert_created_job("s1")
+        self._insert_created_job("s1")
+        self._insert_created_job("s2")
+
+        self.assertEqual(self._created_rows_after_reopen(), [(1, "s1"), (3, "s2")])
+
+    def test_reopen_drops_open_created_job_behind_claimed_lower_id(self) -> None:
+        self.store.enqueue("created", "s1", None, 1_000.0)
+        self.store.route_job(self.store.unrouted_jobs()[0].id, ("mini",), 1_000.0)
+        self.assertIsNotNone(self.store.claim("mini", True, 1_000.0, 30))
+        self._insert_created_job("s1")
+
+        self.assertEqual(self._created_rows_after_reopen(), [(1, "s1")])
+
+    def test_reopen_keeps_claimed_created_job_over_open_lower_id(self) -> None:
+        self._insert_created_job("s1")
+        self._insert_created_job("s1", claimed_at=1_000.0)
+
+        self.assertEqual(self._created_rows_after_reopen(), [(2, "s1")])
+
+    def test_reopen_keeps_adopted_prompt_and_drops_legacy_duplicate(self) -> None:
+        self.store.enqueue("created", "s1", None, 1_000.0)
+        self.store.route_job(self.store.unrouted_jobs()[0].id, ("mini",), 1_000.0)
+        self.assertIsNotNone(self.store.claim("mini", True, 1_000.0, 30))
+        self._insert_created_job("s1")
+        self.store.enqueue("prompted", "s1", "act-1", 1_000.0)
+        self.store.adopt_prompted(self.store.unrouted_jobs()[0].id, "s1")
+
+        self.assertEqual(self._created_rows_after_reopen(), [(1, "s1"), (3, "s1")])
 
     def test_preferred_box_claims_immediately(self) -> None:
         self.store.enqueue("created", "s1", None, now=0.0)
@@ -223,11 +268,11 @@ class HubHttpTest(unittest.TestCase):
         conn.close()
         return response.status
 
-    def _created_body(self, webhook_id: str) -> bytes:
+    def _created_body(self) -> bytes:
         payload = {
             "type": "AgentSessionEvent",
             "action": "created",
-            "webhookId": webhook_id,
+            "webhookId": "wh-config",
             "webhookTimestamp": NOW_MS,
             "appUserId": "app-user",
             "agentSession": {"id": "s1"},
@@ -237,15 +282,15 @@ class HubHttpTest(unittest.TestCase):
     def _sign(self, body: bytes) -> str:
         return hmac.new(b"hook-secret", body, hashlib.sha256).hexdigest()
 
-    def _prompted_body(self, webhook_id: str, session_id: str) -> bytes:
+    def _prompted_body(self, activity_id: str, session_id: str) -> bytes:
         payload = {
             "type": "AgentSessionEvent",
             "action": "prompted",
-            "webhookId": webhook_id,
+            "webhookId": "wh-config",
             "webhookTimestamp": int(self.clock_value * 1000),
             "appUserId": "app-user",
             "agentSession": {"id": session_id},
-            "agentActivity": {"id": "act-" + webhook_id, "signal": None},
+            "agentActivity": {"id": activity_id, "signal": None},
         }
         return json.dumps(payload).encode()
 
@@ -310,9 +355,9 @@ class HubHttpTest(unittest.TestCase):
     def test_prompted_job_waits_for_open_created_job_before_adopting(self) -> None:
         self.linear.sessions["s1"] = self._session()
         port = self.public.server_address[1]
-        created = self._created_body("w1")
+        created = self._created_body()
         self.assertEqual(self._post(port, created, self._sign(created)), 200)
-        prompted = self._prompted_body("w2", "s1")
+        prompted = self._prompted_body("act-w2", "s1")
         self.assertEqual(self._post(port, prompted, self._sign(prompted)), 200)
         self.hub.tick()
         self.assertEqual([job.kind for job in self.store.unrouted_jobs()], ["prompted"])
@@ -328,8 +373,8 @@ class HubHttpTest(unittest.TestCase):
     def test_second_prompted_job_waits_until_adopted_session_is_claimed(self) -> None:
         self.linear.sessions["s1"] = self._session()
         port = self.public.server_address[1]
-        first = self._prompted_body("w1", "s1")
-        second = self._prompted_body("w2", "s1")
+        first = self._prompted_body("act-w1", "s1")
+        second = self._prompted_body("act-w2", "s1")
         self.assertEqual(self._post(port, first, self._sign(first)), 200)
         self.assertEqual(self._post(port, second, self._sign(second)), 200)
         self.hub.tick()
@@ -348,7 +393,7 @@ class HubHttpTest(unittest.TestCase):
         self.linear.sessions["s1"] = self._session()
         self.linear.viewer_up = False
         port = self.public.server_address[1]
-        created = self._created_body("w1")
+        created = self._created_body()
         self.assertEqual(self._post(port, created, self._sign(created)), 200)
         self.hub.tick()
         self.assertEqual([job.session_id for job in self.store.unrouted_jobs()], ["s1"])
@@ -395,7 +440,7 @@ class HubHttpTest(unittest.TestCase):
         self.hub.tick()
         self.linear.sessions["s-ref"] = self._session(project="dotfiles")
 
-        body = self._prompted_body("wh-reply", "s-ref")
+        body = self._prompted_body("act-wh-reply", "s-ref")
         self.assertEqual(self._post(self.public.server_address[1], body, self._sign(body)), 200)
         self.hub.tick()
 
@@ -417,7 +462,7 @@ class HubHttpTest(unittest.TestCase):
 
         poller = threading.Thread(target=poll)
         poller.start()
-        body = self._prompted_body("wh-wake", "s1")
+        body = self._prompted_body("act-wh-wake", "s1")
         started = time.monotonic()
         self.assertEqual(self._post(self.public.server_address[1], body, self._sign(body)), 200)
         self.hub.tick()
@@ -466,7 +511,8 @@ class HubHttpTest(unittest.TestCase):
     def test_repeat_created_job_routes_only_to_the_session_box(self) -> None:
         self.linear.sessions["s1"] = self._session(project="dotfiles")
         self._open_session("s1", "openclaw")
-        self.store.enqueue("created", "s1", None, now=self.clock_value)
+        self.store.enqueue("prompted", "s1", "act-repeat", now=self.clock_value)
+        self.store.adopt_prompted(self.store.unrouted_jobs()[0].id, "s1")
 
         self.hub.tick()
 
@@ -513,7 +559,8 @@ class HubHttpTest(unittest.TestCase):
     def test_created_job_for_removed_box_routes_to_project_boxes(self) -> None:
         self._open_session("s1", "removed")
         self.linear.sessions["s1"] = self._session()
-        self.store.enqueue("created", "s1", None, now=self.clock_value)
+        self.store.enqueue("prompted", "s1", "act-removed", now=self.clock_value)
+        self.store.adopt_prompted(self.store.unrouted_jobs()[0].id, "s1")
 
         self.hub.tick()
 
@@ -634,7 +681,7 @@ class HubHttpTest(unittest.TestCase):
             issue=SimpleNamespace(id="issue-1", project_name="dotfiles", labels=()),
         )
         port = self.public.server_address[1]
-        body = self._created_body("wh-1")
+        body = self._created_body()
 
         self.assertEqual(self._post(port, body, self._sign(body)), 200)
         self.hub.tick()
@@ -646,15 +693,48 @@ class HubHttpTest(unittest.TestCase):
         self.assertEqual(job["agent_session_id"], "s1")
         self.assertEqual(job["eligible"], ["mini", "openclaw"])
 
-    def test_duplicate_webhook_id_enqueues_one_job(self) -> None:
+    def test_redelivered_created_webhook_enqueues_one_job(self) -> None:
         port = self.public.server_address[1]
-        body = self._created_body("wh-dup")
+        body = self._created_body()
         signature = self._sign(body)
 
         self.assertEqual(self._post(port, body, signature), 200)
         self.assertEqual(self._post(port, body, signature), 200)
 
         self.assertEqual(len(self.store.unrouted_jobs()), 1)
+
+    def test_prompted_events_from_one_webhook_dedupe_by_activity(self) -> None:
+        port = self.public.server_address[1]
+        first = self._prompted_body("act-a", "s1")
+        second = self._prompted_body("act-b", "s1")
+
+        self.assertEqual(self._post(port, first, self._sign(first)), 200)
+        self.assertEqual(self._post(port, second, self._sign(second)), 200)
+        self.assertEqual(self._post(port, first, self._sign(first)), 200)
+
+        self.assertEqual(len(self.store.unrouted_jobs()), 2)
+
+    def test_created_webhook_after_catch_up_job_starts_one_box(self) -> None:
+        self.store.enqueue("created", "s1", None, now=self.clock_value)
+        port = self.public.server_address[1]
+        body = self._created_body()
+
+        self.assertEqual(self._post(port, body, self._sign(body)), 200)
+        for job in self.store.unrouted_jobs():
+            self.store.route_job(job.id, ("mini", "openclaw"), now=self.clock_value)
+
+        self.assertIsNotNone(self.store.claim("mini", True, now=self.clock_value, delay_s=0))
+        self.assertIsNone(self.store.claim("openclaw", True, now=self.clock_value, delay_s=0))
+
+    def test_created_webhook_after_prune_is_deduped_by_session(self) -> None:
+        self._open_session("s1", "mini")
+        self.store.prune(self.clock_value + 1)
+        port = self.public.server_address[1]
+        body = self._created_body()
+
+        self.assertEqual(self._post(port, body, self._sign(body)), 200)
+
+        self.assertEqual(self.store.unrouted_jobs(), [])
 
     def test_oversized_webhook_body_is_rejected(self) -> None:
         conn = HTTPConnection("127.0.0.1", self.public.server_address[1], timeout=5)

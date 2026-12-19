@@ -170,7 +170,7 @@ class Hub:
             LOGGER.info("webhook ignored: session %s belongs to another app", event.session_id)
             return 200
         queued = self._store.enqueue(
-            event.job_kind, event.session_id, event.activity_id, now, event.webhook_id
+            event.job_kind, event.session_id, event.activity_id, now
         )
         LOGGER.info(
             "webhook %s for session %s: %s", event.job_kind, event.session_id, "queued" if queued else "duplicate"

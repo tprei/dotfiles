@@ -42,7 +42,6 @@ class ParseSessionEventTest(unittest.TestCase):
         self.assertEqual(
             event,
             webhook.SessionEvent(
-                webhook_id="wh-1",
                 action="created",
                 session_id="sess-1",
                 activity_id=None,

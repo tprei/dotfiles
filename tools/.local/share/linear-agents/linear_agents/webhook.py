@@ -14,7 +14,6 @@ class WebhookError(Exception):
 
 @dataclass(frozen=True)
 class SessionEvent:
-    webhook_id: str
     action: str
     session_id: str
     activity_id: str | None
@@ -52,7 +51,6 @@ def parse_session_event(
     if activity is None and action == "prompted":
         raise WebhookError("prompted event without agentActivity")
     return SessionEvent(
-        webhook_id=_text(decoded, "webhookId"),
         action=action,
         session_id=_text(_object(decoded, "agentSession"), "id"),
         activity_id=None if activity is None else _text(activity, "id"),
