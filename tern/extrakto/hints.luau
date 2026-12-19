@@ -112,6 +112,26 @@ local function unwrapped(cx: WindowCx, pane: number): { string }
 	return {}
 end
 
+local function locate(lines: { string }, needle: string): (string?, number)
+	for at = #lines, 1, -1 do
+		local found = string.find(lines[at], needle, 1, true)
+		if found ~= nil then
+			return lines[at], found
+		end
+	end
+	return nil, 0
+end
+
+local function cover(skip: { [number]: number }, rows: { string }, row: number, covered: number, last: number)
+	local below = row
+	local offset = covered
+	while below <= #rows and last >= offset do
+		skip[below] = math.min(#rows[below], last - offset + 1)
+		offset += #rows[below]
+		below += 1
+	end
+end
+
 local function wraps(
 	cx: WindowCx,
 	pane: number,
@@ -125,31 +145,54 @@ local function wraps(
 		width = math.max(width, scan.cells(row, #row))
 	end
 	local lines: { string }? = nil
-	for row = 1, #rows - 1 do
+	local function source(): { string }
+		local loaded = lines or unwrapped(cx, pane)
+		lines = loaded
+		return loaded
+	end
+	local function full(row: number): boolean
+		return scan.cells(rows[row], #rows[row]) == width
+	end
+	local first = if tokens[1] ~= nil then tokens[1][1] else nil
+	if first ~= nil and first.from == 1 then
+		local top = rows[1]
+		local origin: string? = nil
+		local found = 0
+		if full(1) and rows[2] ~= nil then
+			origin, found = locate(source(), top .. rows[2])
+		end
+		local tail = false
+		if origin == nil then
+			origin, found = locate(source(), top)
+			tail = origin ~= nil and found + #top - 1 == #origin
+		else
+			tail = true
+		end
+		if origin == nil then
+			skip[1] = first.to
+		elseif found > 1 and tail then
+			for _, token in row_tokens(origin) do
+				if token.from < found and token.to >= found then
+					cover(skip, rows, 1, found, token.to)
+				end
+			end
+		end
+	end
+	for row = 1, #rows do
 		local line = rows[row]
 		local last = tokens[row][#tokens[row]]
-		if last ~= nil and last.to == #line and rows[row + 1] ~= "" and scan.cells(line, #line) == width then
-			local source = lines or unwrapped(cx, pane)
-			lines = source
-			local needle = line .. rows[row + 1]
-			for at = #source, 1, -1 do
-				local found = string.find(source[at], needle, 1, true)
-				if found ~= nil then
-					whole[row] = ""
-					for _, token in row_tokens(source[at]) do
-						if token.from == found + last.from - 1 then
-							whole[row] = token.text
-							local covered = found + #line
-							local below = row + 1
-							while below <= #rows and token.to >= covered do
-								skip[below] = math.min(#rows[below], token.to - covered + 1)
-								covered += #rows[below]
-								below += 1
-							end
-						end
+		if last ~= nil and last.to == #line and full(row) and rows[row + 1] ~= "" then
+			local origin, found = locate(source(), line .. (rows[row + 1] or ""))
+			if origin ~= nil then
+				whole[row] = ""
+				for _, token in row_tokens(origin) do
+					if token.from == found + last.from - 1 then
+						whole[row] = token.text
+						cover(skip, rows, row + 1, found + #line, token.to)
 					end
-					break
 				end
+			elseif locate(source(), line) == nil then
+				whole[row] = ""
 			end
 		end
 	end
