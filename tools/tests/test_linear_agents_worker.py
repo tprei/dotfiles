@@ -519,6 +519,18 @@ class WorkerTest(unittest.TestCase):
         instance.reconcile()
         self.assertEqual(len(self.helper.sent()), 1)
 
+    def test_rejected_reply_is_not_redelivered_by_catch_up_after_the_ticket_reopens(self) -> None:
+        self.store.put_ticket(ticket_row("closed"))
+        self.linear.activities["a3"] = prompt("a3", "user-1", "go")
+        self.linear.recent = [self.linear.activities["a3"]]
+        instance = self.make_worker(self.helper)
+        instance.accept(FakeHub(), hub_mod.HubJob(12, "prompted", "s1", "a3"))
+        self.assertTrue(self.store.seen("a3"))
+        self.store.set_phase("ABC-1", "planning")
+        instance.reconcile()
+        self.assertEqual(self.helper.sent(), [])
+        self.assertEqual(self.ticket_now().phase, "planning")
+
     def test_failed_feed_keeps_log_offset_and_unwatches(self) -> None:
         self.store.put_ticket(ticket_row())
         self.bridge.error = linear_api.LinearError("rate limited", status=429, retryable=True, body="")
@@ -912,6 +924,45 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.helper.verbs("stop"), [])
         self.assertEqual(self.linear.posts, [])
 
+    def test_stop_job_for_an_ordinary_prompt_is_not_reserved_so_the_genuine_prompt_delivers(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.activities["a54"] = prompt("a54", "user-1", "also add tests")
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        instance.accept(hub, hub_mod.HubJob(54, "stop", "s1", "a54"))
+        self.assertFalse(self.store.seen("a54"))
+        self.assertEqual(self.helper.verbs("stop"), [])
+        self.assertEqual(self.helper.sent(), [])
+        self.assertEqual(self.linear.posts, [])
+        instance.accept(hub, hub_mod.HubJob(55, "prompted", "s1", "a54"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("also add tests", sent[0])
+
+    def test_created_job_with_an_activity_is_not_reserved_so_the_genuine_prompt_delivers(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.activities["a9"] = prompt("a9", "user-1", "use the staging box")
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        instance.accept(hub, hub_mod.HubJob(90, "created", "s1", "a9"))
+        self.assertFalse(self.store.seen("a9"))
+        instance.accept(hub, hub_mod.HubJob(91, "prompted", "s1", "a9"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("use the staging box", sent[0])
+
+    def test_unknown_job_kind_is_not_reserved_so_the_genuine_prompt_delivers(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.activities["a8"] = prompt("a8", "user-1", "use the staging box")
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        instance.accept(hub, hub_mod.HubJob(80, "bogus", "s1", "a8"))
+        self.assertFalse(self.store.seen("a8"))
+        instance.accept(hub, hub_mod.HubJob(81, "prompted", "s1", "a8"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("use the staging box", sent[0])
+
     def test_stop_signal_stops_the_session_without_sending_a_reply(self) -> None:
         self.store.put_ticket(ticket_row())
         self.linear.activities["a53"] = replace(prompt("a53", "user-1", "stop"), signal="stop")
@@ -924,7 +975,7 @@ class WorkerTest(unittest.TestCase):
             [("s1", {"type": "response", "body": "Stopped. Reply to continue."})],
         )
 
-    def test_rejected_activity_is_not_marked_seen_and_accepted_one_is(self) -> None:
+    def test_unverified_activity_is_not_marked_seen_and_accepted_one_is(self) -> None:
         self.store.put_ticket(ticket_row())
         self.linear.activities["a60"] = prompt("a60", "stranger", "do it")
         self.linear.activities["a61"] = prompt("a61", "user-1", "do it again")
@@ -935,6 +986,20 @@ class WorkerTest(unittest.TestCase):
         instance.accept(hub, hub_mod.HubJob(61, "prompted", "s1", "a61"))
         self.assertTrue(self.store.seen("a61"))
         self.assertEqual(len(self.helper.sent()), 1)
+
+    def test_activity_paired_with_another_session_is_not_reserved_so_the_genuine_job_delivers(self) -> None:
+        self.store.put_ticket(ticket_row())
+        self.linear.activities["a6"] = prompt("a6", "user-1", "use the staging box")
+        instance = self.make_worker(self.helper)
+        hub = FakeHub()
+        instance.accept(hub, hub_mod.HubJob(13, "prompted", "s2", "a6"))
+        self.assertFalse(self.store.seen("a6"))
+        self.assertEqual(self.helper.sent(), [])
+        self.assertEqual(self.linear.posts, [])
+        instance.accept(hub, hub_mod.HubJob(14, "prompted", "s1", "a6"))
+        sent = self.helper.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("use the staging box", sent[0])
 
     def test_at_most_ten_attachments_are_downloaded_per_message(self) -> None:
         self.store.put_ticket(ticket_row())

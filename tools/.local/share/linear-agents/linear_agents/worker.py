@@ -84,6 +84,10 @@ class Rejected(Exception):
         self.post = post
 
 
+class ActivityUnverified(Rejected):
+    pass
+
+
 @runtime_checkable
 class LinearFailure(Protocol):
     status: int
@@ -259,7 +263,7 @@ class Worker:
                 try:
                     self._handle(job)
                 except Rejected as rejection:
-                    verified = False
+                    verified = not isinstance(rejection, ActivityUnverified)
                     log.info("%s: rejected %s job %s: %s", session_id, job.kind, job.job_id, rejection.reason)
                     if rejection.post:
                         self._post_quietly(job.session_id, {"type": "error", "body": f"Rejected: {rejection.reason}"})
@@ -270,7 +274,7 @@ class Worker:
                         log.warning("%s: %s job %s will retry: %s", session_id, job.kind, job.job_id, error)
                         return
                     self._post_quietly(job.session_id, {"type": "error", "body": f"Worker failed: {error}"})
-                self._store.finish(job, reserve=verified)
+                self._store.finish(job, reserve=verified and job.kind in ("prompted", "stop"))
 
     def reconcile(self) -> None:
         for session_id in self._store.pending_sessions():
@@ -495,7 +499,7 @@ class Worker:
     def _stopped(self, job: Job) -> None:
         activity = self._vet_activity(job)
         if activity.signal != "stop":
-            raise Rejected("the activity is not a stop signal", post=False)
+            raise ActivityUnverified("the activity is not a stop signal", post=False)
         self._stop(job.session_id, self._store.ticket_for_session(job.session_id))
 
     def _stop(self, session_id: str, ticket: Ticket | None) -> None:
@@ -538,9 +542,9 @@ class Worker:
         with self._io:
             activity = self._linear.fetch_activity(job.activity_id)
         if activity.session_id != job.session_id:
-            raise Rejected("the activity belongs to another session", post=False)
+            raise ActivityUnverified("the activity belongs to another session", post=False)
         if activity.prompt_author_id is None or activity.prompt_author_id not in self._allowed:
-            raise Rejected("the activity author is not allowed", post=False)
+            raise ActivityUnverified("the activity author is not allowed", post=False)
         return activity
 
     def _start(self, ticket: Ticket) -> Ticket:
