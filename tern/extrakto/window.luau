@@ -1,59 +1,139 @@
 --!strict
+local hints = require("./hints")
+local list = require("./list")
 
-local PICKER_BLOCK = "extrakto.picker"
+type Session = { pane: PaneInfo, verb: list.Verb, plan: hints.Plan, typed: string }
+type StripModel = { verb: string, other: string, typed: string }
+type StripEvent = { key: string, ev: string, value: string, [string]: any }
 
-local function forward_picker_key(cx: WindowCx, action: string): boolean
-	local pane = cx.session:pane("@focused")
-	if pane == nil or pane.block ~= PICKER_BLOCK then
-		return false
+local MOUNT = "xk-strip"
+local SHEET = "hints"
+local TOAST_CHARS = 72
+
+local active: Session? = nil
+
+local function strip_model(session: Session): StripModel
+	if session.verb == "copy" then
+		return { verb = "Copy", other = "paste", typed = session.typed }
 	end
-	cx:action(action)
-	return true
+	return { verb = "Paste", other = "copy", typed = session.typed }
 end
 
-tern.override("move_pane:left", function(cx)
-	return forward_picker_key(cx, "text:\27[1;3D")
-end)
+local function close()
+	if active == nil then
+		return
+	end
+	active = nil
+	tern.css(SHEET, "")
+	tern.ui.unmount(MOUNT)
+end
 
-tern.override("move_pane:right", function(cx)
-	return forward_picker_key(cx, "text:\27[1;3C")
-end)
+local function clip(text: string): string
+	local cut = utf8.offset(text, TOAST_CHARS + 1)
+	if cut then
+		return string.sub(text, 1, cut - 1) .. "…"
+	end
+	return text
+end
+
+local function deliver(cx: WindowCx, verb: list.Verb, text: string)
+	if verb == "copy" then
+		cx:copy(text)
+		cx:toast("success", "Copied", clip(text))
+	else
+		cx:action("text:" .. string.gsub(text, "\\", "\\\\"))
+	end
+end
+
+local function redraw(session: Session)
+	tern.css(SHEET, hints.sheet(session.plan, session.typed))
+	tern.ui.update(MOUNT, strip_model(session))
+end
+
+local function on_event(ev: StripEvent, cx: WindowCx)
+	local session = active
+	if session == nil then
+		return
+	end
+	if ev.ev == "blur" then
+		close()
+	elseif ev.ev == "letter" then
+		local typed = session.typed .. ev.value
+		local text = hints.text(session.plan, typed)
+		if text ~= nil then
+			close()
+			deliver(cx, session.verb, text)
+			return
+		end
+		session.typed = if hints.live(session.plan, typed) then typed else ""
+		redraw(session)
+	elseif ev.ev == "key" and ev.value == "verb" then
+		session.verb = if session.verb == "copy" then "paste" else "copy"
+		redraw(session)
+	elseif ev.ev == "key" and ev.value == "list" then
+		close()
+		list.open(cx, session.pane, session.verb, deliver)
+	elseif ev.ev == "key" and ev.value == "close" then
+		close()
+	end
+end
+
+local function on_closed(reason: "dismissed" | "detached" | "failed", detail: string?, cx: WindowCx)
+	active = nil
+	tern.css(SHEET, "")
+	if reason == "failed" then
+		cx:toast("error", "Extrakto hints failed", detail)
+	end
+end
 
 tern.command({
 	id = "open",
-	title = "Extract text from this tab",
-	run = function(cx)
-		local origin = cx.session:focused()
-		if origin == nil then
+	title = "Extract text from this pane",
+	run = function(cx: WindowCx)
+		if active ~= nil or list.busy() then
 			return
 		end
-		local pane = cx.session:pane(origin)
+		local pane = cx.session:pane("@focused")
 		if pane == nil or (pane.kind ~= "terminal" and pane.kind ~= "agent") then
-			cx:toast("error", "Extrakto starts from a terminal pane")
+			cx:toast("info", "Extrakto works on terminal panes")
 			return
 		end
-		if pane.floating == true then
-			cx:toast("error", "Extrakto can't split a picture in picture", "Dock it first")
+		local plan = hints.plan(cx, pane)
+		if #plan.items == 0 then
+			list.open(cx, pane, "copy", deliver)
 			return
 		end
-		local picker = cx.layout:split(origin, "down", { block = "extrakto.picker" })
-		if picker == nil then
-			cx:toast("error", "Extrakto couldn't open its picker")
+		local session: Session = { pane = pane, verb = "copy", plan = plan, typed = "" }
+		local spec: UiMount = {
+			ui = "strip",
+			slot = "overlay.modal",
+			model = strip_model(session),
+			event = on_event,
+			closed = on_closed,
+		}
+		local failure: string? = nil
+		local ok = xpcall(function()
+			tern.ui.mount(MOUNT, spec)
+		end, function(e)
+			failure = tostring(e)
+		end)
+		if not ok then
+			cx:toast("error", "Couldn't open Extrakto hints", failure)
 			return
 		end
-		tern.timer(0, function(zcx)
-			if zcx == nil or zcx.session:focused() ~= picker then
-				return
+		active = session
+		tern.css(SHEET, hints.sheet(plan, ""))
+		tern.timer(0, function(_: WindowCx?)
+			if active == session then
+				tern.ui.update(MOUNT, strip_model(session))
 			end
-			local tab = zcx.session:tab_of(picker)
-			if tab == nil then
-				return
-			end
-			local tree = zcx.session:layout(tab)
-			if tree == nil or tree.zoomed then
-				return
-			end
-			zcx:action("zoom")
 		end)
 	end,
 })
+
+tern.on("focus", function(ev: FocusEvent, _: WindowCx)
+	local session = active
+	if session ~= nil and session.pane.pane ~= ev.pane then
+		close()
+	end
+end)

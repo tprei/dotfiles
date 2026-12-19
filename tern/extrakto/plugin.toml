@@ -1,13 +1,10 @@
 schema = 1
 id = "extrakto"
 name = "Extrakto"
-version = "0.1.0"
-description = "extrakto-style fuzzy picker over every pane in the current tab."
-host = "host.luau"
+version = "0.2.0"
+description = "Hint letters on the paths, URLs, quotes and hashes you can see, and a list of the rest, to copy or paste."
 window = "window.luau"
 styles = ["extrakto.css"]
 
-[[blocks]]
-id = "picker"
-title = "Extract"
-palette = false
+[ui.strip]
+entry = "strip.luau"

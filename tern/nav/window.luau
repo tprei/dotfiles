@@ -9,13 +9,6 @@ local CONTROL_BYTES: { [Dir]: string } = {
 	right = "\x0c",
 }
 
-local PICKER_ACTIONS: { [Dir]: string } = {
-	left = "text:\27[D",
-	down = "text:\27[B",
-	up = "text:\27[A",
-	right = "text:\27[C",
-}
-
 local KEY_OWNERS: { [string]: boolean } = {
 	view = true,
 	fzf = true,
@@ -35,10 +28,6 @@ end
 
 local function navigate(cx: WindowCx, dir: Dir)
 	local pane = cx.session:pane("@focused")
-	if pane ~= nil and pane.block == "extrakto.picker" then
-		cx:action(PICKER_ACTIONS[dir])
-		return
-	end
 	if pane ~= nil and owns_navigation_keys(pane) then
 		cx:run(pane.pane, CONTROL_BYTES[dir])
 		return

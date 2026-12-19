@@ -30,7 +30,7 @@ run = [
 timeout = "10m"
 
 [tasks.unit.parallel]
-py = 'for dir in tools/tests tern/extrakto/tests raycast/tests; do uv run --python 3.12 --no-project -m unittest discover -s "$dir" -t "$dir" || exit 1; done'
+py = 'for dir in tools/tests raycast/tests; do uv run --python 3.12 --no-project -m unittest discover -s "$dir" -t "$dir" || exit 1; done'
 bun = "bun test tools/tests"
 
 [tasks.types]

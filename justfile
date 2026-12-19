@@ -85,6 +85,7 @@ tern-plugin:
         fi
     done
 
+# Link tern-omp-fork into ~/.local/bin on a machine that runs panes.
 tern-host:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -97,7 +98,6 @@ tern-host:
         ln -s "$rel" "$dst"
     fi
     [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
-    tern plugin link "{{ justfile_directory() }}/tern/extrakto"
 
 # Zip the Tern plugins (nav, workspace, extrakto) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
 tern-zip out="tern-plugins.zip":
@@ -285,7 +285,7 @@ ci:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{ justfile_directory() }}"
-    for dir in tools/tests tern/extrakto/tests raycast/tests herdr-app/tests; do
+    for dir in tools/tests raycast/tests herdr-app/tests; do
         python3 -m unittest discover -s "$dir" -t "$dir"
     done
     "{{ just_executable() }}" lint-tools

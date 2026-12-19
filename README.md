@@ -33,11 +33,9 @@ update omp. Restart running sessions to pick up the new version.
   edge you can drag. Then it reloads Tern's plugins. From WSL it targets
   Windows Tern. Run `just tern-host` on every machine that runs panes, including
   WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
-  on `PATH`. When Windows Tern owns the panes, Extrakto runs its
-  helpers in the default WSL distro, which needs `python3` and Windows
-  `tern.exe` on its `PATH`. Reloading plugins makes Tern fall back to the
-  shortcuts it started with and does not apply `settings.json`, so the
-  workspace plugin runs **Reload settings** each time it loads. If a chord
+  on `PATH`. Reloading plugins makes Tern fall back to the shortcuts it started
+  with and does not apply `settings.json`, so the workspace plugin runs
+  **Reload settings** each time it loads. If a chord
   still runs an old action, run **Reload settings** yourself (`Ctrl+A` then
   `R`).
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
@@ -92,7 +90,8 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+Shift+M` | Review, edit or delete pending comments. |
 | `Alt+S` / `Alt+Shift+S` | Deliver pending comments to the focused OMP chat: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
 | `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model, from the selection or a picked block. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
-| `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files, `Alt+U` runs Extrakto. |
+| `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files. |
+| `Alt+U` | Extrakto. Letters appear on the URLs, paths, quoted text and commit hashes on screen, or on the file paths of an OMP chat. Type a letter to copy. `Space` switches to pasting into the pane, `/` lists everything in the tab's last 2000 lines, `Esc` closes. |
 
 Within a folder, terminals sort by host label, then by tab order. A folder's
 color, order and collapsed state belong to the workspace plugin on that client.
