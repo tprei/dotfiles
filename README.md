@@ -37,7 +37,9 @@ update omp. Restart running sessions to pick up the new version.
   with and does not apply `settings.json`, so the workspace plugin runs
   **Reload settings** each time it loads. If a chord
   still runs an old action, run **Reload settings** yourself (`Ctrl+A` then
-  `R`).
+  `R`). From WSL, `just tern-keys` also copies [`wsl-pane.cmd`](tern/wsl-pane.cmd)
+  into `%APPDATA%\Tern` and makes it Tern's shell, so every new terminal runs
+  WSL and knows its Tern pane.
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
 
@@ -128,6 +130,10 @@ WSL, the advisor runs in that WSL distribution.
   `just windows-keyboard` to deploy the [Caps layer and workspace bar](windows/).
   If you used the old Caps remap, apply the [undo file](nvim/caps-to-escape-undo.reg)
   as administrator and reboot first.
+- `Caps+F` forks the OMP chat in Tern's focused pane into a right split. The
+  chat must run in a terminal opened after `just tern-keys` made
+  `wsl-pane.cmd` Tern's shell, and `just tern-host` must have linked
+  `tern-omp-fork` in WSL. A failure shows in the new pane.
 - For the Sofle, follow the [USB backup and restore guide](keyboard/sofle/README.md).
 
 ## Usage reports and offload

@@ -218,14 +218,18 @@ function nav.fork(cx: WindowCx, pane: number?)
 		cx:toast("error", "Fork needs a docked pane", "Dock it first")
 		return
 	end
-	local source = tern.fs.read("fork.py")
-	local new = cx.layout:split(info.pane, "right", { command = fork_command(source) })
-	if new == nil then
-		cx:toast("error", "Fork split failed")
-		return
-	end
 	local last = rail.state.last
 	local seen = if last then last.seen[info.pane] else nil
+	local new: number?
+	if tern.runtime.os == "windows" and seen ~= nil and seen.host == "local" then
+		new = cx.layout:new_tab({ command = "tern-omp-fork " .. info.pane })
+	else
+		new = cx.layout:split(info.pane, "right", { command = fork_command(tern.fs.read("fork.py")) })
+	end
+	if new == nil then
+		cx:toast("error", "Fork could not open a pane")
+		return
+	end
 	if seen ~= nil then
 		store.set_lineage(store.pane_key(seen.host, new), seen.title)
 	end
