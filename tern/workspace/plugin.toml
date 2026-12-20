@@ -4,7 +4,7 @@ name = "Workspace"
 version = "0.2.0"
 description = "A custom sidebar of sessions and agents, with folders, attention, pins, annotations and fork."
 window = "window.luau"
-styles = ["workspace.css"]
+styles = ["workspace.css", "keys.css"]
 
 [ui.sidebar]
 entry = "sidebar.luau"
@@ -14,3 +14,6 @@ entry = "modal.luau"
 
 [ui.strip]
 entry = "strip.luau"
+
+[ui.keys]
+entry = "keys_ui.luau"

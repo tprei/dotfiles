@@ -1,6 +1,7 @@
 --!strict
 local snapshot = require("./snapshot")
 local pick = require("./pick")
+local runner = require("./runner")
 
 local COMMENTS_KEY = "comments"
 local MODAL_ID = "ws-notes"
@@ -326,20 +327,6 @@ local function save_note(cx: WindowCx, source: Quote, note: string)
 	cx:toast("success", "Comment saved", count_text(#comments) .. " pending · Alt+Shift+M to review")
 end
 
-local function advisor_command(): { string }
-	local script = tern.plugin.dir .. "/advisor.py"
-	local launch = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; exec python3 "$1"'
-	if tern.runtime.os == "windows" then
-		local path = string.gsub(string.gsub(script, "\\", "/"), "^//%?/UNC/", "//")
-		local distro, file = string.match(path, "^//wsl[^/]*/([^/]+)(/.*)$")
-		if distro and file then
-			return { "wsl.exe", "-d", distro, "--exec", "/bin/sh", "-lc", launch, "_", file }
-		end
-		return { "python3", script }
-	end
-	return { tern.getenv("SHELL") or "/bin/sh", "-lc", launch, "_", script }
-end
-
 local function clip_message(text: string): string
 	local message = trim(text)
 	local cut = utf8.offset(message, STDERR_CHARS + 1)
@@ -356,7 +343,7 @@ local function ask_advisor(cx: WindowCx, source: Quote, question: string): boole
 	end
 	local failure: string? = nil
 	local ok = xpcall(function()
-		tern.process.run(advisor_command(), {
+		tern.process.run(runner.command({}), {
 			stdin = "Question:\n" .. question .. "\n\nQuoted text:\n" .. source.quote .. "\n",
 			timeout_ms = ADVISOR_TIMEOUT_MS,
 		}, function(result: ProcessResult, next_cx: WindowCx?)

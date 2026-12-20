@@ -1,6 +1,16 @@
 --!strict
 export type Sub = { name: string, state: "working" | "waiting" | "done" | "failed", doing: string? }
-export type Reading = { ask: string?, subs: { Sub }, branch: string?, changes: string? }
+export type Option = { key: string, label: string, detail: string? }
+export type Question = { list: string, multi: boolean, options: { Option } }
+export type Reading = {
+	ask: string?,
+	subs: { Sub },
+	branch: string?,
+	changes: string?,
+	context: number?,
+	cost: number?,
+	question: Question?,
+}
 
 local omp = {}
 omp.roots = { "dock" }
@@ -119,11 +129,73 @@ local function add_fact(fact: TspNode, reading: Reading)
 	end
 end
 
+local function all_text(node: TspNode, parts: { string })
+	local text = prop(node, "text")
+	if type(text) == "string" then
+		table.insert(parts, text)
+	end
+	for _, piece in span_texts(prop(node, "spans")) do
+		table.insert(parts, piece)
+	end
+	local children = node.c
+	if children then
+		for _, child in children do
+			all_text(child, parts)
+		end
+	end
+end
+
+local function text_of(node: TspNode): string
+	local parts: { string } = {}
+	all_text(node, parts)
+	return table.concat(parts)
+end
+
+local function question_of(list: TspNode): Question
+	local question: Question = { list = list.id, multi = false, options = {} }
+	local children = list.c
+	if children == nil then
+		return question
+	end
+	for _, child in children do
+		local role = prop(child, "role")
+		if role == "omp.ask.check" then
+			question.multi = true
+		end
+		if role == "omp.ask.option" or role == "omp.ask.check" then
+			local key = string.match(child.id, "([^/]+)$")
+			local label = one_line(table.concat(span_texts(prop(child, "label"))))
+			if key ~= nil and label ~= nil then
+				table.insert(question.options, {
+					key = key,
+					label = label,
+					detail = one_line(table.concat(span_texts(prop(child, "detail")))),
+				})
+			end
+		end
+	end
+	return question
+end
+
 local function visit(node: TspNode, reading: Reading)
 	local role = prop(node, "role")
 	if role == "omp.ask.question" or role == "omp.approval.title" then
 		if reading.ask == nil then
 			reading.ask = text_prop(node)
+		end
+	elseif role == "omp.ask.options" then
+		if reading.question == nil then
+			reading.question = question_of(node)
+		end
+	elseif role == "omp.composer.context" then
+		local percent = string.match(text_of(node), "(%d+)%%")
+		if percent ~= nil then
+			reading.context = tonumber(percent)
+		end
+	elseif role == "omp.composer.usage" then
+		local dollars = string.match(text_of(node), "(%d+%.%d+)")
+		if dollars ~= nil then
+			reading.cost = tonumber(dollars)
 		end
 	elseif role == "omp.tray.card" then
 		add_card(node, reading.subs)

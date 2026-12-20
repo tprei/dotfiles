@@ -35,6 +35,8 @@ export type Item = {
 	folded: boolean,
 	hidden: boolean,
 	kids: Kids?,
+	context: number?,
+	cost: number?,
 }
 
 export type Group = {
@@ -257,6 +259,8 @@ local function agent_item(input: Input, ia: InputAgent, session: InputSession, h
 		preview = ia.preview,
 		subs = reading.subs,
 		fork_of = input.lineage[ia.key],
+		context = reading.context,
+		cost = reading.cost,
 		notes = input.notes[ia.pane] or 0,
 		pinned = input.pins[ia.key] == true,
 		depth = 0,
@@ -317,6 +321,17 @@ local function tally(node: Node, kids: Kids)
 		end
 		tally(child, kids)
 	end
+end
+
+local function spend(node: Node): number?
+	local total = node.item.cost
+	for _, child in ipairs(node.down) do
+		local below = spend(child)
+		if below ~= nil then
+			total = (total or 0) + below
+		end
+	end
+	return total
 end
 
 local function build(input: Input): (Rail, Order)
@@ -401,6 +416,7 @@ local function build(input: Input): (Rail, Order)
 					local kids: Kids = { total = 0, finished = 0, waiting = 0, working = 0, failed = 0 }
 					tally(node, kids)
 					item.kids = kids
+					item.cost = spend(node)
 					item.folded = key ~= nil and input.folded[key] == true
 				end
 				if item.hidden then

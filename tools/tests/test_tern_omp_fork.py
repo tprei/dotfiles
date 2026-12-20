@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
-SCRIPT = Path(__file__).resolve().parents[1] / ".local" / "bin" / "tern-omp-fork"
+SCRIPT = Path(__file__).resolve().parents[2] / "tern" / "workspace" / "fork.py"
 LOADER = importlib.machinery.SourceFileLoader("tern_omp_fork", str(SCRIPT))
 SPEC = importlib.util.spec_from_loader("tern_omp_fork", LOADER)
 tern_omp_fork = importlib.util.module_from_spec(SPEC)
@@ -56,6 +56,8 @@ def answers(listing_doc, inspection_doc):
     documents = {"ls": listing_doc, "inspect": inspection_doc}
 
     def run(command, **kwargs):
+        if command[1] == "move":
+            return completed(command)
         return completed(command, stdout=json.dumps(documents[command[1]]))
 
     return run
@@ -109,9 +111,15 @@ class ForkTests(unittest.TestCase):
     def fork(self, run, environ=DEFAULT_ENV, chdir_error=None, exec_error=None):
         events = []
         stderr = io.StringIO()
+
+        def record_tern(command, **kwargs):
+            if command[1] == "move":
+                events.append(("move", *command[2:]))
+            return run(command, **kwargs)
+
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.dict(os.environ, environ, clear=True))
-            tern = stack.enter_context(mock.patch("subprocess.run", side_effect=run))
+            tern = stack.enter_context(mock.patch("subprocess.run", side_effect=record_tern))
             stack.enter_context(mock.patch("os.chdir", side_effect=recorder(events, "chdir", chdir_error)))
             stack.enter_context(mock.patch("os.execvp", side_effect=recorder(events, "exec", exec_error)))
             stack.enter_context(contextlib.redirect_stderr(stderr))
@@ -128,7 +136,11 @@ class ForkTests(unittest.TestCase):
         self.assertEqual(outcome.stderr, "")
         self.assertEqual(
             outcome.events,
-            [("chdir", "/home/me/app"), ("exec", "omp", ["omp", "--fork", self.session])],
+            [
+                ("chdir", "/home/me/app"),
+                ("move", "9", "new-tab"),
+                ("exec", "omp", ["omp", "--fork", self.session]),
+            ],
         )
 
     def test_origin_without_a_cwd_keeps_the_current_directory(self):
@@ -136,7 +148,10 @@ class ForkTests(unittest.TestCase):
             answers(listing(row(leaf(5), leaf(9))), inspection(entry(5, omp_session_file=self.session)))
         )
         self.assertEqual(outcome.stderr, "")
-        self.assertEqual(outcome.events, [("exec", "omp", ["omp", "--fork", self.session])])
+        self.assertEqual(
+            outcome.events,
+            [("move", "9", "new-tab"), ("exec", "omp", ["omp", "--fork", self.session])],
+        )
 
     def test_tern_calls_drop_window_identity_and_keep_the_pane(self):
         environ = {
@@ -153,7 +168,11 @@ class ForkTests(unittest.TestCase):
         )
         self.assertEqual(
             [call.args[0] for call in outcome.runs],
-            [["tern", "ls", "--json"], ["tern", "inspect", "--json"]],
+            [
+                ["tern", "ls", "--json"],
+                ["tern", "inspect", "--json"],
+                ["tern", "move", "9", "new-tab"],
+            ],
         )
         for call in outcome.runs:
             self.assertEqual(
@@ -281,7 +300,53 @@ class ForkTests(unittest.TestCase):
             outcome.stderr,
             "tern-omp-fork: [Errno 2] No such file or directory: 'omp'\n",
         )
-        self.assertEqual(outcome.events, [("exec", "omp", ["omp", "--fork", self.session])])
+        self.assertEqual(
+            outcome.events,
+            [("move", "9", "new-tab"), ("exec", "omp", ["omp", "--fork", self.session])],
+        )
+
+    def test_pane_moves_to_a_new_tab_after_the_origin_session_is_resolved_and_before_exec(self):
+        outcome = self.fork(
+            answers(
+                listing(row(leaf(5), leaf(9))),
+                inspection(entry(5, omp_session_file=self.session, cwd="/home/me/app")),
+            )
+        )
+        self.assertEqual(
+            [call.args[0] for call in outcome.runs],
+            [
+                ["tern", "ls", "--json"],
+                ["tern", "inspect", "--json"],
+                ["tern", "move", "9", "new-tab"],
+            ],
+        )
+        self.assertEqual(
+            outcome.events,
+            [
+                ("chdir", "/home/me/app"),
+                ("move", "9", "new-tab"),
+                ("exec", "omp", ["omp", "--fork", self.session]),
+            ],
+        )
+
+    def test_failed_move_is_reported_and_omp_is_not_started(self):
+        answer = answers(
+            listing(row(leaf(5), leaf(9))),
+            inspection(entry(5, omp_session_file=self.session)),
+        )
+
+        def run(command, **kwargs):
+            if command[1] == "move":
+                return completed(command, returncode=1, stderr="no such block\n")
+            return answer(command, **kwargs)
+
+        outcome = self.fork(run)
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(
+            outcome.stderr,
+            "tern-omp-fork: `tern move 9 new-tab` exited 1: no such block\n",
+        )
+        self.assertEqual(outcome.events, [("move", "9", "new-tab")])
 
 
 if __name__ == "__main__":

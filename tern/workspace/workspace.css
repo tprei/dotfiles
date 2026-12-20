@@ -984,6 +984,88 @@
 		background: var(--ws-work);
 	}
 
+	& .use {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex: none;
+		color: var(--t3);
+		font-size: var(--ws-small);
+		font-variant-numeric: tabular-nums;
+	}
+
+	& .hints .use {
+		display: none;
+	}
+
+	& .cxb {
+		display: inline-flex;
+		width: 12px;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--l3);
+		overflow: hidden;
+	}
+
+	& .cxf {
+		display: block;
+		height: 100%;
+		background: var(--t3);
+	}
+
+	& .cx-0 {
+		width: 0%;
+	}
+
+	& .cx-1 {
+		width: 10%;
+	}
+
+	& .cx-2 {
+		width: 20%;
+	}
+
+	& .cx-3 {
+		width: 30%;
+	}
+
+	& .cx-4 {
+		width: 40%;
+	}
+
+	& .cx-5 {
+		width: 50%;
+	}
+
+	& .cx-6 {
+		width: 60%;
+	}
+
+	& .cx-7 {
+		width: 70%;
+	}
+
+	& .cx-8 {
+		width: 80%;
+	}
+
+	& .cx-9 {
+		width: 90%;
+	}
+
+	& .cx-10 {
+		width: 100%;
+	}
+
+	& .use.hot .cxf {
+		background: var(--ws-wait);
+	}
+
+	& .use.hot .up {
+		color: var(--ws-wait-ink);
+		font-weight: 600;
+	}
+
 	& .ksum {
 		display: flex;
 		align-items: center;

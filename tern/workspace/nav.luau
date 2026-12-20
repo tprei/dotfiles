@@ -196,6 +196,10 @@ function nav.back(cx: WindowCx)
 	state.back = nil
 end
 
+local function fork_command(source: string): string
+	return [[exec "$SHELL" -lic 'exec python3 -c "import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))"']]
+end
+
 function nav.fork(cx: WindowCx, pane: number?)
 	local info = if pane == nil then nil else cx.session:pane(pane)
 	if info == nil then
@@ -214,7 +218,8 @@ function nav.fork(cx: WindowCx, pane: number?)
 		cx:toast("error", "Fork needs a docked pane", "Dock it first")
 		return
 	end
-	local new = cx.layout:split(info.pane, "right", { command = 'exec "$SHELL" -lic tern-omp-fork' })
+	local source = tern.fs.read("fork.py")
+	local new = cx.layout:split(info.pane, "right", { command = fork_command(source) })
 	if new == nil then
 		cx:toast("error", "Fork split failed")
 		return

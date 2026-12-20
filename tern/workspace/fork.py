@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
+from __future__ import annotations
 
 import json
 import os
 import subprocess
 import sys
-from typing import Optional
 
 TIMEOUT = 30
 OMP = "omp"
@@ -22,11 +21,11 @@ def child_env() -> dict:
     }
 
 
-def tern_json(verb: str, env: dict) -> dict:
-    command = ["tern", verb, "--json"]
+def run_tern(args: list[str], env: dict) -> str:
+    command = ["tern", *args]
     shown = " ".join(command)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=TIMEOUT)
+        result = subprocess.run(command, capture_output=True, text=True, check=False, env=env, timeout=TIMEOUT)
     except subprocess.TimeoutExpired as error:
         raise ForkError(f"`{shown}` timed out after {TIMEOUT}s") from error
     except OSError as error:
@@ -35,8 +34,14 @@ def tern_json(verb: str, env: dict) -> dict:
         detail = result.stderr.strip()
         suffix = f": {detail}" if detail else ""
         raise ForkError(f"`{shown}` exited {result.returncode}{suffix}")
+    return result.stdout
+
+
+def tern_json(verb: str, env: dict) -> dict:
+    output = run_tern([verb, "--json"], env)
+    shown = f"tern {verb} --json"
     try:
-        decoded = json.loads(result.stdout)
+        decoded = json.loads(output)
     except json.JSONDecodeError as error:
         raise ForkError(f"`{shown}` printed invalid JSON: {error}") from error
     if not isinstance(decoded, dict):
@@ -54,7 +59,7 @@ def own_pane() -> int:
         raise ForkError(f"TERN_PANE is not a pane id: {value!r}") from error
 
 
-def split_origin(layout: dict, pane: int) -> Optional[int]:
+def split_origin(layout: dict, pane: int) -> int | None:
     if "Split" not in layout:
         return None
     split = layout["Split"]
@@ -76,7 +81,7 @@ def origin_pane(listing: dict, pane: int) -> int:
     raise ForkError(f"pane {pane} is not the right half of a split; run tern-omp-fork from a forked pane")
 
 
-def origin_session(inspection: dict, origin: int) -> tuple[str, Optional[str]]:
+def origin_session(inspection: dict, origin: int) -> tuple[str, str | None]:
     entries = [entry for entry in inspection["panes"] if entry["pane"] == origin]
     if not entries:
         raise ForkError(f"origin pane {origin} is missing from the daemon's pane list")
@@ -99,6 +104,7 @@ def main() -> int:
             raise ForkError(f"omp session file does not exist: {session_file}")
         if cwd is not None:
             os.chdir(cwd)
+        run_tern(["move", str(pane), "new-tab"], env)
         os.execvp(OMP, [OMP, "--fork", session_file])
     except (ForkError, OSError) as error:
         print(f"tern-omp-fork: {error}", file=sys.stderr)

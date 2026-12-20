@@ -35,6 +35,8 @@ type Item = {
 	folded: boolean,
 	hidden: boolean,
 	kids: Kids?,
+	context: number?,
+	cost: number?,
 }
 
 type Group = {
@@ -658,6 +660,7 @@ local function details(p: Pass, a: Item, key: string)
 end
 
 local KID_SEGMENTS = 6
+local HOT_CONTEXT = 80
 local GUIDE_LEVELS = 2
 
 local function plural(n: number, one: string, many: string): string
@@ -667,7 +670,6 @@ end
 local function rollup(p: Pass, key: string, l1: string, kids: Kids)
 	local said = kids.finished .. " of " .. plural(kids.total, "agent", "agents") .. " finished"
 	local k = el(p, key .. "/kids", l1, "span", { class = "kids", attrs = { title = said } })
-	label(p, k .. "/n", k, "kn", kids.finished .. "/" .. kids.total)
 	local bar = el(p, k .. "/bar", k, "span", { class = "kbar" })
 	local parts: { { name: string, n: number } } = {
 		{ name = "finished", n = kids.finished },
@@ -683,6 +685,46 @@ local function rollup(p: Pass, key: string, l1: string, kids: Kids)
 			index += 1
 			el(p, bar .. "/" .. index, bar, "span", { class = "ks ks-" .. part.name })
 		end
+	end
+end
+
+local function money(cost: number): string
+	if cost >= 9.95 then
+		return string.format("$%.0f", cost)
+	end
+	return string.format("$%.1f", cost)
+end
+
+local function exact(cost: number): string
+	return string.format("$%.2f", cost)
+end
+
+local function usage(p: Pass, key: string, l1: string, a: Item)
+	local cost, context = a.cost, a.context
+	if cost == nil and context == nil then
+		return
+	end
+	local hot = context ~= nil and context >= HOT_CONTEXT
+	local said: { string } = {}
+	if context ~= nil then
+		table.insert(said, "Context " .. context .. "% used")
+	end
+	if cost ~= nil then
+		table.insert(said, exact(cost) .. (if a.kids then " across this thread" else " this session"))
+	end
+	local u = el(p, key .. "/use", l1, "span", {
+		class = if hot then "use hot" else "use",
+		attrs = { title = table.concat(said, ", ") },
+	})
+	if cost ~= nil then
+		label(p, u .. "/c", u, "uc", money(cost))
+	end
+	if context ~= nil then
+		if hot then
+			label(p, u .. "/p", u, "up", context .. "%")
+		end
+		local bar = el(p, u .. "/b", u, "span", { class = "cxb" })
+		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.floor(context / 10 + 0.5) })
 	end
 end
 
@@ -714,6 +756,9 @@ local function agentContent(p: Pass, a: Item, key: string, l1: string)
 		if a.folded and open then
 			threadSummary(p, key, kids)
 		end
+	end
+	if open then
+		usage(p, key, l1, a)
 	end
 	local n = #a.subs
 	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then

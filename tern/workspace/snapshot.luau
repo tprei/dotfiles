@@ -113,7 +113,7 @@ local function derived_title(cx: WindowCx, agent: AgentBlock): string?
 	return nil
 end
 
-local function agent_title(cx: WindowCx, agent: AgentBlock, pane: PaneInfo?, tab_name: string?): string?
+local function agent_title(cx: WindowCx, agent: AgentBlock, pane: PaneInfo?, tab_name: string?, reachable: boolean): string?
 	if tab_name ~= nil and tab_name ~= "" then
 		return tab_name
 	end
@@ -129,11 +129,11 @@ local function agent_title(cx: WindowCx, agent: AgentBlock, pane: PaneInfo?, tab
 	end
 	local raw = if pane ~= nil then pane.title else ""
 	local cached = titles[agent.pane]
-	if cached == nil or cached.raw ~= raw or stale[agent.pane] then
+	if reachable and (cached == nil or cached.raw ~= raw or stale[agent.pane]) then
 		cached = { raw = raw, title = derived_title(cx, agent) }
 		titles[agent.pane] = cached
 	end
-	return cached.title
+	return if cached then cached.title else nil
 end
 
 local function refresh(cx: WindowCx, agent: AgentBlock)
@@ -167,7 +167,12 @@ local function prune<T>(entries: { [number]: T }, by_pane: { [number]: AgentBloc
 	end
 end
 
-local function refresh_readings(cx: WindowCx, list: { AgentBlock }, by_pane: { [number]: AgentBlock })
+local function refresh_readings(
+	cx: WindowCx,
+	list: { AgentBlock },
+	by_pane: { [number]: AgentBlock },
+	reachable: { [number]: boolean }
+)
 	local budget = 2
 	local refreshed: { [number]: boolean } = {}
 	local stale_panes: { number } = {}
@@ -179,7 +184,7 @@ local function refresh_readings(cx: WindowCx, list: { AgentBlock }, by_pane: { [
 		local agent = by_pane[pane]
 		if agent.state == "exited" then
 			stale[pane] = nil
-		elseif budget > 0 then
+		elseif budget > 0 and reachable[pane] then
 			refresh(cx, agent)
 			refreshed[pane] = true
 			budget -= 1
@@ -192,7 +197,7 @@ local function refresh_readings(cx: WindowCx, list: { AgentBlock }, by_pane: { [
 		end
 		local index = ((start + step - 1) % #list) + 1
 		local agent = list[index]
-		if agent.state ~= "exited" and refreshed[agent.pane] == nil then
+		if agent.state ~= "exited" and refreshed[agent.pane] == nil and reachable[agent.pane] then
 			refresh(cx, agent)
 			refreshed[agent.pane] = true
 			cursor = index
@@ -274,6 +279,7 @@ function snapshot.gather(cx: WindowCx): Snapshot
 
 	local agents: { model.InputAgent } = {}
 	local seen: { [number]: Seen } = {}
+	local reachable: { [number]: boolean } = {}
 	for _, agent in list do
 		local tab_id = cx.session:tab_of(agent.pane)
 		local tab = if tab_id == nil then nil else tabs_by_id[tab_id]
@@ -283,7 +289,9 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			local key = store.pane_key(host_key, agent.pane)
 			local place = if agent.cwd == "" then nil else basename(agent.cwd)
 			local tab_name = if tab_agents[tab.id] == 1 then tab.name else nil
-			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab_name) or place or "agent"
+			local connected = host.state == "connected"
+			reachable[agent.pane] = connected
+			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab_name, connected) or place or "agent"
 			table.insert(agents, {
 				pane = agent.pane,
 				key = key,
@@ -305,7 +313,7 @@ function snapshot.gather(cx: WindowCx): Snapshot
 		end
 	end
 
-	refresh_readings(cx, list, by_pane)
+	refresh_readings(cx, list, by_pane, reachable)
 	for _, input in agents do
 		input.reading = readings[input.pane]
 	end

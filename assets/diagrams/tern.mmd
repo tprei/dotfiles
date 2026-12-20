@@ -1,7 +1,7 @@
 flowchart TB
   repo["dotfiles checkout"]
   repo -- "just tern-keys" --> window["Window machine: plugins, keys.json, Gruvbox, sidebar"]
-  repo -- "just tern-host" --> hosts["Every pane host, incl. WSL: tern-omp-fork (needs tern, python3, omp on PATH)"]
+  hosts["Every pane host, incl. WSL: needs only tern, python3, omp on PATH"]
   repo -- "just tern-zip" --> phone["iPhone: Files › Tern › Plugins"]
   hosts -- "sessions and agents" --> window
   window -- "then" --> reload["In Tern: 1. Reload plugins, 2. Reload settings"]
