@@ -5,9 +5,12 @@ local runner = require("./runner")
 
 type Target = { pane: number, title: string, folder: string }
 type Hit = { pane: number, title: string, role: string, snippet: string }
+export type Scan = { target: Target, messages: { AgentMessage }, index: number, hits: { Hit }, total: number }
 
 local PER_AGENT = 3
 local SNIPPET_CHARS = 90
+local WINDOW_BYTES = 240
+local SLICE_SECONDS = 0.015
 local SCAN_MESSAGES = 200
 local CATALOG_MESSAGES = 40
 local CATALOG_CHARS = 300
@@ -56,7 +59,7 @@ function search.snippet(text: string, at: number, length: number): string
 end
 
 local function clip(text: string, chars: number): string
-	local flat = squash(text)
+	local flat = squash(string.sub(text, 1, chars * 8))
 	local cut = utf8.offset(flat, chars + 1)
 	if cut == nil then
 		return flat
@@ -115,26 +118,50 @@ local function go(cx: WindowCx, items: { PickItem }, placeholder: string)
 		end)
 end
 
-function search.scan(messages: { AgentMessage }, target: Target, needle: string): ({ Hit }, number)
-	local hits: { Hit } = {}
-	local total = 0
-	for index = #messages, 1, -1 do
-		local message = messages[index]
-		local flat = squash(message.text)
-		local at = string.find(string.lower(flat), needle, 1, true)
-		if at ~= nil then
-			total += 1
+function search.begin(target: Target, messages: { AgentMessage }): Scan
+	return { target = target, messages = messages, index = #messages, hits = {}, total = 0 }
+end
+
+function search.scan(scan: Scan, needle: string, deadline: number): boolean
+	local target, hits = scan.target, scan.hits
+	while scan.index >= 1 do
+		if os.clock() >= deadline then
+			return false
+		end
+		local message = scan.messages[scan.index]
+		scan.index -= 1
+		local text = message.text
+		local found = string.find(string.lower(text), needle, 1, true)
+		if found ~= nil then
+			scan.total += 1
 			if #hits < PER_AGENT then
+				local from = math.max(1, found - WINDOW_BYTES)
+				local to = math.min(#text, found + #needle + WINDOW_BYTES)
+				while continuation(text, from) do
+					from += 1
+				end
+				while continuation(text, to + 1) do
+					to -= 1
+				end
+				local flat = squash(string.sub(text, from, to))
+				local at = string.find(string.lower(flat), needle, 1, true) or 1
+				local snippet = search.snippet(flat, at, #needle)
+				if from > 1 and string.sub(snippet, 1, #"…") ~= "…" then
+					snippet = "…" .. snippet
+				end
+				if to < #text and string.sub(snippet, -#"…") ~= "…" then
+					snippet ..= "…"
+				end
 				table.insert(hits, {
 					pane = target.pane,
 					title = target.title,
 					role = if message.role == "user" then "you" else "agent",
-					snippet = search.snippet(flat, at, #needle),
+					snippet = snippet,
 				})
 			end
 		end
 	end
-	return hits, total
+	return true
 end
 
 function search.text(cx: WindowCx)
@@ -149,23 +176,41 @@ function search.text(cx: WindowCx)
 		local needle = string.lower(query)
 		local items: { PickItem } = {}
 		local matches, chats = 0, 0
-		each(asked, targets(), 1, function(at: WindowCx, target: Target)
-			local hits, total = search.scan(at.agents:transcript(target.pane, { last = SCAN_MESSAGES }), target, needle)
-			if total > 0 then
-				matches += total
-				chats += 1
+		local list = targets()
+		local position = 1
+		local scan: Scan? = nil
+		local function step(at: WindowCx)
+			local running = scan
+			if running == nil then
+				local target = list[position]
+				if target == nil then
+					if #items == 0 then
+						at:toast("info", 'No chat mentions "' .. query .. '"')
+						return
+					end
+					local counted = matches .. (if matches == 1 then " match in " else " matches in ")
+					go(at, items, counted .. chats .. (if chats == 1 then " chat" else " chats") .. ' for "' .. query .. '"')
+					return
+				end
+				scan = search.begin(target, at.agents:transcript(target.pane, { last = SCAN_MESSAGES }))
+			elseif search.scan(running, needle, os.clock() + SLICE_SECONDS) then
+				if running.total > 0 then
+					matches += running.total
+					chats += 1
+				end
+				for _, hit in running.hits do
+					table.insert(items, { label = hit.snippet, detail = hit.role, group = hit.title, pane = hit.pane })
+				end
+				scan = nil
+				position += 1
 			end
-			for _, hit in hits do
-				table.insert(items, { label = hit.snippet, detail = hit.role, group = hit.title, pane = hit.pane })
-			end
-		end, function(done: WindowCx)
-			if #items == 0 then
-				done:toast("info", 'No chat mentions "' .. query .. '"')
-				return
-			end
-			local counted = matches .. (if matches == 1 then " match in " else " matches in ")
-			go(done, items, counted .. chats .. (if chats == 1 then " chat" else " chats") .. ' for "' .. query .. '"')
-		end)
+			tern.timer(0, function(next_cx: WindowCx?)
+				if next_cx ~= nil then
+					step(next_cx)
+				end
+			end)
+		end
+		step(asked)
 	end)
 end
 
