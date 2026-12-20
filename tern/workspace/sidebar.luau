@@ -757,9 +757,7 @@ local function agentContent(p: Pass, a: Item, key: string, l1: string)
 			threadSummary(p, key, kids)
 		end
 	end
-	if open then
-		usage(p, key, l1, a)
-	end
+	usage(p, key, l1, a)
 	local n = #a.subs
 	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
 		local marks = el(p, key .. "/marks", l1, "span", { class = "marks" })

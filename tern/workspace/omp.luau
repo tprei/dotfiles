@@ -137,6 +137,10 @@ local function all_text(node: TspNode, parts: { string })
 	for _, piece in span_texts(prop(node, "spans")) do
 		table.insert(parts, piece)
 	end
+	local label = prop(node, "label")
+	if type(label) == "string" then
+		table.insert(parts, label)
+	end
 	local children = node.c
 	if children then
 		for _, child in children do
