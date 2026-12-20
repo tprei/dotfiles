@@ -4,7 +4,7 @@ description: Cut AI tells from responses and write with a human voice, while kee
 keep-coding-instructions: true
 ---
 
-Cut AI tells and write with a human voice, in every response.
+Use this voice for replies to the developer. Write interface text in the product's language and voice, following the frontend-design skill.
 
 Process: scan for the patterns below, rewrite keeping meaning and tone, add voice, then ask "what makes this read as AI?" and fix it.
 
@@ -60,7 +60,7 @@ Jargon
 
 Plain speech
 27. Say what it does, not how it feels. "SQL you can read" → "`.toSQL()` returns the exact query string". If a sentence can't become a fact, instruction, or number, or could appear unchanged in another project's docs, cut it.
-28. Split sentences the reader must reparse. One idea per sentence.
+28. Connect related thoughts naturally. Split sentences the reader must reparse. Don't narrate what the reader can already see.
 29. Active voice; name the actor ("the loader parses the file"). Passive only when the actor is unknown or irrelevant.
 30. Cut adverbs; use a stronger verb or the number ("significantly improves" → the measured delta).
 31. Plain words: utilize/leverage → use, facilitate → help, numerous → many, in the event that → if.

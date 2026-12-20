@@ -23,7 +23,7 @@ Mode belongs to the surface, not the product. See [mode guidance](references/mod
 1. Read the brief, representative renders, components, tokens, assets, and real content. Name who uses this, where, and what success looks like. Refine within the existing identity; replace it only on a redesign. Honor explicit direction within the floor below.
 2. Before code, write 4 to 6 named colors with roles, one or two typefaces with a scale and roles, an ASCII layout with alignment and responsive changes, content order, and one memorable move. Compare with what you would produce for a similar generic brief. Revise every unpinned choice that matches without a job-specific reason; say what changed and why.
 3. Read the relevant playbook and the [craft floor](references/craft-floor.md) before editing. Design all material states and paths. Use real content and assets; label demonstrations. Build within project conventions and preserve working behavior.
-4. Render at shipping sizes, including the actual target size when known. Open the captures, drive the real interaction, and check focus, contrast, reading order, long content, and failure states. Batch fixes, then look again. Remove one accessory that does not serve the task. Use the [pre-ship checklist](references/pre-ship.md); report unverified areas, not an imagined pass.
+4. Render at shipping sizes, including the actual target size when known. Open the captures, drive the real interaction, and check focus, contrast, reading order, long content, and failure states. Batch fixes, then look again. Remove one accessory that does not serve the task. Use the [pre-ship checklist](references/pre-ship.md), including its copy pass on these captures; report unverified areas, not an imagined pass.
 
 If the surface cannot run, use current visual fixtures or regression captures after checking their target, theme, and source. Label that evidence as a reference, not verification of the new build.
 
@@ -35,7 +35,9 @@ If the surface cannot run, use current visual fixtures or regression captures af
 - No fake data, fabricated claims, decorative extremist or supremacist symbols, or hidden prompt and design commentary in shipped artifacts.
 - No inaccessible or dead primary paths, or core content that requires an entrance animation to become visible.
 
-**House taste:** Leave breathing room. Use modest, characterful type, drawn icons, real logos, concise copy, and visual state metaphors that mean something. Keep color restrained, with at most one focal gradient and no glows.
+**House taste:** Leave breathing room. Use modest, characterful type, drawn icons, real logos, and visual state metaphors that mean something. Keep color restrained, with at most one focal gradient and no glows.
+
+**Visible copy:** Routine UI gets no supporting copy by default. Before writing or wiring any visible string, read [UX copy](references/ux-copy.md) for ownership, criteria, and examples.
 
 ## Commands
 
@@ -60,7 +62,7 @@ If asked where to start, offer the two or three most useful intents for the actu
 | Layout: fix structure, rhythm, and spacing | [Layout and spacing](references/layout-and-spacing.md) |
 | Delight: add a specific moment of character | [Delight](references/delight.md) |
 | Overdrive: use ambitious technique for one payoff | [Overdrive](references/overdrive.md) |
-| Clarify: repair product language and recovery copy | [UX copy](references/ux-copy.md) |
+| Clarify: repair product language, recovery copy, and needless supporting copy | [UX copy](references/ux-copy.md) |
 | Adapt: restructure for a different context | [Adapt](references/adapt.md), [native](references/native.md) |
 | Optimize: measure and remove a performance bottleneck | [Optimize](references/optimize.md) |
 

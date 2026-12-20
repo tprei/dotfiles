@@ -2,7 +2,7 @@
 
 Includes modified guidance from Impeccable and Anthropic. See [sources](SOURCES.md).
 
-Read the entire path before editing strings. For each state decide the needed fact, next action, context that changes the decision, and tone appropriate to risk. Use the user's words rather than implementation terms. Write active verbs and sentence case. Establish one glossary and keep names stable across buttons, navigation, states, and announcements. Keep facts, price, legal meaning, and domain terms intact unless their owner changes them.
+Read the entire path before editing strings. The UI designer owns every visible string for every state; the implementer wires those strings and does not write or rewrite them. Product copy follows the product's locale and audience, not the assistant's engineering voice: write natural target-language sentences, not translated English structure. For each state decide the needed fact, next action, context that changes the decision, and tone appropriate to risk. Use the user's words rather than implementation terms. Write active verbs and sentence case. Establish one glossary and keep names stable across buttons, navigation, states, and announcements. Keep facts, price, legal meaning, and domain terms intact unless their owner changes them.
 
 | Situation | What to write |
 |---|---|
@@ -16,7 +16,20 @@ Read the entire path before editing strings. For each state decide the needed fa
 | Success | Confirm the actual result. Mention the next consequence only when it changes what the user should do. |
 | Help | Answer a real question at its point of need. Disclose uncommon detail on request; give links meaningful names out of context. |
 
-Use utility headings in tools: **Last sync**, **Filter orders**, or **Plan status**. Lead with the table or working task, not a greeting, feature tour, build tooling, or campaign text. One short supporting sentence only if it adds scope, behavior, freshness, or decision value. In Persuade one section explains, proves, deepens, or converts; remove repeats until more cuts would remove meaning. Avoid filler, vague buzzwords, rebuttal cadence more than once per page, and technical slash labels. Separate independent metadata with layout; reserve punctuation for language, supplied names, and real relationships. See the [catalog](slop-catalog.md) for checks.
+**Start routine UI without supporting copy.** What could someone reasonably get wrong here if this line disappeared? Check what they can already see. Try a familiar control, a clearer label or a better grouping first. Add help at the decision only if a specific risk or unfamiliar choice remains. Leave room empty rather than filling it with a subtitle or reassurance. Editorial content has a different job.
+
+Keep amounts, scope, consent, irreversible effects and recovery where people make the decision. Cut generic caveats and narration of visible selections, not material exceptions, required disclosures or accessible names. Keep the design rationale in the handoff. If two facts explain one choice, connect them naturally in the user's language.
+
+In tools, use utility headings such as **Last sync**, **Filter orders**, or **Plan status**. Lead with the table, form, or working task; cut greetings, feature tours, build tooling, and campaign text. In Persuade one section explains, proves, deepens, or converts; remove repeats until more cuts would remove meaning. Avoid filler, vague buzzwords, rebuttal cadence more than once per page, and technical slash labels. Separate independent metadata with layout; reserve punctuation for language, supplied names, and real relationships. See the [catalog](slop-catalog.md) for checks.
+
+**Examples (pt-BR)**
+
+- **Delete:** omit `Só muda a conta de Mari, Nanda e Bia` when the checked names are visible beside the amount. If confirmation happens elsewhere, show who pays there.
+- **Rewrite:** `A mais por pessoa selecionada` → `R$ 26,40 a mais por pessoa`. Distinguish an increase from a total.
+- **Move:** keep `Sua parte estimada` and put `Cerveja: não incluída` in the breakdown instead of a footnote when the exclusion matters. If someone can pay before the amount is final, say when it becomes final at that decision.
+- **Redesign:** show `20 cervejas` for a confirmed shared order. Keep the original quantities in receipt details. If different people shared each round, keep the rounds separate.
+- **Use the control:** replace `3 arquivos selecionados. Agora você pode baixar os arquivos selecionados.` with `Baixar 3 arquivos`.
+- **Keep help when needed:** if people confuse the two modes, try `Divida por unidade o que cada um pediu e por igual o que vocês compartilharam.`
 
 OpenAI's prompt guide discourages in-app explanations of features, keyboard shortcuts, styling, and operation; onboarding guidance allows contextual teaching. Keep routine chrome free of instructional commentary, but supply necessary labels, help at unusual decision points, discoverable shortcut reference, and [first-use guidance](onboard.md). Be plain and calm about payment, consent, deletion, blocked access, and data loss. Do not joke or add ritual apologies in place of recovery.
 

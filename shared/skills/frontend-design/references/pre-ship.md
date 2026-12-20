@@ -9,7 +9,8 @@ Inspect the delivered artifact, not the plan or the source alone. Render a narro
 - [ ] The first view communicates whose surface this is, the mode's job, subject, current context and the next useful action. A five-second skim of headings, labels and values works.
 - [ ] The initial lead is specific to the brief and its evidence or artifact, not a card-grid, huge-number, or filler-hero template. There is one dominant idea at a time. Every section has one job. Remove one unnecessary effect, container or string and see whether the hierarchy improves.
 - [ ] Claims, names, logos, images, dates, units, proofs, and charts are truthful. Label samples, partial figures, and stale/unknown values. Provide origin for assets and a text/data alternative where the output format needs it.
-- [ ] Buttons predict outcomes; errors identify the issue and recovery; labels, status and copy say each fact once. No throwaway taglines, prompt residue, redundant welcome, decorative punctuation, or forced slogan cadence.
+- [ ] Buttons predict outcomes; errors identify the issue and recovery. No throwaway taglines, prompt residue, decorative punctuation or forced slogan cadence.
+- [ ] Review the screenshot before the rationale. Cover each hint, subtitle and caveat in turn. Can someone still choose correctly and understand the consequences? Check [UX copy](ux-copy.md) and accessible names. For each finding quote the string, choose **delete, rewrite, move or redesign**, and name the effect on the task. Zero findings is valid. Recheck changed states in the next capture.
 
 ## Craft, access and state
 
