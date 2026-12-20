@@ -20,6 +20,12 @@ def fail(message: str) -> int:
 
 
 def main() -> int:
+    model, system_prompt, user_prompt = "@advisor", SYSTEM_PROMPT, REVIEW_PROMPT
+    if len(sys.argv) == 4:
+        model, system_prompt, user_prompt = sys.argv[1:]
+    elif len(sys.argv) != 1:
+        print("usage: advisor.py [MODEL SYSTEM_PROMPT USER_PROMPT]", file=sys.stderr)
+        return 2
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.abspath(tmp)
         config = os.path.join(root, "overlay.yml")
@@ -29,7 +35,7 @@ def main() -> int:
             "omp",
             "-p",
             "--model",
-            "@advisor",
+            model,
             "--no-session",
             "--no-tools",
             "--no-context-files",
@@ -44,8 +50,8 @@ def main() -> int:
             "--max-time",
             "2m",
             "--system-prompt",
-            SYSTEM_PROMPT,
-            REVIEW_PROMPT,
+            system_prompt,
+            user_prompt,
         ]
         try:
             proc = subprocess.run(argv, cwd=root, timeout=130, check=False)

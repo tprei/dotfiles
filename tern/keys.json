@@ -15,6 +15,8 @@
     "cmd+d": "text:\\x04",
     "cmd+shift+p": "unbind",
     "ctrl+shift+v": "paste",
+    "ctrl+c": ["copy", "text:\\x03"],
+    "ctrl+v": "paste",
 
     "ctrl+a>c": "new_tab",
     "ctrl+a>n": "next_tab",
@@ -115,6 +117,14 @@
     "alt+shift+r": "plugin.workspace.rename_folder",
     "alt+shift+x": "close_session",
     "alt+shift+w": "switch_session",
+    "alt+q": "plugin.workspace.questions",
+    "alt+b": "plugin.workspace.review_grid",
+    "alt+shift+a": "plugin.workspace.search_agents",
+    "alt+shift+q": "plugin.workspace.find_agent",
+    "alt+shift+i": "plugin.workspace.catch_up",
+    "alt+shift+v": "plugin.workspace.fold_thread",
+    "alt+f18": "plugin.workspace.alt_keys",
+    "f19": "plugin.workspace.alt_keys_hide",
 
     "ctrl+h": "plugin.nav.left",
     "ctrl+j": "plugin.nav.down",

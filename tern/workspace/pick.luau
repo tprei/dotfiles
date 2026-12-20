@@ -14,6 +14,7 @@ type State = {
 	typed: string,
 	ranging: boolean,
 	anchor: number?,
+	half: number,
 	done: (cx: WindowCx, picked: Picked) -> (),
 }
 
@@ -24,22 +25,27 @@ local MOUNT = "ws-pick"
 local SHEET = "pick"
 local MARK_SHEET = "pick-marks"
 local SCOPE = ".tn-pane.on"
-local LETTERS = "asdfghjklqwertyuiopzxcbnm"
+local LETTERS = "asfhlqwertyiopzxcbnm"
 local RANGE_KEY = "v"
 local MAX_BLOCKS = 240
 local MAX_NODES = 5000
 local MAX_DEPTH = 64
 local MAX_CHARS = 64000
 local SCROLL_LINES = 3
+local VIEW_NODES = 400
+local VIEW_DEPTH = 16
+local FALLBACK_ROWS = 24
 local PROBE_CHARS = 48
 local MIN_PROBE_BYTES = 12
 local BLOCK_KINDS: { [string]: boolean } = { md = true, tool = true, ansi = true, code = true, diff = true }
 local OUTPUT_KINDS: { [string]: boolean } = { ansi = true, code = true, diff = true }
-local SCROLL: { [string]: { action: string, times: number } } = {
+local SCROLL: { [string]: { action: string, times: number, half: boolean? } } = {
 	pgup = { action = "scroll_page_up", times = 1 },
 	pgdn = { action = "scroll_page_down", times = 1 },
 	up = { action = "scroll_line_up", times = SCROLL_LINES },
 	down = { action = "scroll_line_down", times = SCROLL_LINES },
+	half_up = { action = "scroll_line_up", times = 1, half = true },
+	half_down = { action = "scroll_line_down", times = 1, half = true },
 	top = { action = "scroll_top", times = 1 },
 	bottom = { action = "scroll_bottom", times = 1 },
 }
@@ -345,6 +351,30 @@ local function type_letter(cx: WindowCx, state: State, letter: string)
 	redraw(state)
 end
 
+local function terminal_rows(node: ViewNode): number?
+	if node.role == "MultilineTextInput" and type(node.value) == "string" and node.states ~= nil then
+		if table.find(node.states, "readonly") ~= nil then
+			local _, breaks = string.gsub(node.value, "\n", "")
+			return breaks + 1
+		end
+	end
+	if node.children then
+		for _, child in node.children do
+			local rows = terminal_rows(child)
+			if rows ~= nil then
+				return rows
+			end
+		end
+	end
+	return nil
+end
+
+local function half_page(cx: WindowCx, pane: number): number
+	local view = cx.session:view(pane, { nodes = VIEW_NODES, depth = VIEW_DEPTH })
+	local rows = if type(view) == "table" then terminal_rows(view) else nil
+	return math.max(1, (rows or FALLBACK_ROWS) // 2)
+end
+
 local function on_event(ev: StripEvent, cx: WindowCx)
 	local state = active
 	if state == nil then
@@ -369,7 +399,8 @@ local function on_event(ev: StripEvent, cx: WindowCx)
 	elseif ev.ev == "key" then
 		local scroll = SCROLL[ev.value]
 		if scroll ~= nil then
-			for _ = 1, scroll.times do
+			local times = if scroll.half then state.half else scroll.times
+			for _ = 1, times do
 				cx:action(scroll.action)
 			end
 		end
@@ -411,6 +442,7 @@ function pick.open(cx: WindowCx, pane: number, verb: string, done: (cx: WindowCx
 		typed = "",
 		ranging = false,
 		anchor = nil,
+		half = half_page(cx, pane),
 		done = done,
 	}
 	local spec: UiMount = {

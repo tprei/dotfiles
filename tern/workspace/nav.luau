@@ -196,6 +196,10 @@ function nav.back(cx: WindowCx)
 	state.back = nil
 end
 
+local function fork_command(source: string): string
+	return [[exec "$SHELL" -lic 'exec python3 -c "import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))"']]
+end
+
 function nav.fork(cx: WindowCx, pane: number?)
 	local info = if pane == nil then nil else cx.session:pane(pane)
 	if info == nil then
@@ -214,13 +218,18 @@ function nav.fork(cx: WindowCx, pane: number?)
 		cx:toast("error", "Fork needs a docked pane", "Dock it first")
 		return
 	end
-	local new = cx.layout:split(info.pane, "right", { command = 'exec "$SHELL" -lic tern-omp-fork' })
-	if new == nil then
-		cx:toast("error", "Fork split failed")
-		return
-	end
 	local last = rail.state.last
 	local seen = if last then last.seen[info.pane] else nil
+	local new: number?
+	if tern.runtime.os == "windows" and seen ~= nil and seen.host == "local" then
+		new = cx.layout:new_tab({ command = "tern-omp-fork " .. info.pane })
+	else
+		new = cx.layout:split(info.pane, "right", { command = fork_command(tern.fs.read("fork.py")) })
+	end
+	if new == nil then
+		cx:toast("error", "Fork could not open a pane")
+		return
+	end
 	if seen ~= nil then
 		store.set_lineage(store.pane_key(seen.host, new), seen.title)
 	end
@@ -235,6 +244,160 @@ function nav.toggle_pin(cx: WindowCx)
 		return
 	end
 	store.set_pin(seen.key, store.pins()[seen.key] ~= true)
+end
+
+type Peer = { key: string, title: string }
+
+local function peers_of(pane: number?): (string?, { Peer })
+	local last = rail.state.last
+	local list: { Peer } = {}
+	if last == nil or pane == nil then
+		return nil, list
+	end
+	local own_tab: number? = nil
+	local own_key: string? = nil
+	for _, agent in last.agents do
+		if agent.pane == pane then
+			own_tab = agent.tab
+			own_key = agent.key
+		end
+	end
+	if own_tab == nil then
+		return nil, list
+	end
+	local tabs: { [number]: boolean } = {}
+	for _, session in last.sessions do
+		local holds = false
+		for _, tab in session.tabs do
+			holds = holds or tab.id == own_tab
+		end
+		if holds then
+			for _, tab in session.tabs do
+				tabs[tab.id] = true
+			end
+		end
+	end
+	for _, agent in last.agents do
+		if agent.pane ~= pane and tabs[agent.tab] then
+			table.insert(list, { key = agent.key, title = agent.title })
+		end
+	end
+	return own_key, list
+end
+
+local function descends(threads: { [string]: string }, key: string, ancestor: string): boolean
+	local at: string? = threads[key]
+	local steps = 0
+	while at ~= nil and steps < 64 do
+		if at == ancestor then
+			return true
+		end
+		at = threads[at]
+		steps += 1
+	end
+	return false
+end
+
+function nav.set_parent(cx: WindowCx, pane: number?)
+	local key, peers = peers_of(pane)
+	if key == nil then
+		cx:toast("info", "Focus an agent to set its parent")
+		return
+	end
+	local threads = store.threads()
+	local items: { PickItem } = {}
+	if threads[key] ~= nil then
+		table.insert(items, { label = "No parent", parent = "" })
+	end
+	for _, peer in peers do
+		if not descends(threads, peer.key, key) then
+			table.insert(items, { label = peer.title, parent = peer.key, current = threads[key] == peer.key })
+		end
+	end
+	if #items == 0 then
+		if #peers == 0 then
+			cx:toast("info", "No other agent in this folder")
+		else
+			cx:toast("info", "Every other agent here is already under this one")
+		end
+		return
+	end
+	cx:pick({ items = items, placeholder = "Parent agent", action = "set parent" })
+		:next(function(result: PickItem?, _err: string?, picked: WindowCx?)
+			if result == nil or picked == nil then
+				return
+			end
+			local fresh = store.threads()
+			fresh[key] = if result.parent == "" then nil else result.parent
+			store.save_threads(fresh)
+			rail.sync(picked)
+		end)
+end
+
+function nav.adopt_peers(cx: WindowCx, pane: number?)
+	local key, peers = peers_of(pane)
+	if key == nil then
+		cx:toast("info", "Focus an agent to make it a parent")
+		return
+	end
+	local threads = store.threads()
+	local here: { [string]: boolean } = { [key] = true }
+	for _, peer in peers do
+		here[peer.key] = true
+	end
+	local adopted = 0
+	for _, peer in peers do
+		local parent = threads[peer.key]
+		if (parent == nil or not here[parent]) and not descends(threads, key, peer.key) then
+			threads[peer.key] = key
+			adopted += 1
+		end
+	end
+	if adopted == 0 then
+		cx:toast("info", "No agent to adopt", "Every other agent in this folder already has a parent")
+		return
+	end
+	store.save_threads(threads)
+end
+
+function nav.leave_thread(pane: number)
+	local key = peers_of(pane)
+	if key == nil then
+		return
+	end
+	local threads = store.threads()
+	if threads[key] ~= nil then
+		threads[key] = nil
+		store.save_threads(threads)
+	end
+end
+
+function nav.fold_thread(cx: WindowCx, pane: number?)
+	local key, peers = peers_of(pane)
+	if key == nil then
+		cx:toast("info", "Focus an agent to fold its thread")
+		return
+	end
+	local threads = store.threads()
+	local parent = threads[key]
+	local target: string? = nil
+	for _, peer in peers do
+		if threads[peer.key] == key then
+			target = key
+		end
+	end
+	if target == nil and parent ~= nil then
+		for _, peer in peers do
+			if peer.key == parent then
+				target = parent
+			end
+		end
+	end
+	if target == nil then
+		cx:toast("info", "This agent is not in a thread")
+		return
+	end
+	store.set_folded(target, store.folded()[target] ~= true)
 end
 
 function nav.toggle_fold(group_id: string)

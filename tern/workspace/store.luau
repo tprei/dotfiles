@@ -222,6 +222,57 @@ function store.set_lineage(key: string, title: string?)
 	tern.kv.set("lineage", lineage)
 end
 
+function store.threads(): { [string]: string }
+	return decode_map(tern.kv.get("threads"), decode_string)
+end
+
+function store.save_threads(threads: { [string]: string })
+	tern.kv.set("threads", threads)
+	local parents: { [string]: boolean } = {}
+	for _, parent in threads do
+		parents[parent] = true
+	end
+	local folded = store.folded()
+	local stale = false
+	for key in folded do
+		if not parents[key] then
+			folded[key] = nil
+			stale = true
+		end
+	end
+	if stale then
+		tern.kv.set("threads_folded", folded)
+	end
+end
+
+function store.folded(): { [string]: boolean }
+	return decode_map(tern.kv.get("threads_folded"), decode_true)
+end
+
+function store.set_folded(key: string, on: boolean)
+	local folded = store.folded()
+	if on then
+		folded[key] = true
+	else
+		folded[key] = nil
+	end
+	tern.kv.set("threads_folded", folded)
+end
+
+function store.forget_thread(key: string)
+	local threads = store.threads()
+	local changed = false
+	for child, parent in threads do
+		if child == key or parent == key then
+			threads[child] = nil
+			changed = true
+		end
+	end
+	if changed then
+		store.save_threads(threads)
+	end
+end
+
 function store.recent(): { RecentEntry }
 	return decode_list(tern.kv.get("recent"), decode_recent)
 end

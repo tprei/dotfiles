@@ -4,6 +4,7 @@ local store = require("./store")
 local snapshot = require("./snapshot")
 local notes = require("./notes")
 local takeover = require("./takeover")
+local ring = require("./ring")
 
 export type Back = { pane: number, title: string }
 export type State = {
@@ -224,6 +225,8 @@ function rail.sync(cx: WindowCx)
 		agents = snap.agents,
 		pins = store.pins(),
 		lineage = store.lineage(),
+		parents = store.threads(),
+		folded = store.folded(),
 		waits = state.waits,
 		unseen = state.unseen,
 		notes = notes.counts(),
@@ -239,6 +242,7 @@ function rail.sync(cx: WindowCx)
 	state.order = order
 	state.tab_marks = marks(snap)
 	state.folder = current_folder(built)
+	ring.sync(if state.folder then folders.colors[state.folder] else nil)
 	push(cx, built)
 	refresh_chrome(built)
 end
@@ -260,6 +264,7 @@ function rail.toggle(cx: WindowCx)
 end
 
 tern.on("unload", function()
+	ring.sync(nil)
 	tern.css("takeover", "")
 end)
 
