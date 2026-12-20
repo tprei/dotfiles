@@ -16,9 +16,9 @@ Read the entire path before editing strings. The UI designer owns every visible 
 | Success | Confirm the actual result. Mention the next consequence only when it changes what the user should do. |
 | Help | Answer a real question at its point of need. Disclose uncommon detail on request; give links meaningful names out of context. |
 
-**Start routine UI without supporting copy.** What could someone reasonably get wrong here if this line disappeared? Check what they can already see. Try a familiar control, a clearer label or a better grouping first. Add help at the decision only if a specific risk or unfamiliar choice remains. Leave room empty rather than filling it with a subtitle or reassurance. Editorial content has a different job.
+**Start routine UI without supporting copy.** What could someone reasonably get wrong here if this line disappeared? Check what they can already see. Try a familiar control, a clearer label or a better grouping first. Add help at the decision only if a specific risk or unfamiliar choice remains. Leave room empty rather than filling it with a subtitle or reassurance. Cutting a line changes the words only, so keep the padding, the control sizes and every avatar, count or icon that was there. Editorial content has a different job.
 
-Keep amounts, scope, consent, irreversible effects and recovery where people make the decision. Cut generic caveats and narration of visible selections, not material exceptions, required disclosures or accessible names. Keep the design rationale in the handoff. If two facts explain one choice, connect them naturally in the user's language.
+Keep amounts, scope, consent, irreversible effects and recovery where people make the decision. Cut generic caveats and narration of visible selections, not material exceptions, required disclosures or accessible names. Keep the design rationale in the handoff. If two facts explain one choice, connect them naturally in the user's language. A status word alone in a row has to say what it refers to, because someone reading `Não incluída` should not have to ask "in what?". When two forms are both correct, use the one people already see on that kind of product in that locale.
 
 In tools, use utility headings such as **Last sync**, **Filter orders**, or **Plan status**. Lead with the table, form, or working task; cut greetings, feature tours, build tooling, and campaign text. In Persuade one section explains, proves, deepens, or converts; remove repeats until more cuts would remove meaning. Avoid filler, vague buzzwords, rebuttal cadence more than once per page, and technical slash labels. Separate independent metadata with layout; reserve punctuation for language, supplied names, and real relationships. See the [catalog](slop-catalog.md) for checks.
 
@@ -26,7 +26,7 @@ In tools, use utility headings such as **Last sync**, **Filter orders**, or **Pl
 
 - **Delete:** omit `Só muda a conta de Mari, Nanda e Bia` when the checked names are visible beside the amount. If confirmation happens elsewhere, show who pays there.
 - **Rewrite:** `A mais por pessoa selecionada` → `R$ 26,40 a mais por pessoa`. Distinguish an increase from a total.
-- **Move:** keep `Sua parte estimada` and put `Cerveja: não incluída` in the breakdown instead of a footnote when the exclusion matters. If someone can pay before the amount is final, say when it becomes final at that decision.
+- **Move:** keep `Sua parte estimada` and put the exclusion in the breakdown as a row that names its cause, such as `Cerveja: você não marcou`, instead of a footnote. If someone can pay before the amount is final, say when it becomes final next to the amount, as in `Pode mudar até a sala fechar`.
 - **Redesign:** show `20 cervejas` for a confirmed shared order. Keep the original quantities in receipt details. If different people shared each round, keep the rounds separate.
 - **Use the control:** replace `3 arquivos selecionados. Agora você pode baixar os arquivos selecionados.` with `Baixar 3 arquivos`.
 - **Keep help when needed:** if people confuse the two modes, try `Divida por unidade o que cada um pediu e por igual o que vocês compartilharam.`
