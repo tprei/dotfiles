@@ -5,7 +5,7 @@ local pick = require("./pick")
 type Of = "source" | "drawn"
 type Node = { id: string, text: string, of: Of }
 type Pos = { node: number, pos: number }
-type Model = { mode: "normal" | "visual" | "line" | "search", query: string, hint: string, serial: number }
+type Model = { mode: "normal" | "visual" | "line" | "search", query: string, hint: string }
 type StripEvent = { key: string, ev: string, value: string, [string]: any }
 type Chord = { ctrl: boolean, alt: boolean, shift: boolean, key: string }
 
@@ -18,8 +18,9 @@ type State = {
 	searching: boolean,
 	query: string,
 	last_query: string,
-	serial: number,
 	hint: string,
+	shown: string,
+	selection_drawn: boolean,
 }
 
 local MOUNT = "ws-copy"
@@ -238,7 +239,11 @@ local function mode_of(state: State): "normal" | "visual" | "line" | "search"
 end
 
 local function model_of(state: State): Model
-	return { mode = mode_of(state), query = state.query, hint = state.hint, serial = state.serial }
+	return { mode = mode_of(state), query = state.query, hint = state.hint }
+end
+
+local function shown_key(model: Model): string
+	return model.mode .. "\0" .. model.query .. "\0" .. model.hint
 end
 
 local function ordered(a: Pos, b: Pos): (Pos, Pos)
@@ -281,9 +286,6 @@ local function span_text(state: State, ranges: { notes.Range }): string
 	return table.concat(parts, "\n\n")
 end
 
-local shown: string? = nil
-local selection_drawn = false
-
 local function draw(cx: WindowCx, state: State)
 	local node = state.nodes[state.at.node]
 	local from = state.at.pos
@@ -295,15 +297,15 @@ local function draw(cx: WindowCx, state: State)
 	local ranges = if state.anchor == nil then {} else span(state)
 	if #ranges > 0 then
 		cx.session:annotate(state.pane, { id = SELECTION, ranges = ranges, tone = "info", look = "highlight" })
-		selection_drawn = true
-	elseif selection_drawn then
+		state.selection_drawn = true
+	elseif state.selection_drawn then
 		cx.session:unannotate(state.pane, SELECTION)
-		selection_drawn = false
+		state.selection_drawn = false
 	end
 	local model = model_of(state)
-	local key = model.mode .. "\0" .. model.query .. "\0" .. model.hint .. "\0" .. tostring(model.serial)
-	if key ~= shown then
-		shown = key
+	local key = shown_key(model)
+	if key ~= state.shown then
+		state.shown = key
 		tern.ui.update(MOUNT, model)
 	end
 end
@@ -321,8 +323,6 @@ function copy.close(cx: WindowCx?)
 		return
 	end
 	active = nil
-	shown = nil
-	selection_drawn = false
 	tern.ui.unmount(MOUNT)
 	tern.css(CURSOR, "")
 	if cx ~= nil then
@@ -766,12 +766,18 @@ local function on_event(ev: StripEvent, cx: WindowCx)
 	end
 	if ev.ev == "key" then
 		on_key(cx, state, ev.value)
+	elseif ev.ev == "blur" then
+		active = nil
+		tern.ui.unmount(MOUNT)
+		tern.css(CURSOR, "")
+		clear(cx, state.pane)
 	end
 end
 
 local function on_closed(reason: "dismissed" | "detached" | "failed", detail: string?, cx: WindowCx)
 	local state = active
 	active = nil
+	tern.css(CURSOR, "")
 	if state ~= nil then
 		clear(cx, state.pane)
 	end
@@ -794,8 +800,7 @@ local function start_of(cx: WindowCx, pane: number, nodes: { Node }): Pos
 	return { node = #nodes, pos = 0 }
 end
 
-function copy.open(cx: WindowCx)
-	copy.close(cx)
+local function start(cx: WindowCx)
 	pick.close()
 	notes.leave(cx)
 	local pane = cx.session:focused()
@@ -817,9 +822,11 @@ function copy.open(cx: WindowCx)
 		searching = false,
 		query = "",
 		last_query = "",
-		serial = 0,
 		hint = "",
+		shown = "",
+		selection_drawn = false,
 	}
+	state.shown = shown_key(model_of(state))
 	local failure: string? = nil
 	local ok = xpcall(function()
 		tern.css(CURSOR, CURSOR_SHEET)
@@ -838,10 +845,18 @@ function copy.open(cx: WindowCx)
 		return
 	end
 	active = state
-	tern.timer(0, function(next_cx: WindowCx?)
-		if next_cx ~= nil and active == state then
-			state.serial += 1
-			draw(next_cx, state)
+	draw(cx, state)
+end
+
+function copy.open(cx: WindowCx)
+	if active == nil then
+		start(cx)
+		return
+	end
+	copy.close(cx)
+	tern.timer(0, function(next: WindowCx?)
+		if next ~= nil and active == nil then
+			start(next)
 		end
 	end)
 end

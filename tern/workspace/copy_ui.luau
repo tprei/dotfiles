@@ -1,7 +1,7 @@
 --!strict
 
 type Mode = "normal" | "visual" | "line" | "search"
-type CopyModel = { mode: Mode, query: string, hint: string, serial: number }
+type CopyModel = { mode: Mode, query: string, hint: string }
 
 local MODES: { [Mode]: { chip: string, name: string } } = {
 	normal = { chip = "COPY", name = "Copy mode" },
@@ -180,30 +180,28 @@ local function mount(ui: PaneUI, m: CopyModel)
 		end
 	end
 	ui.bind("strip", "keydown")
+	ui.bind("strip", "focusout")
 	current = nil
 	claimed = {}
 	show(ui, m)
-end
-
-local function update(ui: PaneUI, m: CopyModel)
-	local prior = current
-	show(ui, m)
-	if prior and m.serial ~= prior.serial then
-		ui.layer("wrap", "popover", { trap = "modal", focus = "strip" })
-	end
+	ui.after(0, function(later: PaneUI)
+		later.layer("wrap", "popover", { trap = "modal", focus = "strip" })
+	end)
 end
 
 local function event(ui: PaneUI, ev: PaneEvent)
 	if ev.key ~= "strip" and ev.key ~= "wrap" then
 		return
 	end
-	if ev.ev == "shortcut" and string.sub(ev.value, 1, 5) == "ctrl+" then
+	if ev.ev == "focusout" then
+		ui.send("strip", "blur", "")
+	elseif ev.ev == "shortcut" and string.sub(ev.value, 1, 5) == "ctrl+" then
 		ui.send("strip", "key", ev.value)
 	elseif ev.ev == "keydown" and not (ev.primary or ev.secondary or ev.alt) then
 		ui.send("strip", "key", (ev.shift and "shift+" or "") .. ev.value)
 	end
 end
 
-local program: PaneProgram<CopyModel> = { mount = mount, update = update, event = event }
+local program: PaneProgram<CopyModel> = { mount = mount, update = show, event = event }
 
 return program
