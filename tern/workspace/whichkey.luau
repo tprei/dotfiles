@@ -202,10 +202,11 @@ function whichkey.hide()
 end
 
 function whichkey.setup()
-	tern.command({ id = "alt_keys", title = "Show the alt shortcuts", run = whichkey.show })
+	tern.command({ id = "alt_keys", title = "Show the alt shortcuts", icon = "workspace-rail", run = whichkey.show })
 	tern.command({
 		id = "alt_keys_hide",
 		title = "Hide the alt shortcuts",
+		icon = "workspace-rail",
 		run = function(_cx: WindowCx)
 			whichkey.hide()
 		end,

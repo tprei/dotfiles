@@ -297,7 +297,7 @@ function search.describe(cx: WindowCx)
 				local stdin = "Description:\n" .. wanted .. "\n\nChats:\n" .. table.concat(entries, "\n\n") .. "\n"
 				local failure: string? = nil
 				local ok = xpcall(function()
-					tern.process.run(runner.command({ MODEL, SYSTEM_PROMPT, USER_PROMPT }), {
+					tern.process.run(runner.command("advisor.py", { MODEL, SYSTEM_PROMPT, USER_PROMPT }), {
 						stdin = stdin,
 						timeout_ms = FIND_TIMEOUT_MS,
 					}, function(result: ProcessResult, next_cx: WindowCx?)
@@ -335,8 +335,8 @@ function search.describe(cx: WindowCx)
 end
 
 function search.setup()
-	tern.command({ id = "search_agents", title = "Search every open chat", run = search.text })
-	tern.command({ id = "find_agent", title = "Find a chat from a description", run = search.describe })
+	tern.command({ id = "search_agents", title = "Search every open chat", icon = "workspace-rail", run = search.text })
+	tern.command({ id = "find_agent", title = "Find a chat from a description", icon = "workspace-rail", run = search.describe })
 end
 
 return search

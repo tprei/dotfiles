@@ -1,5 +1,6 @@
 --!strict
 local omp = require("./omp")
+local prs = require("./prs")
 
 export type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 export type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
@@ -21,7 +22,7 @@ export type Item = {
 	place: string?,
 	branch: string?,
 	changes: string?,
-	pr: string?,
+	stack: prs.Stack?,
 	since: number?,
 	ask: string?,
 	preview: string?,
@@ -77,7 +78,7 @@ export type Rail = {
 
 export type Order = { terminals: { string }, attention: { number } }
 
-export type InputTab = { id: number, title: string, busy: boolean, current: boolean }
+export type InputTab = { id: number, title: string, busy: boolean, current: boolean, stack: prs.Stack? }
 
 export type InputSession = {
 	id: number,
@@ -99,6 +100,7 @@ export type InputAgent = {
 	state: "idle" | "working" | "waiting_input" | "exited",
 	focused: boolean,
 	preview: string?,
+	stack: prs.Stack?,
 	reading: omp.Reading?,
 }
 
@@ -201,12 +203,8 @@ local function state_of(agent: InputAgent, unseen: { [number]: "done" | "failed"
 	return unseen[agent.pane] or "idle"
 end
 
-local function split_pr(title: string): (string, string?)
-	local name, digits = string.match(title, "^(.+) · #(%d+)$")
-	if name == nil or digits == nil then
-		return title, nil
-	end
-	return name, "#" .. digits
+local function split_pr(title: string): string
+	return string.match(title, "^(.+) · #%d+$") or title
 end
 
 local function term_item(session: InputSession, tab: InputTab, host: string): Item
@@ -219,6 +217,7 @@ local function term_item(session: InputSession, tab: InputTab, host: string): It
 		state = "idle",
 		busy = tab.busy,
 		focused = tab.current,
+		stack = tab.stack,
 		subs = {},
 		notes = 0,
 		pinned = false,
@@ -233,7 +232,7 @@ end
 local function agent_item(input: Input, ia: InputAgent, session: InputSession, host: string): Item
 	local state: State = state_of(ia, input.unseen)
 	local reading = ia.reading or EMPTY_READING
-	local title, pr = split_pr(ia.title)
+	local title = split_pr(ia.title)
 	local since: number? = nil
 	local ask: string? = nil
 	if state == "waiting" then
@@ -253,7 +252,7 @@ local function agent_item(input: Input, ia: InputAgent, session: InputSession, h
 		place = ia.place,
 		branch = reading.branch,
 		changes = reading.changes,
-		pr = pr,
+		stack = ia.stack,
 		since = since,
 		ask = ask,
 		preview = ia.preview,

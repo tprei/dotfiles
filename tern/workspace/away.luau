@@ -157,7 +157,7 @@ end
 
 function away.setup(questions: (cx: WindowCx) -> ())
 	open_questions = questions
-	tern.command({ id = "catch_up", title = "Show what agents did while you were away", run = away.open })
+	tern.command({ id = "catch_up", title = "Show what agents did while you were away", icon = "workspace-rail", run = away.open })
 end
 
 return away

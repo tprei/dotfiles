@@ -117,7 +117,7 @@ function grid.toggle(cx: WindowCx)
 end
 
 function grid.setup()
-	tern.command({ id = "review_grid", title = "Tile the agents that need you, or put the layout back", run = grid.toggle })
+	tern.command({ id = "review_grid", title = "Tile the agents that need you, or put the layout back", icon = "workspace-rail", run = grid.toggle })
 end
 
 return grid

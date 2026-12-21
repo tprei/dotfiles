@@ -12,21 +12,22 @@ type SwitchRow = {
 	current: boolean,
 }
 type KeyRow = { id: string, keys: string, label: string, group: string }
-type CommentRow = { id: string, quote: string, note: string, source: string, here: boolean }
 
 type SwitchModel = { view: "switch", rows: { SwitchRow } }
 type KeysModel = { view: "keys", rows: { KeyRow } }
-type ReviewModel = {
-	view: "review",
-	target: string?,
-	comments: { CommentRow },
+type ComposeModel = {
+	view: "compose",
+	quote: string,
+	source: string,
+	clipped: boolean,
+	advisor: boolean,
 	busy: boolean,
-	keys: { [string]: string },
+	note: string,
+	editing: boolean,
 }
-type ComposeModel = { view: "compose", quote: string, source: string, clipped: boolean, advisor: boolean, busy: boolean }
-type Modal = SwitchModel | KeysModel | ReviewModel | ComposeModel
+type Modal = SwitchModel | KeysModel | ComposeModel
 
-type Ev = "click" | "input" | "blur"
+type Ev = "click" | "input" | "keydown"
 
 type Props = {
 	class: string?,
@@ -35,7 +36,6 @@ type Props = {
 	on: { Ev }?,
 	svg: string?,
 	field: string?,
-	debounce: number?,
 	keys: { [string]: string }?,
 }
 
@@ -47,7 +47,6 @@ type Rec = {
 	binds: { [string]: boolean },
 	svg: string?,
 	field: string?,
-	debounce: number?,
 	keys: { [string]: string? },
 	kids: { string },
 }
@@ -60,7 +59,6 @@ type Pass = {
 	kids: { [string]: { string } },
 	born: { [string]: boolean },
 	clicks: { [string]: Click },
-	edits: { [string]: string },
 }
 
 local GLYPH: { [string]: string } = {
@@ -108,14 +106,13 @@ local ICONS: { [string]: string } = {
 	),
 	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
 	history = svg('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'),
-	trash = svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
 }
 
 local NONE: { [string]: string } = {}
 local NO_EVENTS: { Ev } = {}
 local CLICK: { Ev } = { "click" }
 local INPUT: { Ev } = { "input" }
-local INPUT_BLUR: { Ev } = { "input", "blur" }
+local NOTE_EVENTS: { Ev } = { "input", "keydown" }
 local EMPTY: { string } = {}
 local QUOTE_COLUMNS = 70
 local QUOTE_ROWS = 8
@@ -130,7 +127,6 @@ local LIST_KEYS: { [string]: string } = {
 local prev: { [string]: Rec } = {}
 local top: { string } = {}
 local clicks: { [string]: Click } = {}
-local edits: { [string]: string } = {}
 local current: Modal? = nil
 local shown = ""
 local query = ""
@@ -211,11 +207,6 @@ local function put(p: Pass, key: string, parent: string, tag: string, props: Pro
 	if value and value ~= rec.field then
 		rec.field = value
 		ui.field(key, value)
-	end
-	local wait = props.debounce
-	if wait and wait ~= rec.debounce then
-		rec.debounce = wait
-		ui.debounce(key, wait)
 	end
 	local claims = props.keys or NONE
 	for combo, action in claims do
@@ -536,116 +527,65 @@ local function busyLine(p: Pass, busy: boolean)
 	end
 end
 
-local function reviewView(p: Pass, m: ReviewModel)
-	local n = #m.comments
-	frame(p, "review", "notes", "Pending comments", if n > 0 then tostring(n) else nil)
-	local target = m.target
-	el(p, "wm/to", "wm", "div", { class = "target" })
-	if target then
-		label(p, "wm/to/l", "wm/to", "tl", "Sends to")
-		label(p, "wm/to/t", "wm/to", "tt", target)
-	else
-		label(p, "wm/to/l", "wm/to", "tl", "No OMP chat focused")
-	end
-	busyLine(p, m.busy)
-	el(p, "cms", "wm", "div", { class = "cms" })
-	for _, c in m.comments do
-		local key = "c:" .. c.id
-		el(p, key, "cms", "article", { class = "cm" .. (if c.here then " mine" else "") })
-		el(p, key .. "/h", key, "div", { class = "cm-h" })
-		bufo(p, key .. "/h/b", key .. "/h", "note")
-		label(p, key .. "/h/s", key .. "/h", "src", c.source)
-		if c.here then
-			label(p, key .. "/h/here", key .. "/h", "here", "this chat")
-		end
-		button(
-			p,
-			key .. "/drop",
-			key .. "/h",
-			"ghost small",
-			"Remove comment",
-			if m.busy then nil else { name = "drop", value = c.id }
-		)
-		icon(p, key .. "/drop/i", key .. "/drop", "trash")
-		label(p, key .. "/drop/l", key .. "/drop", "lbl", "Remove")
-		label(p, key .. "/q", key, "quote", c.quote)
-		local note = key .. "/n"
-		el(p, note, key, "textarea", {
-			class = "fld note",
-			field = c.note,
-			debounce = 400,
-			attrs = { rows = "2", placeholder = "Add a note", ["aria-label"] = "Note on " .. c.source },
-			on = INPUT_BLUR,
-		})
-		p.edits[note] = c.id
-	end
-	if n == 0 then
-		nothing(p, "cms", "No pending comments")
-	end
-	el(p, "wm/a", "wm", "footer", { class = "acts" })
-	local idle = not m.busy and n > 0
-	button(p, "clear", "wm/a", "ghost", "Clear all comments", if idle then { name = "clear", value = "" } else nil)
-	label(p, "clear/l", "clear", "lbl", "Clear all")
-	el(p, "wm/a/g", "wm/a", "span", { class = "grow" })
-	local ready = idle and target ~= nil
-	button(p, "paste", "wm/a", "ghost", "Paste to prompt", if ready then { name = "paste", value = "" } else nil)
-	label(p, "paste/l", "paste", "lbl", "Paste to prompt")
-	local paste_keys = m.keys.paste_comments
-	if paste_keys then
-		label(p, "paste/k", "paste", "kc", chord(paste_keys))
-	end
-	button(p, "send", "wm/a", "primary", "Send", if ready then { name = "send", value = "" } else nil)
-	bufo(p, "send/b", "send", "send")
-	label(p, "send/l", "send", "lbl", "Send")
-	local send_keys = m.keys.send_comments
-	if send_keys then
-		label(p, "send/k", "send", "kc", chord(send_keys))
-	end
-end
-
 local function composeView(p: Pass, m: ComposeModel)
-	frame(p, "compose", "compose", "Comment on the selection")
+	frame(p, "compose", "compose", if m.editing then "Edit comment" else "Comment on the selection")
 	label(p, "wm/src", "wm", "src", m.source)
-	local claims: { [string]: string } = { ["ctrl+enter"] = "save" }
+	local claims: { [string]: string } = { ["ctrl+enter"] = "save_paste" }
 	if m.advisor then
 		claims["ctrl+shift+enter"] = "ask"
 	end
-	label(p, "wm/qcap", "wm", "qcap", "Quote · trim it to the part you mean")
+	label(p, "wm/qcap", "wm", "qcap", "Quote")
 	el(p, "quote", "wm", "textarea", {
 		class = "fld quoted r" .. tostring(quoteRows(m.quote)),
 		field = quote_draft,
-		attrs = { rows = "5", ["aria-label"] = "Quoted text, trim it to what the comment is about" },
+		attrs = { rows = "5", ["aria-label"] = "Quote" },
 		on = INPUT,
 		keys = claims,
 	})
 	if m.clipped then
 		label(p, "wm/clip", "wm", "clip", "Shortened to fit")
 	end
+	local note_label = if m.advisor then "Comment or question" else "Comment"
+	el(p, "wm/ncap", "wm", "span", { class = "qcap ncap" })
+	label(p, "wm/ncap/l", "wm/ncap", "", note_label)
+	el(p, "wm/ncap/k", "wm/ncap", "span", {
+		text = "Shift+Enter for a new line",
+		attrs = { id = "compose-line-break" },
+	})
 	el(p, "note", "wm", "textarea", {
-		class = "fld note big",
+		class = "fld note big flush",
 		field = draft,
 		attrs = {
 			rows = "4",
-			placeholder = if m.advisor then "Your comment, or a question for the advisor" else "Your comment",
-			["aria-label"] = "Comment",
+			["aria-label"] = note_label,
+			["aria-describedby"] = "compose-line-break",
 		},
-		on = INPUT,
+		on = NOTE_EVENTS,
 		keys = claims,
 	})
 	busyLine(p, m.busy)
 	el(p, "wm/a", "wm", "footer", { class = "acts" })
-	el(p, "wm/a/g", "wm/a", "span", { class = "grow" })
 	if m.advisor then
 		button(p, "ask", "wm/a", "ghost", "Ask the advisor", if m.busy then nil else { name = "ask", value = draft })
 		bufo(p, "ask/b", "ask", "search")
 		label(p, "ask/l", "ask", "lbl", "Ask the advisor")
-		label(p, "ask/k", "ask", "kc", chord("ctrl+shift+enter"))
+		label(p, "ask/k", "ask", "kc", "Ctrl+Shift+Enter")
 	end
 	local savable = not m.busy and not blank(draft)
-	button(p, "save", "wm/a", "primary", "Save comment", if savable then { name = "save", value = draft } else nil)
+	button(
+		p,
+		"save_paste",
+		"wm/a",
+		"ghost",
+		"Save and paste",
+		if savable then { name = "save_paste", value = draft } else nil
+	)
+	label(p, "save_paste/l", "save_paste", "lbl", "Save and paste")
+	label(p, "save_paste/k", "save_paste", "kc", "Ctrl+Enter")
+	button(p, "save", "wm/a", "primary", "Save", if savable then { name = "save", value = draft } else nil)
 	bufo(p, "save/b", "save", "note")
 	label(p, "save/l", "save", "lbl", "Save")
-	label(p, "save/k", "save", "kc", chord("ctrl+enter"))
+	label(p, "save/k", "save", "kc", "Enter")
 end
 
 local function render(ui: PaneUI, m: Modal)
@@ -653,24 +593,21 @@ local function render(ui: PaneUI, m: Modal)
 	if fresh then
 		query = ""
 		pick = nil
-		draft = ""
+		draft = if m.view == "compose" then m.note else ""
 		quote_draft = if m.view == "compose" then m.quote else ""
 	end
 	shown = m.view
 	current = m
-	local p: Pass = { ui = ui, seen = {}, kids = {}, born = {}, clicks = {}, edits = {} }
+	local p: Pass = { ui = ui, seen = {}, kids = {}, born = {}, clicks = {} }
 	if m.view == "switch" then
 		switchView(p, m)
 	elseif m.view == "keys" then
 		keysView(p, m)
-	elseif m.view == "review" then
-		reviewView(p, m)
 	else
 		composeView(p, m)
 	end
 	settle(p)
 	clicks = p.clicks
-	edits = p.edits
 end
 
 local function mount(ui: PaneUI, m: Modal)
@@ -717,7 +654,7 @@ end
 local function activate(ui: PaneUI, key: string)
 	local c = clicks[key]
 	if c then
-		if c.name == "save" or c.name == "ask" then
+		if c.name == "save" or c.name == "save_paste" or c.name == "ask" then
 			ui.send("quote", "quote", quote_draft)
 		end
 		ui.send(key, c.name, c.value)
@@ -727,23 +664,12 @@ end
 local function event(ui: PaneUI, ev: PaneEvent)
 	local name = ev.ev
 	if name == "click" then
-		if ev.key == "clear" and clicks.clear then
-			ui.confirm("clear", {
-				title = "Clear all pending comments?",
-				message = "They are deleted without being sent.",
-				confirm = "Clear",
-				cancel = "Cancel",
-				destructive = true,
-				default = "cancel",
-			})
-		else
-			activate(ui, ev.key)
+		activate(ui, ev.key)
+	elseif name == "keydown" then
+		if ev.key == "note" and ev.value == "Enter" and not (ev.shift or ev.primary or ev.alt or ev.secondary) then
+			activate(ui, "save")
 		end
-	elseif name == "confirm" then
-		if ev.value == "confirm" then
-			activate(ui, "clear")
-		end
-	elseif name == "input" or name == "blur" then
+	elseif name == "input" then
 		local rec = prev[ev.key]
 		if rec then
 			rec.field = ev.value
@@ -757,11 +683,6 @@ local function event(ui: PaneUI, ev: PaneEvent)
 			redraw(ui)
 		elseif ev.key == "quote" then
 			quote_draft = ev.value
-		else
-			local id = edits[ev.key]
-			if id then
-				ui.send(ev.key, "edit", id .. "\t" .. ev.value)
-			end
 		end
 	elseif name == "shortcut" then
 		local action = ev.value
@@ -787,7 +708,6 @@ local program: PaneProgram<Modal> = {
 		prev = {}
 		top = {}
 		clicks = {}
-		edits = {}
 		current = nil
 		shown = ""
 		query = ""

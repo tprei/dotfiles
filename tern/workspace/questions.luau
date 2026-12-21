@@ -109,7 +109,7 @@ function questions.open(cx: WindowCx)
 end
 
 function questions.setup()
-	tern.command({ id = "questions", title = "Answer the agents waiting on you", run = questions.open })
+	tern.command({ id = "questions", title = "Answer the agents waiting on you", icon = "workspace-rail", run = questions.open })
 end
 
 return questions

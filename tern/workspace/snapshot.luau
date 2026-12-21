@@ -1,6 +1,7 @@
 --!strict
 local model = require("./model")
 local omp = require("./omp")
+local prs = require("./prs")
 local store = require("./store")
 
 export type Seen = { key: string, title: string, cwd: string, host: string, label: string }
@@ -219,6 +220,16 @@ function snapshot.gather(cx: WindowCx): Snapshot
 	local focused = cx.session:focused()
 	local focused_tab = if focused == nil then nil else cx.session:tab_of(focused)
 
+	local session_list = cx.sessions:list()
+	local session_hosts: { [number]: ManagedHost } = {}
+	for _, session in session_list do
+		local host = hosts_by_id[session.host]
+		if host ~= nil then
+			session_hosts[session.id] = host
+		end
+	end
+	local wanted: { string } = {}
+
 	local tabs = cx.session:tabs()
 	table.sort(tabs, function(a, b)
 		return a.position < b.position
@@ -234,20 +245,26 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			group = {}
 			input_tabs[tab.session] = group
 		end
+		local cwd = tab.cwd or ""
+		local host = session_hosts[tab.session]
+		local stack: prs.Stack? = nil
+		if host ~= nil and host.kind == "local" then
+			table.insert(wanted, cwd)
+			stack = prs.stack(cwd)
+		end
 		table.insert(group, {
 			id = tab.id,
 			title = tab.name or tab.title,
 			busy = tab.busy,
 			current = tab.id == focused_tab,
+			stack = stack,
 		})
 	end
 
 	local sessions: { model.InputSession } = {}
-	local session_hosts: { [number]: ManagedHost } = {}
-	for _, session in cx.sessions:list() do
-		local host = hosts_by_id[session.host]
+	for _, session in session_list do
+		local host = session_hosts[session.id]
 		if host ~= nil then
-			session_hosts[session.id] = host
 			table.insert(sessions, {
 				id = session.id,
 				name = session.name,
@@ -291,6 +308,11 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			local tab_name = if tab_agents[tab.id] == 1 then tab.name else nil
 			local connected = host.state == "connected"
 			reachable[agent.pane] = connected
+			local stack: prs.Stack? = nil
+			if host.kind == "local" then
+				table.insert(wanted, agent.cwd)
+				stack = prs.stack(agent.cwd)
+			end
 			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab_name, connected) or place or "agent"
 			table.insert(agents, {
 				pane = agent.pane,
@@ -302,6 +324,7 @@ function snapshot.gather(cx: WindowCx): Snapshot
 				state = agent.state,
 				focused = agent.pane == focused,
 				preview = if type(agent.last_message) == "string" then one_line(agent.last_message, 160) else nil,
+				stack = stack,
 			})
 			seen[agent.pane] = {
 				key = key,
@@ -317,6 +340,7 @@ function snapshot.gather(cx: WindowCx): Snapshot
 	for _, input in agents do
 		input.reading = readings[input.pane]
 	end
+	prs.want(cx, wanted)
 
 	return {
 		sessions = sessions,

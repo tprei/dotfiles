@@ -3,8 +3,12 @@ id = "workspace"
 name = "Workspace"
 version = "0.2.0"
 description = "A custom sidebar of sessions and agents, with folders, attention, pins, annotations and fork."
+icon = "workspace-rail"
 window = "window.luau"
-styles = ["workspace.css", "keys.css"]
+styles = ["workspace.css", "keys.css", "tray.css", "prs.css"]
+
+[icons]
+workspace-rail = "workspace-rail.svg"
 
 [ui.sidebar]
 entry = "sidebar.luau"
@@ -17,3 +21,12 @@ entry = "strip.luau"
 
 [ui.keys]
 entry = "keys_ui.luau"
+
+[ui.tray]
+entry = "tray.luau"
+
+[ui.copy]
+entry = "copy_ui.luau"
+
+[ui.checks]
+entry = "checks_ui.luau"

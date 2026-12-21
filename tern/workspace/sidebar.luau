@@ -7,6 +7,25 @@ type Link = "ok" | "connecting" | "stalled" | "down"
 type Sub = { name: string, state: "working" | "waiting" | "done" | "failed", doing: string? }
 type Kids = { total: number, finished: number, waiting: number, working: number, failed: number }
 
+type Check = { name: string, state: "pass" | "fail" | "running" | "skipped", url: string? }
+type Pr = {
+	number: number,
+	title: string,
+	url: string,
+	branch: string,
+	base: string,
+	state: "open" | "draft",
+	review: "approved" | "changes" | "pending" | "none",
+	ci: "pass" | "fail" | "running" | "none",
+	failed: number,
+	passed: number,
+	total: number,
+	unpushed: boolean,
+	current: boolean,
+	checks: { Check },
+}
+type Stack = { prs: { Pr }, ci: "pass" | "fail" | "running" | "none", label: string }
+
 type Item = {
 	id: string,
 	kind: "agent" | "term",
@@ -21,7 +40,7 @@ type Item = {
 	place: string?,
 	branch: string?,
 	changes: string?,
-	pr: string?,
+	stack: Stack?,
 	since: number?,
 	ask: string?,
 	preview: string?,
@@ -208,6 +227,11 @@ local ICONS: { [string]: string } = {
 	plus = svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
 	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
 	branch = svg('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
+	ci_fail = svg('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'),
+	ci_running = svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+	ci_pass = svg('<path d="m5 12 4 4L19 6"/>'),
+	ci_none = svg('<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>'),
+	unpushed = svg('<path d="M12 16V4m-5 5 5-5 5 5M5 19h14"/>'),
 	folder = svg(
 		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
 	),
@@ -603,7 +627,7 @@ local function pinned(p: Pass)
 end
 
 local function details(p: Pass, a: Item, key: string)
-	local code = a.branch ~= nil or a.pr ~= nil or a.changes ~= nil
+	local code = a.branch ~= nil or a.changes ~= nil
 	local run = a.model ~= nil or a.fork_of ~= nil or a.pinned or a.notes > 0
 	if code or run then
 		local m = el(p, key .. "/m", key, "span", { class = "meta" })
@@ -614,10 +638,6 @@ local function details(p: Pass, a: Item, key: string)
 				el(p, c .. "/b", c, "span", { class = "mb", attrs = { title = branch } })
 				icon(p, c .. "/b/i", c .. "/b", "branch")
 				label(p, c .. "/b/t", c .. "/b", "mt", branch)
-			end
-			local pr = a.pr
-			if pr then
-				label(p, c .. "/p", c, "mf", pr)
 			end
 			local changes = a.changes
 			if changes then
@@ -665,6 +685,49 @@ local GUIDE_LEVELS = 2
 
 local function plural(n: number, one: string, many: string): string
 	return n .. " " .. (if n == 1 then one else many)
+end
+
+local CI_TONE = { fail = "st-failed", running = "st-working", pass = "st-done", none = "st-idle" }
+local UNPUSHED = "Local commits not pushed"
+
+local function prChip(p: Pass, key: string, l1: string, item: Item, stack: Stack)
+	local count = #stack.prs
+	local unpushed = false
+	local failing = 0
+	for _, pr in stack.prs do
+		unpushed = unpushed or pr.unpushed
+		if pr.ci == "fail" then
+			failing += 1
+		end
+	end
+	local title = if count == 1 then "Pull request " .. stack.label else plural(count, "pull request", "pull requests")
+	if stack.ci == "fail" then
+		title ..= if count == 1 then ", checks failing" else ", " .. failing .. " failing"
+	elseif stack.ci == "running" then
+		title ..= ", checks running"
+	elseif stack.ci == "pass" then
+		title ..= ", checks passed"
+	else
+		title ..= ", no checks"
+	end
+	if unpushed then
+		title ..= ". " .. UNPUSHED
+	end
+	local chip = el(p, key .. "/prs", l1, "button", {
+		class = "pr-chip " .. CI_TONE[stack.ci],
+		attrs = { ["aria-label"] = title, ["aria-haspopup"] = "dialog", title = title },
+		on = CLICK,
+	})
+	p.clicks[chip] = { name = "prs", value = item.id }
+	icon(p, chip .. "/i", chip, "ci_" .. stack.ci, "pr-state")
+	label(p, chip .. "/label", chip, "pr-label", stack.label)
+	if unpushed then
+		local mark = el(p, chip .. "/unpushed", chip, "span", {
+			class = "pr-unpushed",
+			attrs = { title = UNPUSHED, ["aria-hidden"] = "true" },
+		})
+		icon(p, mark .. "/i", mark, "unpushed")
+	end
 end
 
 local function rollup(p: Pass, key: string, l1: string, kids: Kids)
@@ -880,6 +943,10 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 			el(p, key .. "/busy", l1, "span", { class = "dot busy-term", attrs = { title = "Busy" } })
 		end
 	end
+	local stack = item.stack
+	if stack then
+		prChip(p, key, l1, item, stack)
+	end
 	if p.model.hints and item.digit then
 		keycap(p, key .. "/d", l1, "terminal_" .. item.digit)
 	end
@@ -911,6 +978,20 @@ local function groupHead(p: Pass, g: Group, key: string)
 	if g.waiting > 0 then
 		said ..= ", " .. g.waiting .. " waiting"
 	end
+	local failing = 0
+	if g.collapsed then
+		for _, item in g.items do
+			local stack = item.stack
+			if stack and stack.ci == "fail" then
+				failing += 1
+			end
+		end
+	end
+	local failedTitle: string? = nil
+	if failing > 0 then
+		failedTitle = plural(failing, "terminal row", "terminal rows") .. " with failing checks"
+		said ..= ", " .. failedTitle
+	end
 	el(p, h, key, "button", {
 		class = "gtag",
 		attrs = {
@@ -928,6 +1009,13 @@ local function groupHead(p: Pass, g: Group, key: string)
 	label(p, h .. "/n", h, "gname", g.name)
 	if g.locked then
 		icon(p, h .. "/lock", h, "lock", "lock")
+	end
+	if failedTitle then
+		local mark = el(p, h .. "/ci", h, "span", {
+			class = "pr-folder",
+			attrs = { title = failedTitle, ["aria-hidden"] = "true" },
+		})
+		icon(p, mark .. "/i", mark, "ci_fail")
 	end
 	if shared then
 		local where = el(p, h .. "/host", h, "span", { class = "ghost", attrs = { ["aria-hidden"] = "true" } })
@@ -967,8 +1055,10 @@ local function groupBlock(p: Pass, g: Group)
 			local body = el(p, key .. "/items", key, "div", { class = "items" })
 			local l = key .. "/leak"
 			local said = leak.title .. ", needs you"
+			local shown: Item? = nil
 			for _, item in g.items do
 				if item.id == leak.id then
+					shown = item
 					if item.host ~= "" and mixed then
 						hostCaption(p, body, item)
 						said ..= ", " .. hostText(item)
@@ -984,6 +1074,12 @@ local function groupBlock(p: Pass, g: Group)
 			p.clicks[l] = { name = "open", value = leak.id }
 			local l1 = el(p, l .. "/1", l, "span", { class = "l1" })
 			titled(p, l, l1, leak.title)
+			if shown then
+				local stack = shown.stack
+				if stack then
+					prChip(p, l, l1, shown, stack)
+				end
+			end
 			slot(p, l .. "/s", l1, "waiting", leak.since)
 		end
 		return
@@ -1152,6 +1248,9 @@ local function menuRows(t: Target): { MenuRow | string }
 		table.insert(rows, { id = if pinned then "unpin" else "pin", label = if pinned then "Unpin" else "Pin", keys = keys.toggle_pin })
 		table.insert(rows, { id = "fork", label = "Fork", keys = keys.fork })
 		table.insert(rows, { id = "notes", label = "Comments…", keys = keys.comments })
+		if t.kind == "agent" then
+			table.insert(rows, { id = "review", label = "Review changes", keys = keys.review_changes })
+		end
 		table.insert(rows, "-")
 	end
 	if t.kind == "agent" then
@@ -1256,7 +1355,10 @@ local function event(ui: PaneUI, ev: PaneEvent)
 		else
 			local c = clicks[ev.key]
 			if c then
-				ui.send(ev.key, c.name, c.value)
+				local chip = ev.key .. "/prs"
+				if not (clicks[chip] and string.sub(ev.target, 1, #chip) == chip) then
+					ui.send(ev.key, c.name, c.value)
+				end
 			end
 		end
 	elseif name == "contextmenu" or (name == "shortcut" and ev.value == "menu") then

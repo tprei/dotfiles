@@ -12,6 +12,9 @@ local away = require("./away")
 local search = require("./search")
 local grid = require("./grid")
 local whichkey = require("./whichkey")
+local prs = require("./prs")
+local review = require("./review")
+require("./copy")
 
 local state = rail.state
 local POLL_MS = 1500
@@ -70,7 +73,10 @@ local function agent_act(cx: WindowCx, verb: string, pane: number)
 	elseif verb == "stop" then
 		cx.agents:stop(pane)
 	elseif verb == "notes" then
+		cx.layout:focus(pane)
 		notes.review(cx)
+	elseif verb == "review" then
+		review.open(cx, pane)
 	elseif verb == "move" then
 		folders.move(cx, { pane })
 	elseif verb == "rename" then
@@ -207,6 +213,9 @@ local rail_events: { [string]: (WindowCx, string) -> () } = {
 	end,
 	cmd = cmd_event,
 	resume = resume_entry,
+	prs = function(cx: WindowCx, value: string)
+		prs.open(cx, value)
+	end,
 }
 
 rail.on_event(function(ev: { ev: string, value: string }, cx: WindowCx)
@@ -287,12 +296,14 @@ for _, name in { "pane_created", "tab_created", "tab_closed", "session_ended", "
 end
 
 notes.changed(rail.sync)
+prs.changed(rail.sync)
 folders.changed(rail.sync)
 
 local function command(id: string, title: string, action: (cx: WindowCx) -> ())
 	tern.command({
 		id = id,
 		title = title,
+		icon = "workspace-rail",
 		run = function(cx: WindowCx)
 			action(cx)
 			rail.sync(cx)
@@ -303,6 +314,7 @@ end
 tern.command({
 	id = "overview",
 	title = "Show the folder overview",
+	icon = "workspace-rail",
 	run = function(cx: WindowCx)
 		rail.sync(cx)
 		open_switcher(cx)
@@ -312,6 +324,7 @@ tern.command({
 tern.command({
 	id = "shortcuts",
 	title = "Show keyboard shortcuts",
+	icon = "workspace-rail",
 	run = function(cx: WindowCx)
 		rail.sync(cx)
 		switcher.keys(cx)
@@ -372,6 +385,7 @@ end)
 tern.command({
 	id = "resume",
 	title = "Resume a recently closed conversation",
+	icon = "workspace-rail",
 	run = function(cx: WindowCx)
 		local entries = store.recent()
 		if #entries == 0 then

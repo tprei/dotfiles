@@ -1,8 +1,8 @@
 --!strict
 local runner = {}
 
-function runner.command(args: { string }): { string }
-	local script = tern.plugin.dir .. "/advisor.py"
+function runner.command(name: string, args: { string }): { string }
+	local script = tern.plugin.dir .. "/" .. name
 	local launch = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"; exec python3 "$@"'
 	local argv: { string }
 	if tern.runtime.os == "windows" then

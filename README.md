@@ -61,14 +61,16 @@ waiting agent is tinted red, shows
 how long it has waited since the sidebar saw it start, and shows its question.
 Working, done and failed agents show a Bufo at the right of their row; done
 stays until you visit it. Idle agents are dim. Only the focused agent shows its
-model, branch, pull request and subagents. A strip at the bottom has one Bufo
+model, branch and subagents. A row whose branch has an open pull request shows
+a chip with its number, or the size of its stack, and the state of its checks;
+click it for the stack's checks. A strip at the bottom has one Bufo
 per agent that is waiting, failed, done or working. `Alt+I` shows each row's
 digit and each control's chord. Click a recently closed conversation to open
 OMP's resume picker in its directory.
 
 The sidebar works with the pointer and touch, and the chords below are the
-keyboard controls. `Alt+W`, `Alt+I`, `Alt+M`, `Alt+Y` and `Alt+Shift+M` open
-panels that take the keyboard. To get Tern's native tab list back, run
+keyboard controls. `Alt+W`, `Alt+I`, `Alt+M`, `Alt+Y`, `Alt+Shift+Y` and
+`Alt+Shift+M` open panels that take the keyboard. To get Tern's native tab list back, run
 `plugin.workspace.toggle_rail` from the palette (`Alt+G`). Run it again to bring
 the sidebar back; the choice is kept across restarts.
 
@@ -88,9 +90,12 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+Shift+Z` | Collapse or expand the current folder. |
 | `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
 | `Alt+M` | Comment on the selected text. Without a selection in an OMP chat, every message, reply and visible tool call gets one or two letters in the margin: type them to quote that block. `V` then two blocks quotes the range, `Esc` leaves. `J`/`K` scroll three lines, `D`/`U` half a page, `G`/`Shift+G` jump to the top and bottom; `Ctrl+E`/`Ctrl+Y`, `Ctrl+D`/`Ctrl+U` and `Ctrl+F`/`Ctrl+B` work too. Trim the quote in the comment window to the part you mean. Blocks with a pending comment stay tinted. |
-| `Alt+Y` | Copy a block of the OMP chat, picked the same way. |
-| `Alt+Shift+M` | Review, edit or delete pending comments. |
-| `Alt+S` / `Alt+Shift+S` | Deliver pending comments to the focused OMP chat: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
+| `Alt+Y` | Copy mode for a chat: a cursor on the text, moved with `H`/`J`/`K`/`L`, `W`/`B`/`E`, `0`/`$`, `{`/`}` (previous / next block), `(`/`)` (sentence), `G`/`Shift+G`. `V` selects characters, `Shift+V` lines, `Y` or `Enter` copies, `C` comments on the selection, `/` searches and `N`/`Shift+N` repeat it, `Esc` leaves. `J`/`K` move by source line, so a wrapped paragraph is one line. The view does not follow the cursor: scroll with `Ctrl+D`/`Ctrl+U`, `Ctrl+E`/`Ctrl+Y`, `Ctrl+F`/`Ctrl+B`. It starts at the mouse selection when there is one, else at the newest message. |
+| `Alt+Shift+Y` | Copy a block of the OMP chat, picked like `Alt+M` without a selection. |
+| `Alt+Shift+M` | Focus the pending comments. The focused chat's comments show in a tray at the window's top right, and their text stays highlighted in the chat. In the tray: `J`/`K` select, `Enter` edits, `X` removes, `Shift+X` clears, `Ctrl+Enter` pastes them to the prompt, `Shift+Enter` sends, `Esc` leaves. In the comment window `Enter` saves, `Ctrl+Enter` saves and pastes, `Shift+Enter` adds a line. |
+| `Alt+S` / `Alt+Shift+S` | Deliver the focused chat's pending comments without opening the tray: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
+| `Ctrl+A` `D` | Review what a terminal's branch changed, in a block beside it: the diff against the pull request's base (trunk without one), uncommitted and untracked files included. `J`/`K` lines, `]`/`[` hunks, `N`/`P` files, `V` selects a range, `M` comments on it (the comment joins that agent's pending comments), `R` marks the file reviewed until it changes again, `Shift+R` reloads, `Q` closes. Also "Review changes" in an agent row's menu. |
+| `Ctrl+A` `Shift+P` | Checks for the focused terminal's pull request stack, base first: `J`/`K` select, `Enter` opens the pull request, `O` its failing check, `F` pastes a fix request into the agent's prompt, `Y` copies the link. |
 | `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model, from the selection or a picked block. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files. |
 | `Alt+U` | Extrakto. Letters appear on the URLs, paths, quoted text and commit hashes on screen; in an OMP chat they appear on inline code, links and code blocks. Type a letter to copy. `Space` switches to pasting into the pane, `/` lists everything in the tab's last 2000 lines, `Esc` or `Alt+U` again closes. The scroll keys of `Alt+M` work here and the letters follow. A letter keeps its text while new output arrives. |
@@ -98,7 +103,9 @@ the sidebar back; the choice is kept across restarts.
 Within a folder, terminals sort by host label, then by tab order. A folder's
 color, order and collapsed state belong to the workspace plugin on that client.
 Pending quotes and notes stay in the workspace plugin's data. When linked from
-WSL, the advisor runs in that WSL distribution.
+WSL, the advisor, the pull request lookup (`gh`) and the review's `git` run in
+that WSL distribution, so pull request chips and reviews cover this machine's
+terminals and not those of remote hosts.
 
 ## Desktop setup
 
