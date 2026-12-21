@@ -1,5 +1,6 @@
 --!strict
 local model = require("./model")
+local host_key = require("./hostkey")
 
 export type Folders = {
 	names: { string },
@@ -90,12 +91,7 @@ local function move_key<T>(map: { [string]: T }, old: string, new: string)
 	end
 end
 
-function store.host_key(host: ManagedHost): string
-	if host.kind == "local" then
-		return "local"
-	end
-	return host.address or string.lower(host.name)
-end
+store.host_key = host_key
 
 function store.pane_key(host_key: string, pane: number): string
 	return host_key .. "\0" .. pane

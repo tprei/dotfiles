@@ -88,6 +88,19 @@ tern-plugin:
         fi
     done
 
+# Copy the review block (tern/review) to a remote Tern host over SSH, so "Review changes" works on its terminals; reloads every attached host's plugins.
+tern-review-host address:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="{{ address }}"
+    target="${target%:*}"
+    rsync -a --delete "{{ justfile_directory() }}/tern/review/" "$target:.config/tern/plugins/review/"
+    if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+        tern.exe plugin reload
+    else
+        tern plugin reload
+    fi
+
 # Link tern-omp-fork into ~/.local/bin on a machine that runs panes.
 tern-host:
     #!/usr/bin/env bash

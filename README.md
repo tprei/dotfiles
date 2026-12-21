@@ -95,7 +95,7 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+Shift+M` | Focus the pending comments. The focused chat's comments show in a tray at the window's top right, and their text stays highlighted in the chat. In the tray: `J`/`K` select, `Enter` edits, `X` removes, `Shift+X` clears, `Ctrl+Enter` pastes them to the prompt, `Shift+Enter` sends, `Esc` leaves. In the comment window `Enter` saves, `Ctrl+Enter` saves and pastes, `Shift+Enter` adds a line. |
 | `Alt+S` / `Alt+Shift+S` | Deliver the focused chat's pending comments without opening the tray: paste or submit. It asks for confirmation when a comment's quote is not found in that chat. |
 | `Alt+D`, `Ctrl+A` `D` | Review what a terminal's branch changed, in a block beside it: the diff against the pull request's base (trunk without one), uncommitted and untracked files included. `J`/`K` lines, `]`/`[` hunks, `N`/`P` files, `V` selects a range, `M` comments on it (the comment joins that agent's pending comments), `R` marks the file reviewed until it changes again, `Shift+R` reloads, `Q` closes. Also "Review changes" in an agent row's menu. |
-| `Ctrl+A` `Shift+P` | Checks for the focused terminal's pull request stack, base first: `J`/`K` select, `Enter` opens the pull request, `O` its failing check, `F` pastes a fix request into the agent's prompt, `Y` copies the link. |
+| `Alt+P`, `Ctrl+A` `Shift+P` | Checks for the focused terminal's pull request stack, base first: `J`/`K` select, `Enter` opens the pull request, `O` its failing check, `F` pastes a fix request into the agent's prompt, `Y` copies the link. |
 | `Alt+A` | Send a quote and question to the window machine's OMP `@advisor` model, from the selection or a picked block. Its answer becomes a pending comment. Desktop Tern only; requires `python3` and `omp` on Tern's `PATH`. |
 | `Alt+I` | Search active shortcuts. `Alt+F` toggles the sidebar, `Alt+Shift+E` opens Files. |
 | `Alt+U` | Extrakto. Letters appear on the URLs, paths, quoted text and commit hashes on screen; in an OMP chat they appear on inline code, links and code blocks. Type a letter to copy. `Space` switches to pasting into the pane, `/` lists everything in the tab's last 2000 lines, `Esc` or `Alt+U` again closes. The scroll keys of `Alt+M` work here and the letters follow. A letter keeps its text while new output arrives. |
@@ -103,9 +103,11 @@ the sidebar back; the choice is kept across restarts.
 Within a folder, terminals sort by host label, then by tab order. A folder's
 color, order and collapsed state belong to the workspace plugin on that client.
 Pending quotes and notes stay in the workspace plugin's data. When linked from
-WSL, the advisor, the pull request lookup (`gh`) and the review's `git` run in
-that WSL distribution, so pull request chips and reviews cover this machine's
-terminals and not those of remote hosts.
+WSL, the advisor and this machine's pull request lookup (`gh`) run in that WSL
+distribution. For a remote host's terminals the lookup runs `gh` on that host
+over SSH, as the user in the host's Tern address, so it needs SSH access from
+this machine and `gh` signed in there. The review block runs on the terminal's
+own host: `just tern-review-host ADDRESS` copies it to a remote host.
 
 ## Desktop setup
 

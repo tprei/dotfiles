@@ -1,6 +1,7 @@
 --!strict
 local runner = require("./runner")
 local notes = require("./notes")
+local host_key = require("./hostkey")
 
 type CheckState = "pass" | "fail" | "running" | "skipped"
 type Ci = "pass" | "fail" | "running" | "none"
@@ -47,8 +48,11 @@ type MountEvent = {
 
 type MountHandler = (event: MountEvent, next: WindowCx) -> ()
 
+export type Want = { host: string, cwd: string }
+
 type Target = {
 	pane: number,
+	host: string,
 	cwd: string,
 	title: string,
 	agent: boolean,
@@ -91,10 +95,25 @@ local PR_STATES: { [string]: PrState } = {
 local prs = {}
 
 local answers: { [string]: Answer } = {}
-local watched: { [string]: boolean } = {}
 local listeners: { (cx: WindowCx) -> () } = {}
-local running = false
-local last_run: number? = nil
+local running: { [string]: boolean } = {}
+local last_run: { [string]: number } = {}
+local problems: { [string]: string } = {}
+
+local function key_of(host: string, cwd: string): string
+	return host .. "\0" .. cwd
+end
+
+local function problem_of(result: ProcessResult): string
+	if result.timed_out then
+		return "Timed out"
+	end
+	local last = "exit " .. result.status
+	for line in string.gmatch(result.stderr, "[^\r\n]+") do
+		last = line
+	end
+	return last
+end
 
 local function decode_string(value: any): string?
 	if type(value) == "string" then
@@ -232,12 +251,13 @@ local function decode_reply(result: ProcessResult, asked: { string }): { [string
 	return found
 end
 
-local function record(asked: { string }, found: { [string]: Stack? }?)
+local function record(host: string, asked: { string }, found: { [string]: Stack? }?)
 	for _, cwd in asked do
+		local key = key_of(host, cwd)
 		if found ~= nil then
-			answers[cwd] = { stack = found[cwd] }
-		elseif answers[cwd] == nil then
-			answers[cwd] = { stack = nil }
+			answers[key] = { stack = found[cwd] }
+		elseif answers[key] == nil then
+			answers[key] = { stack = nil }
 		end
 	end
 end
@@ -251,16 +271,28 @@ local function publish(cx: WindowCx?)
 	end
 end
 
-local function start(cx: WindowCx, asked: { string })
-	running = true
+local function start(cx: WindowCx, host: string, asked: { string })
+	local argv: { string }?
+	local stdin: string? = nil
+	if host == "local" then
+		argv = runner.command("prs.py", {})
+		stdin = tern.json.encode({ cwds = asked })
+	else
+		argv = runner.remote(host, "prs.py", asked)
+	end
+	if argv == nil then
+		problems[host] = "Link the Workspace plugin from WSL to read pull requests over SSH"
+		record(host, asked, nil)
+		return
+	end
+	running[host] = true
 	local failure: string? = nil
 	local ok = xpcall(function()
-		tern.process.run(runner.command("prs.py", {}), {
-			stdin = tern.json.encode({ cwds = asked }),
-			timeout_ms = TIMEOUT_MS,
-		}, function(result: ProcessResult, next: WindowCx?)
-			running = false
-			record(asked, decode_reply(result, asked))
+		tern.process.run(argv, { stdin = stdin, timeout_ms = TIMEOUT_MS }, function(result: ProcessResult, next: WindowCx?)
+			running[host] = nil
+			local found = decode_reply(result, asked)
+			problems[host] = if found == nil then problem_of(result) else nil
+			record(host, asked, found)
 			publish(next)
 		end)
 	end, function(e)
@@ -269,40 +301,47 @@ local function start(cx: WindowCx, asked: { string })
 	if ok then
 		return
 	end
-	running = false
-	record(asked, nil)
-	cx:toast("error", "Couldn't read pull requests", failure)
+	running[host] = nil
+	problems[host] = failure
+	record(host, asked, nil)
 	publish(cx)
 end
 
-function prs.want(cx: WindowCx, cwds: { string })
-	local asked: { string } = {}
-	watched = {}
-	for _, cwd in cwds do
-		if cwd ~= "" and watched[cwd] == nil then
-			watched[cwd] = true
-			table.insert(asked, cwd)
-		end
-	end
-	if running or #asked == 0 then
-		return
-	end
-	local missing = false
-	for _, cwd in asked do
-		if answers[cwd] == nil then
-			missing = true
+function prs.want(cx: WindowCx, wants: { Want })
+	local by_host: { [string]: { string } } = {}
+	local listed: { [string]: boolean } = {}
+	for _, want in wants do
+		local key = key_of(want.host, want.cwd)
+		if want.cwd ~= "" and listed[key] == nil then
+			listed[key] = true
+			local asked = by_host[want.host]
+			if asked == nil then
+				asked = {}
+				by_host[want.host] = asked
+			end
+			table.insert(asked, want.cwd)
 		end
 	end
 	local now = tern.now()
-	if not missing and last_run ~= nil and now - last_run < POLL_MS then
-		return
+	for host, asked in by_host do
+		if not running[host] then
+			local missing = false
+			for _, cwd in asked do
+				if answers[key_of(host, cwd)] == nil then
+					missing = true
+				end
+			end
+			local last = last_run[host]
+			if missing or last == nil or now - last >= POLL_MS then
+				last_run[host] = now
+				start(cx, host, asked)
+			end
+		end
 	end
-	last_run = now
-	start(cx, asked)
 end
 
-function prs.stack(cwd: string): Stack?
-	local answer = answers[cwd]
+function prs.stack(host: string, cwd: string): Stack?
+	local answer = answers[key_of(host, cwd)]
 	if answer == nil then
 		return nil
 	end
@@ -368,6 +407,28 @@ local function fix_text(stack: Stack): string?
 	return "Fix the failing CI on this stack from the base up: " .. table.concat(items, "; ")
 end
 
+local function host_of(cx: WindowCx, pane: number): string?
+	local tab_id = cx.session:tab_of(pane)
+	local session_id: number? = nil
+	for _, tab in cx.session:tabs() do
+		if tab.id == tab_id then
+			session_id = tab.session
+		end
+	end
+	local host_id: number? = nil
+	for _, session in cx.sessions:list() do
+		if session.id == session_id then
+			host_id = session.host
+		end
+	end
+	for _, host in cx.hosts:list() do
+		if host.id == host_id then
+			return host_key(host)
+		end
+	end
+	return nil
+end
+
 local function target_of(cx: WindowCx, row: string): Target?
 	local kind, digits = string.match(row, "^([at])(%d+)$")
 	local id = tonumber(digits)
@@ -376,11 +437,13 @@ local function target_of(cx: WindowCx, row: string): Target?
 	end
 	if kind == "a" then
 		local info = cx.session:pane(id)
-		if info == nil then
+		local host = host_of(cx, id)
+		if info == nil or host == nil then
 			return nil
 		end
 		return {
 			pane = info.pane,
+			host = host,
 			cwd = info.cwd or "",
 			title = info.title,
 			agent = info.kind == "agent",
@@ -389,8 +452,13 @@ local function target_of(cx: WindowCx, row: string): Target?
 	for _, tab in cx.session:tabs() do
 		if tab.id == id then
 			local info = cx.session:pane(tab.pane)
+			local host = host_of(cx, tab.pane)
+			if host == nil then
+				return nil
+			end
 			return {
 				pane = tab.pane,
+				host = host,
 				cwd = tab.cwd or "",
 				title = tab.name or tab.title,
 				agent = info ~= nil and info.kind == "agent",
@@ -470,13 +538,14 @@ function prs.open(cx: WindowCx, row: string)
 		return
 	end
 	notes.leave(cx)
-	if watched[target.cwd] == nil then
-		cx:toast("info", "Pull request status is only read for local terminals")
-		return
-	end
-	local answer = answers[target.cwd]
+	local answer = answers[key_of(target.host, target.cwd)]
 	if answer == nil then
 		cx:toast("info", "Pull request status is still loading")
+		return
+	end
+	local problem = problems[target.host]
+	if problem ~= nil then
+		cx:toast("error", "Couldn't read pull requests", problem)
 		return
 	end
 	local stack = answer.stack

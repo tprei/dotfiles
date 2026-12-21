@@ -195,7 +195,7 @@ def stacks_for(cwds: list[str]) -> dict[str, dict[str, Any] | None]:
 
 
 def main() -> int:
-    cwds = json.load(sys.stdin)["cwds"]
+    cwds = sys.argv[1:] or json.load(sys.stdin)["cwds"]
     print(json.dumps({"stacks": stacks_for(cwds)}))
     return 0
 

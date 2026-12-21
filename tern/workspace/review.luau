@@ -1,12 +1,11 @@
 --!strict
 local notes = require("./notes")
 local prs = require("./prs")
-local rail = require("./rail")
+local store = require("./store")
 
 local QUOTE_URL = "workspace://quote?"
 local BLOCK_KIND = "review.diff"
 local REF = "^review:(%d+):(.+):(%-?%d+)$"
-local LOCAL_ONLY = "Review runs on this machine's terminals only"
 
 local review = {}
 
@@ -80,25 +79,16 @@ function review.open(cx: WindowCx, pane: number)
 	if info == nil then
 		return
 	end
-	local last = rail.state.last
-	local seen = if last == nil then nil else last.seen[pane]
-	if seen ~= nil and seen.host ~= "local" then
-		cx:toast("info", LOCAL_ONLY)
-		return
-	end
 	notes.leave(cx)
 	cx.layout:focus(pane)
-	if cx.hosts:current().kind ~= "local" then
-		cx:toast("info", LOCAL_ONLY)
-		return
-	end
+	local host = cx.hosts:current()
 	local cwd = info.cwd or ""
 	if cwd == "" then
 		cx:toast("info", "This terminal has no folder yet")
 		return
 	end
 	local base = ""
-	local stack = prs.stack(cwd)
+	local stack = prs.stack(store.host_key(host), cwd)
 	if stack ~= nil then
 		for _, pr in stack.prs do
 			if pr.current then
@@ -108,7 +98,11 @@ function review.open(cx: WindowCx, pane: number)
 	end
 	local block = cx:new_block(BLOCK_KIND, { cwd, tostring(pane), base, info.title }, "beside")
 	if block == nil then
-		cx:toast("error", "The review block isn't available", "Run just tern-plugin, then reload plugins")
+		if host.kind == "local" then
+			cx:toast("error", "The review block isn't available", "Run just tern-plugin, then reload plugins")
+		else
+			cx:toast("error", "Review isn't installed on " .. host.name, "Run just tern-review-host " .. (host.address or host.name))
+		end
 		return
 	end
 	notes.link(cx, block, pane)

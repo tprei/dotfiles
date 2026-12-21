@@ -24,7 +24,6 @@ type State = {
 
 local MOUNT = "ws-copy"
 local CURSOR = "ws-copy-cursor"
-local CURSOR_LINE = "ws-copy-cursor-line"
 local CURSOR_SHEET = [[
 .tn-pane .sf-note-mark[data-tone="pending"] {
 	background-color: color-mix(in srgb, var(--warning, #ffb347) 50%, transparent) !important;
@@ -282,6 +281,9 @@ local function span_text(state: State, ranges: { notes.Range }): string
 	return table.concat(parts, "\n\n")
 end
 
+local shown: string? = nil
+local selection_drawn = false
+
 local function draw(cx: WindowCx, state: State)
 	local node = state.nodes[state.at.node]
 	local from = state.at.pos
@@ -289,21 +291,26 @@ local function draw(cx: WindowCx, state: State)
 		from = last_char(node.text)
 	end
 	local at = { { node = node.id, from = from, to = char_end(node.text, from), of = node.of } }
-	cx.session:annotate(state.pane, { id = CURSOR, ranges = at, tone = "pending", look = "highlight" })
-	cx.session:annotate(state.pane, { id = CURSOR_LINE, ranges = at, tone = "pending", look = "underline" })
+	cx.session:annotate(state.pane, { id = CURSOR, ranges = at, tone = "pending", look = "underline" })
 	local ranges = if state.anchor == nil then {} else span(state)
-	if #ranges == 0 then
-		cx.session:unannotate(state.pane, SELECTION)
-	else
+	if #ranges > 0 then
 		cx.session:annotate(state.pane, { id = SELECTION, ranges = ranges, tone = "info", look = "highlight" })
+		selection_drawn = true
+	elseif selection_drawn then
+		cx.session:unannotate(state.pane, SELECTION)
+		selection_drawn = false
 	end
-	tern.ui.update(MOUNT, model_of(state))
+	local model = model_of(state)
+	local key = model.mode .. "\0" .. model.query .. "\0" .. model.hint .. "\0" .. tostring(model.serial)
+	if key ~= shown then
+		shown = key
+		tern.ui.update(MOUNT, model)
+	end
 end
 
 local function clear(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) ~= nil then
 		cx.session:unannotate(pane, CURSOR)
-		cx.session:unannotate(pane, CURSOR_LINE)
 		cx.session:unannotate(pane, SELECTION)
 	end
 end
@@ -314,6 +321,8 @@ function copy.close(cx: WindowCx?)
 		return
 	end
 	active = nil
+	shown = nil
+	selection_drawn = false
 	tern.ui.unmount(MOUNT)
 	tern.css(CURSOR, "")
 	if cx ~= nil then

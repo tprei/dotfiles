@@ -228,7 +228,7 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			session_hosts[session.id] = host
 		end
 	end
-	local wanted: { string } = {}
+	local wanted: { prs.Want } = {}
 
 	local tabs = cx.session:tabs()
 	table.sort(tabs, function(a, b)
@@ -248,9 +248,10 @@ function snapshot.gather(cx: WindowCx): Snapshot
 		local cwd = tab.cwd or ""
 		local host = session_hosts[tab.session]
 		local stack: prs.Stack? = nil
-		if host ~= nil and host.kind == "local" then
-			table.insert(wanted, cwd)
-			stack = prs.stack(cwd)
+		if host ~= nil and host.state == "connected" then
+			local host_key = host_keys[host.id]
+			table.insert(wanted, { host = host_key, cwd = cwd })
+			stack = prs.stack(host_key, cwd)
 		end
 		table.insert(group, {
 			id = tab.id,
@@ -309,9 +310,9 @@ function snapshot.gather(cx: WindowCx): Snapshot
 			local connected = host.state == "connected"
 			reachable[agent.pane] = connected
 			local stack: prs.Stack? = nil
-			if host.kind == "local" then
-				table.insert(wanted, agent.cwd)
-				stack = prs.stack(agent.cwd)
+			if connected then
+				table.insert(wanted, { host = host_key, cwd = agent.cwd })
+				stack = prs.stack(host_key, agent.cwd)
 			end
 			local title = agent_title(cx, agent, cx.session:pane(agent.pane), tab_name, connected) or place or "agent"
 			table.insert(agents, {

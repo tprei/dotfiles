@@ -59,7 +59,7 @@
     "alt+c": "new_tab",
     "alt+n": "next_tab",
     "alt+j": "plugin.workspace.next_terminal",
-    "alt+p": "previous_tab",
+    "alt+p": "plugin.workspace.pr_checks",
     "alt+k": "plugin.workspace.previous_terminal",
     "alt+x": "close_pane",
     "alt+r": "rename_tab",
