@@ -24,6 +24,14 @@ type State = {
 
 local MOUNT = "ws-copy"
 local CURSOR = "ws-copy-cursor"
+local CURSOR_LINE = "ws-copy-cursor-line"
+local CURSOR_SHEET = [[
+.tn-pane .sf-note-mark[data-tone="pending"] {
+	background-color: color-mix(in srgb, var(--warning, #ffb347) 50%, transparent) !important;
+	outline: 1.5px solid var(--warning, #ffb347);
+	border-radius: 2px;
+}
+]]
 local SELECTION = "ws-copy-sel"
 local MAX_NODES = 600
 local MAX_RANGES = 16
@@ -280,12 +288,9 @@ local function draw(cx: WindowCx, state: State)
 	if from >= #node.text then
 		from = last_char(node.text)
 	end
-	cx.session:annotate(state.pane, {
-		id = CURSOR,
-		ranges = { { node = node.id, from = from, to = char_end(node.text, from), of = node.of } },
-		tone = "accent",
-		look = "highlight",
-	})
+	local at = { { node = node.id, from = from, to = char_end(node.text, from), of = node.of } }
+	cx.session:annotate(state.pane, { id = CURSOR, ranges = at, tone = "pending", look = "highlight" })
+	cx.session:annotate(state.pane, { id = CURSOR_LINE, ranges = at, tone = "pending", look = "underline" })
 	local ranges = if state.anchor == nil then {} else span(state)
 	if #ranges == 0 then
 		cx.session:unannotate(state.pane, SELECTION)
@@ -298,6 +303,7 @@ end
 local function clear(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) ~= nil then
 		cx.session:unannotate(pane, CURSOR)
+		cx.session:unannotate(pane, CURSOR_LINE)
 		cx.session:unannotate(pane, SELECTION)
 	end
 end
@@ -309,6 +315,7 @@ function copy.close(cx: WindowCx?)
 	end
 	active = nil
 	tern.ui.unmount(MOUNT)
+	tern.css(CURSOR, "")
 	if cx ~= nil then
 		clear(cx, state.pane)
 		if cx.session:pane(state.pane) ~= nil then
@@ -806,6 +813,7 @@ function copy.open(cx: WindowCx)
 	}
 	local failure: string? = nil
 	local ok = xpcall(function()
+		tern.css(CURSOR, CURSOR_SHEET)
 		tern.ui.mount(MOUNT, {
 			ui = "copy",
 			slot = "statusbar.widget",

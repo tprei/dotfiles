@@ -102,7 +102,7 @@
     "alt+shift+l": "plugin.workspace.toggle_compact",
     "alt+w": "plugin.workspace.overview",
     "alt+o": "plugin.workspace.next_attention",
-    "alt+d": "new_git_block",
+    "alt+d": "plugin.workspace.review_changes",
     "alt+shift+d": "surface_diffs",
     "alt+f": "toggle_sidebar",
     "alt+shift+e": "files",
