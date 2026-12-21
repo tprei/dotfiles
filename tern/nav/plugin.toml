@@ -3,4 +3,8 @@ id = "nav"
 name = "Nav"
 version = "0.1.0"
 description = "herdr-style pane focus by direction."
+icon = "pane-nav"
 window = "window.luau"
+
+[icons]
+pane-nav = "pane-nav.svg"

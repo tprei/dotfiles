@@ -40,7 +40,9 @@ local DIRS: { Dir } = { "left", "down", "up", "right" }
 for index, dir in DIRS do
 	tern.command({
 		id = dir,
-		title = "Focus pane " .. dir .. ", or pass the key to vim",
+		title = "Focus pane " .. dir,
+		description = "Passes the shortcut to Vim, fzf, SSH, Mosh, tmux, or Herdr when focused.",
+		icon = "pane-nav",
 		run = function(cx)
 			navigate(cx, DIRS[index])
 		end,
