@@ -1,0 +1,11 @@
+schema = 1
+id = "review"
+name = "Review"
+version = "0.1.0"
+description = "A diff review block for an agent's working tree, with line comments that go back to the agent."
+icon = "diff"
+host = "host.luau"
+
+[[blocks]]
+id = "diff"
+title = "Agent review"
