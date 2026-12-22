@@ -8,7 +8,7 @@ theme:
 setupVersion: 3
 modelRoles:
   default: zai/glm-5.3:max
-  slow: anthropic/claude-opus-5-5:high
+  slow: anthropic/claude-opus-5-6:xhigh
   plan: openai-codex/gpt-6.2-sol:xhigh
   advisor: openai-codex/gpt-6.2-sol:max
   task: anthropic/claude-haiku-5-5:max
@@ -35,7 +35,7 @@ task:
     explorer: zai/glm-5.3-flash:max
     reader: zai/glm-5.3-flash:max
     reviewer: openai-codex/gpt-6.2-sol:xhigh
-    enemy: anthropic/claude-opus-5-5:medium
+    enemy: anthropic/claude-opus-5-6:medium
     security-reviewer: openai-codex/gpt-6.2-sol:xhigh
     git-commit-specialist: zai/glm-5.3-flash:max
     task: anthropic/claude-haiku-5-5:max
@@ -59,18 +59,18 @@ retry:
     zai/glm-5.3: []
     zai/glm-5.3-flash:
       - anthropic/claude-haiku-5-5:max
-    anthropic/claude-opus-5-5:
+    anthropic/claude-opus-5-6:
       - openai-codex/gpt-6.2-sol:xhigh
       - openai-codex/gpt-6.3-astra:low
     anthropic/claude-fable-5-2:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - openai-codex/gpt-6.2-sol:xhigh
     anthropic/claude-haiku-5-5:
       - zai/glm-5.3-flash:max
     openai-codex/gpt-6.2-sol:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
     openai-codex/gpt-6.3-astra:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - openai-codex/gpt-6.2-sol:xhigh
     openai-codex/gpt-6-luna:
       - anthropic/claude-haiku-5-5:max

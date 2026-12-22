@@ -2,7 +2,7 @@
 name: ui-designer
 description: >-
   Designs frontend UI and writes the presentational component code: visual
-  design, layout, interaction, styling. Expensive model (Fable high, Opus 5.5
+  design, layout, interaction, styling. Expensive model (Opus 5.6 xhigh, Fable
   high, Astra medium) that BLOCKS the caller. Spawn ONE per design task, never
   batched or in parallel with itself. Use for anything the user sees,
   including JSX and CSS; wiring (data, state, routes, tests) goes to
@@ -10,8 +10,8 @@ description: >-
 blocking: true
 tools: read, grep, glob, lsp, write, edit, bash, web_search
 model:
+  - "anthropic/claude-opus-5-6:xhigh"
   - "anthropic/claude-fable-5-2:high"
-  - "anthropic/claude-opus-5-5:high"
   - "openai-codex/gpt-6.3-astra:medium"
 ---
 

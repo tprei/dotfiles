@@ -7,10 +7,10 @@ theme:
   light: light
 setupVersion: 2
 modelRoles:
-  default: anthropic/claude-opus-5-5:medium
+  default: anthropic/claude-opus-5-6:medium
   task: anthropic/claude-haiku-5-5:max
-  slow: anthropic/claude-opus-5-5:xhigh
-  plan: anthropic/claude-opus-5-5:xhigh
+  slow: anthropic/claude-opus-5-6:xhigh
+  plan: anthropic/claude-opus-5-6:xhigh
   advisor: openai-codex/gpt-6.2-sol:max
   commit: anthropic/claude-haiku-5-5:max
   smol: anthropic/claude-haiku-5-5:max
@@ -26,9 +26,9 @@ task:
     - sonic
   agentModelOverrides:
     task: anthropic/claude-haiku-5-5:max
-    explorer: anthropic/claude-opus-5-5:xhigh
+    explorer: anthropic/claude-opus-5-6:medium
     reader: anthropic/claude-haiku-5-5:max
-    technical-architect: anthropic/claude-opus-5-5:xhigh
+    technical-architect: anthropic/claude-opus-5-6:xhigh
     reviewer: openai-codex/gpt-6.2-sol:max
     enemy: openai-codex/gpt-6.2-sol:max
     adversary: openai-codex/gpt-6.2-sol:max
@@ -44,15 +44,15 @@ tui:
 retry:
   modelFallback: true
   fallbackChains:
-    anthropic/claude-opus-5-5:
+    anthropic/claude-opus-5-6:
       - openai-codex/gpt-6.2-sol:xhigh
-      - anthropic/claude-sonnet-5-5:max
-    anthropic/claude-sonnet-5-5:
+      - anthropic/claude-sonnet-5-6:xhigh
+    anthropic/claude-sonnet-5-6:
       - openai-codex/gpt-6.2-sol:xhigh
     anthropic/claude-haiku-5-5:
       - zai/glm-5.3-flash:max
     openai-codex/gpt-6.2-sol:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
     zai/glm-5.3:
       - anthropic/claude-haiku-5-5:max
   maxDelayMs: 0

@@ -21,7 +21,7 @@ interface Profile {
 type ProfileKey = "cld" | "glm" | "oc" | "gpt";
 
 const PROFILES: Record<ProfileKey, Profile> = {
-	cld: { name: "Claude (Anthropic)", plan: "anthropic/claude-opus-5-5:high", rest: "anthropic/claude-sonnet-5-5:high" },
+	cld: { name: "Claude (Anthropic)", plan: "anthropic/claude-opus-5-6:xhigh", rest: "anthropic/claude-sonnet-5-6:medium" },
 	glm: { name: "GLM (Z.AI)",        plan: "zai/glm-5.3:max",          rest: "zai/glm-5.3:max"            },
 	oc:  { name: "OpenCode",          plan: "opencode-go/glm-5.3:high", rest: "opencode-go/deepseek-v4-pro:high" },
 	gpt: { name: "Codex (OpenAI)",    plan: "openai-codex/gpt-6.2-sol:high", rest: "openai-codex/gpt-6-luna:medium" },
