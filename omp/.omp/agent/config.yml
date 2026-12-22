@@ -91,8 +91,8 @@ codexResets:
   minBlockedMinutes: 1440
   salvageHorizonHours: 48
 claudeResets:
-  autoRedeem5h: "yes"
-  autoRedeemWeekly: "yes"
-  autoRedeemFable: "yes"
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
+  autoRedeemFable: "no"
   minBlockedMinutes: 1440
   salvageHorizonHours: 48
