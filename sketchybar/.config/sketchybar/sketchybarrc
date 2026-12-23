@@ -13,7 +13,7 @@ glyph_icon=(
 
 args=(
   --add event aerospace_focus_change
-  --bar position=top height=26 display=all topmost=off
+  --bar position=top height=30 display=all topmost=on
     color=0xff191d23 padding_left=6 padding_right=6
   --default drawing=off icon.drawing=off padding_left=2 padding_right=2
     label.font=.AppleSystemUIFont:Medium:13.0 label.max_chars=16
@@ -34,6 +34,7 @@ args+=(
   --add item clock right
   --set clock drawing=on updates=on update_freq=30 "script=$clock_script"
     "icon=$clock_glyph" "${glyph_icon[@]}"
+    "click_script=sketchybar --bar hidden=on; sleep 10; sketchybar --bar hidden=off"
   --subscribe clock system_woke
   --add item battery right
   --set battery updates=on update_freq=120 "script=$battery_script"
