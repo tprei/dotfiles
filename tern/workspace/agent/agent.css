@@ -43,7 +43,7 @@
 	}
 
 	& .ag-asked,
-	& .ag-doing {
+	& .ag-lately {
 		font-size: 14.5px;
 		line-height: 20px;
 		text-wrap: pretty;
@@ -59,20 +59,15 @@
 		font-weight: 400;
 	}
 
-	& .ag-doing:is(.st-idle, .st-exited) {
-		overflow: visible;
+	& .ag-gist > .ag-lately {
 		color: var(--ws-aqua);
-		font-size: 14.5px;
-		text-align: left;
-		text-overflow: clip;
-		white-space: normal;
 	}
 
-	& .ag-doing.st-working {
+	& .ag-lately.st-working {
 		color: var(--ws-yellow);
 	}
 
-	& .ag-doing.st-waiting {
+	& .ag-lately.st-waiting {
 		color: var(--ws-red);
 	}
 

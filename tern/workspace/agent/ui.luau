@@ -196,7 +196,7 @@ local function draw_gist(parent: any, chat: Chat)
 	local now = gist.now
 	if now then
 		frame.text(block, "now-k", "ag-when", if chat.state == "idle" or chat.state == "exited" then "Last" else "Now")
-		frame.text(block, "now", "ag-doing st-" .. chat.state, now)
+		frame.text(block, "now", "ag-lately st-" .. chat.state, now)
 	end
 end
 
