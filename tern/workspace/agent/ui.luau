@@ -181,6 +181,25 @@ local function last_turn(detail: Detail?): number
 	return math.max(0, last.context - before.context)
 end
 
+local function draw_gist(parent: any, chat: Chat)
+	local gist = chat.gist
+	if gist == nil and not chat.gist_loading then
+		return
+	end
+	local block = box(parent, "gist", if gist then "ag-gist" else "ag-gist ag-wait")
+	if gist == nil then
+		frame.text(block, "wait", "ag-asked", "Reading the chat…")
+		return
+	end
+	frame.text(block, "asked-k", "ag-when", "You asked")
+	frame.text(block, "asked", "ag-asked", gist.asked)
+	local now = gist.now
+	if now then
+		frame.text(block, "now-k", "ag-when", if chat.state == "idle" or chat.state == "exited" then "Last" else "Now")
+		frame.text(block, "now", "ag-doing st-" .. chat.state, now)
+	end
+end
+
 local function draw_state(parent: any, body: Body, chat: Chat)
 	local row = box(parent, "state", "ag-state")
 	frame.text(row, "word", "ag-word st-" .. chat.state, STATE_WORD[chat.state])
@@ -535,6 +554,7 @@ end
 
 local function draw_chat(parent: any, body: Body, chat: Chat, send: Send)
 	local scroll = box(parent, "chat", "wp-scroll ag-now")
+	draw_gist(scroll, chat)
 	draw_state(scroll, body, chat)
 	draw_context(scroll, chat)
 	draw_cost(scroll, chat)

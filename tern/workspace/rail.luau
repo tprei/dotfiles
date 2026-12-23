@@ -5,6 +5,8 @@ local snapshot = require("./snapshot")
 local comments = require("./comments")
 local takeover = require("./takeover")
 local ring = require("./ring")
+local gist = require("./agent/gist")
+local limits = require("./agent/limits")
 
 export type Back = { pane: number, title: string }
 export type State = {
@@ -45,6 +47,7 @@ local rail = {}
 rail.state = state
 
 local known_names: { [number]: string } = {}
+local comment_counts: { [number]: number } = {}
 local mounted = false
 local mount_failed = false
 local sent = ""
@@ -57,7 +60,7 @@ function rail.synced(listener: (cx: WindowCx) -> ())
 end
 
 function rail.comments(pane: number): number
-	return comments.counts()[pane] or 0
+	return comment_counts[pane] or 0
 end
 
 function rail.recent_key(entry: store.RecentEntry): string
@@ -75,6 +78,21 @@ local function recents(): { model.InputRecent }
 		})
 	end
 	return list
+end
+
+local function gists(cx: WindowCx, snap: snapshot.Snapshot): { [number]: string }
+	local stored = gist.reader()
+	local lines: { [number]: string } = {}
+	for _, agent in cx.agents:list() do
+		local seen = snap.seen[agent.pane]
+		if seen then
+			local found = stored(gist.key(agent.omp_session_file, seen.host, agent.pane))
+			if found and found.now then
+				lines[agent.pane] = found.now
+			end
+		end
+	end
+	return lines
 end
 
 local function mark_of(agent: model.InputAgent): string?
@@ -225,6 +243,10 @@ function rail.sync(cx: WindowCx)
 	for _, session in snap.sessions do
 		known_names[session.id] = session.name
 	end
+	if store.rail() then
+		limits.refresh(cx)
+	end
+	comment_counts = comments.counts()
 	local built, order = model.build({
 		now = tern.now(),
 		compact = store.compact(),
@@ -238,10 +260,13 @@ function rail.sync(cx: WindowCx)
 		folded = store.folded(),
 		waits = state.waits,
 		unseen = state.unseen,
-		notes = comments.counts(),
+		notes = comment_counts,
 		recent = recents(),
 		back = if state.back then state.back.title else nil,
 		keys = state.keys,
+		gists = gists(cx, snap),
+		limits = limits.get(),
+		clock_ms = os.time() * 1000,
 	})
 	state.last = snap
 	for pane, entry in snap.seen do

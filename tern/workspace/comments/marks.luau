@@ -18,12 +18,26 @@ local OWNER = "comments"
 local BUBBLE_SHEET = "comment-bubble"
 local MARK_COLOR = "var(--ws-comment-mark)"
 local ACTIVE_COLOR = "var(--ws-comment-now)"
+local SYMBOLS: { { number } } = { { 0x2300, 0x27BF }, { 0x2B00, 0x2BFF } }
 
 local marks = {}
 
 marks.PREFIX = NOTE_PREFIX
 
 local noted: { [number]: boolean } = {}
+
+local function reach(line: string): number
+	local text = (string.gsub(line, "%s+$", ""))
+	local cells_used = width.cells(text, #text)
+	for _, code in utf8.codes(text) do
+		for _, range in SYMBOLS do
+			if code >= range[1] and code <= range[2] and width.of(code) == 1 then
+				cells_used += 1
+			end
+		end
+	end
+	return cells_used
+end
 
 local function squeeze(text: string): string
 	return (string.gsub(text, "%s+", ""))
@@ -229,12 +243,18 @@ function marks.grid(
 			end
 			if on and text ~= "" then
 				local segments = found.segments
+				local sides: { cells.Side } = {}
+				for at = #segments, 1, -1 do
+					local row = segments[at].row
+					sides[#sides + 1] = { row = row - 1, stop = reach(rows[row]) }
+				end
 				bubble = {
 					row = segments[#segments].row - 1,
 					col = segments[1].col,
 					rows = #rows,
 					text = (store.clip(text, BUBBLE_CHARS)),
 					number = number,
+					sides = sides,
 				}
 			end
 		end

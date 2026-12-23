@@ -6,6 +6,8 @@ export type Receiver = "omp" | "program"
 export type Done = (cx: WindowCx, ids: { [string]: boolean }) -> ()
 
 local PASTE_CONFIRM_MS = 500
+local DOCK_NODES = 5000
+local DOCK_CHARS = 64000
 local TRANSCRIPT_MESSAGES = 200
 local MIN_MATCH_CHARS = 12
 local AGENT_PROGRAMS: { [string]: boolean } = {
@@ -50,6 +52,12 @@ function deliver.is_omp(cx: WindowCx, pane: PaneInfo): boolean
 	return type(surface) == "table" and surface.surface.role == "omp.session"
 end
 
+local function runs_agent(info: PaneInfo): boolean
+	return info.kind == "agent"
+		or AGENT_PROGRAMS[program_name(info.program)] == true
+		or AGENT_PROGRAMS[program_name(if info.running then info.running.line else nil)] == true
+end
+
 function deliver.receiver(cx: WindowCx, pane: number): Receiver?
 	local info = cx.session:pane(pane)
 	if info == nil or info.exited ~= nil or (info.kind ~= "terminal" and info.kind ~= "agent") then
@@ -58,22 +66,16 @@ function deliver.receiver(cx: WindowCx, pane: number): Receiver?
 	if deliver.is_omp(cx, info) then
 		return "omp"
 	end
-	if at_shell(info) then
+	if at_shell(info) or not runs_agent(info) then
 		return nil
 	end
 	return "program"
 end
 
-local function runs_agent(info: PaneInfo): boolean
-	return info.kind == "agent"
-		or AGENT_PROGRAMS[program_name(info.program)] == true
-		or AGENT_PROGRAMS[program_name(if info.running then info.running.line else nil)] == true
-end
-
 local function agents(cx: WindowCx): { PaneInfo }
 	local found: { PaneInfo } = {}
 	for _, info in cx.session:panes() do
-		if runs_agent(info) and deliver.receiver(cx, info.pane) ~= nil then
+		if deliver.receiver(cx, info.pane) ~= nil then
 			found[#found + 1] = info
 		end
 	end
@@ -241,7 +243,7 @@ local function to_chat(cx: WindowCx, pane: number, comments: { store.Comment }, 
 		end
 		local current = next_cx.session:pane(pane)
 		if current and deliver.is_omp(next_cx, current) then
-			local dock = next_cx.session:surface(pane, { root = "dock" })
+			local dock = next_cx.session:surface(pane, { root = "dock", nodes = DOCK_NODES, max_chars = DOCK_CHARS })
 			if type(dock) == "table" and dock.main and editor_has(dock.main, text) then
 				done(next_cx, ids_of(comments))
 				next_cx:toast("success", "Pasted " .. count)

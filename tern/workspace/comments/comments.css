@@ -144,7 +144,7 @@
 		border: 0;
 		border-radius: var(--wp-r);
 		outline: none;
-		background: var(--bg-1);
+		background: var(--ws-well);
 		color: var(--t1);
 		caret-color: var(--accent);
 		resize: none;

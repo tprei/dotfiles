@@ -25,6 +25,7 @@ type Draft = {
 	note: string,
 }
 
+local REVIEW_BLOCK = "review.diff"
 local DRAFT_ID = "draft"
 local CLIP_CHARS = 8000
 local ROW_QUOTE_CHARS = 300
@@ -222,6 +223,12 @@ local function list_body(cx: WindowCx, own: { Comment }, target: number): types.
 	}
 end
 
+local function reviewing(cx: WindowCx): boolean
+	local focused = cx.session:focused()
+	local info = if focused then cx.session:pane(focused) else nil
+	return info ~= nil and info.block == REVIEW_BLOCK
+end
+
 local function sync_list(cx: WindowCx)
 	local own, target = own_of(cx, store.load())
 	list_focused = list.focused
@@ -231,7 +238,7 @@ local function sync_list(cx: WindowCx)
 		hide_list(cx)
 		return
 	end
-	if not list.shown and dismissed then
+	if not list.shown and (dismissed or reviewing(cx)) then
 		return
 	end
 	local body = list_body(cx, own, target)

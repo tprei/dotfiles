@@ -2,6 +2,7 @@
 local model = require("./model")
 local pick = require("./pick")
 local keys = require("./panel/keys")
+local tasks = require("./tasks")
 
 export type Handlers = {
 	open: (cx: WindowCx, id: string) -> (),
@@ -10,9 +11,9 @@ export type Handlers = {
 
 type SwitchRow = {
 	id: string, kind: "folder" | "agent" | "term" | "recent", title: string, sub: string,
-	state: model.State, digit: number?, current: boolean,
+	state: model.State, digit: number?, current: boolean, color: model.Color?,
 }
-type KeyRow = { id: string, keys: string, label: string, group: string }
+type KeyRow = { id: string, keys: string, label: string, group: string, task: string? }
 type ViewModel = { view: "switch", rows: { SwitchRow } } | { view: "keys", rows: { KeyRow } }
 type MountEvent = { key: string, ev: string, value: string, [string]: any }
 
@@ -57,13 +58,13 @@ local function build_switch_rows(rail: model.Rail): { SwitchRow }
 	for _, group in rail.groups do
 		table.insert(rows, {
 			id = group.id, kind = "folder", title = group.name, sub = "",
-			state = folder_state(group), digit = group.digit, current = group.current,
+			state = folder_state(group), digit = group.digit, current = group.current, color = group.color,
 		})
 		for _, item in group.items do
 			table.insert(rows, {
 				id = item.id, kind = item.kind, title = item.title,
 				sub = model.where_of(group.name, item.host),
-				state = item.state, digit = item.digit, current = item.focused,
+				state = item.state, digit = item.digit, current = item.focused, color = group.color,
 			})
 		end
 	end
@@ -78,15 +79,31 @@ local function build_switch_rows(rail: model.Rail): { SwitchRow }
 end
 
 local function build_key_rows(cx: WindowCx): { KeyRow }
+	local names: { [string]: string } = {}
+	local ranks: { [string]: number } = {}
+	for at, group in tasks.GROUPS do
+		names[group.id] = group.name
+		ranks[group.id] = at * 1000
+	end
 	local rows: { KeyRow } = {}
-	for _, action in cx.actions:list() do
+	local order: { [string]: number } = {}
+	for at, action in cx.actions:list() do
 		if action.available and #action.keys > 0 then
+			local place = tasks.place(action.id)
+			order[action.id] = if place then ranks[place.group] + place.order else 1000000 + at
 			table.insert(rows, {
 				id = action.id, keys = table.concat(action.keys, "  "),
-				label = action.label, group = action.group,
+				label = action.label, group = if place then names[place.group] else action.group,
+				task = if place then place.group else nil,
 			})
 		end
 	end
+	table.sort(rows, function(a: KeyRow, b: KeyRow): boolean
+		if order[a.id] ~= order[b.id] then
+			return order[a.id] < order[b.id]
+		end
+		return a.id < b.id
+	end)
 	return rows
 end
 

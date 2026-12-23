@@ -3,7 +3,10 @@ tabs vertical
 theme dark "gruvbox"
 ready
 
-run "clear; seq 1 200 | sed 's/.*/row & of the flow/'; cat -v"
+run "mkdir -p bin; printf '#!/bin/sh\nexec cat -v\n' > bin/claude; chmod +x bin/claude; clear"
+run "clear; seq 1 200 | sed 's/.*/row & of the flow/'"
+type "bin/claude"
+key Enter
 wait 500
 plugins run plugin.workspace.copy_mode
 wait 300

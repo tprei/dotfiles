@@ -1,4 +1,17 @@
 :root {
+	--ws-well: light-dark(var(--tv-bg), color-mix(in srgb, #000 18%, var(--tv-bg)));
+	--ws-face: light-dark(var(--bg-4), color-mix(in srgb, var(--tv-fg) 7%, var(--tv-bg)));
+	--ws-raised: light-dark(var(--bg-5), color-mix(in srgb, var(--tv-fg) 13%, var(--tv-bg)));
+	--ws-picked: light-dark(color-mix(in srgb, var(--tv-fg) 14%, var(--tv-bg)), color-mix(in srgb, var(--tv-fg) 20%, var(--tv-bg)));
+	--ws-line: color-mix(in srgb, var(--tv-fg) 20%, var(--tv-bg));
+	--ws-red: var(--ansi9);
+	--ws-orange: light-dark(#af3a03, #fe8019);
+	--ws-yellow: var(--ansi11);
+	--ws-green: var(--ansi10);
+	--ws-aqua: var(--ansi14);
+	--ws-blue: var(--ansi12);
+	--ws-purple: var(--ansi13);
+	--ws-gray: var(--ansi7);
 	--ws-paint-ink: var(--tv-bg);
 	--ws-letter: var(--accent);
 	--ws-sel: var(--ansi12);
@@ -10,7 +23,7 @@
 	--ws-copy-now:
 		var(--ansi13) 0 1px, rgb(from var(--ansi13) r g b / 38%) 1px calc(100% - 2px), var(--ansi13) calc(100% - 2px) 100%;
 	--ws-comment: var(--warn);
-	--ws-comment-face: color-mix(in srgb, var(--warn) 7%, var(--bg-6));
+	--ws-comment-face: color-mix(in srgb, var(--warn) 7%, var(--ws-raised));
 	--ws-comment-wash: rgb(from var(--warn) r g b / 28%);
 	--ws-comment-mark: rgb(from var(--warn) r g b / 16%) 0 calc(100% - 2px), var(--warn) calc(100% - 2px) 100%;
 	--ws-comment-now: var(--ws-comment-wash) 0 calc(100% - 2px), var(--warn) calc(100% - 2px) 100%;
@@ -31,7 +44,7 @@
 }
 
 .plugin-mount[data-plugin='workspace']:is([data-slot='overlay.panel'], [data-ui='hints'], [data-ui='strip']) {
-	--wp-face: light-dark(var(--bg-4), var(--bg-5));
+	--wp-face: var(--ws-face);
 	--wp-pad: 14px;
 	--wp-inset: 6px;
 	--wp-bar: 38px;

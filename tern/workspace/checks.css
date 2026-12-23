@@ -1,0 +1,501 @@
+.plugin-mount[data-plugin='workspace'][data-ui='checks'] {
+	--node: 13px;
+
+	position: fixed;
+	inset: 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	box-sizing: border-box;
+	padding: 12vh 16px 16px;
+	background: var(--dim);
+
+	& > .plugin-ui,
+	& > .plugin-ui > div {
+		display: flex;
+		flex-direction: column;
+		max-width: 100%;
+		min-height: 0;
+	}
+
+	& .wm {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		width: 580px;
+		max-width: 100%;
+		min-height: 0;
+		max-height: 80vh;
+		padding: 14px 16px 0;
+		border: 0;
+		border-radius: var(--r-card);
+		outline: 1px solid var(--ws-line);
+		outline-offset: -1px;
+		background: var(--ws-face);
+		box-shadow: var(--modal-shadow);
+		color: var(--t1);
+		font: 400 13px/18px var(--sans);
+		font-variant-numeric: tabular-nums;
+		text-align: left;
+		cursor: default;
+	}
+
+	& button {
+		border: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	& :is(.pc-select, .pc-open, .pc-close, .pc-fold, button.pc-hint):focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	& :is(.pc-open, .pc-close, .pc-fold, button.pc-hint):hover {
+		background: var(--ws-raised);
+	}
+
+	& .st-done {
+		--ink: var(--ws-green);
+	}
+
+	& .st-failed {
+		--ink: var(--ws-red);
+	}
+
+	& .st-working {
+		--ink: var(--ws-yellow);
+	}
+
+	& .st-idle {
+		--ink: var(--ws-gray);
+	}
+
+	& .pc-top {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 12px;
+		padding-bottom: 12px;
+	}
+
+	& .pc-bufo {
+		flex: none;
+		width: 56px;
+		height: 56px;
+		border-radius: 8px;
+		background: url(bufo/bufo-shrug.png) center / contain no-repeat;
+	}
+
+	& .pc-bufo.ci-pass {
+		background-image: url(bufo/bufo-lgtm.png);
+	}
+
+	& .pc-bufo.ci-fail {
+		background-image: url(bufo/bufo-everything-is-on-fire.gif);
+	}
+
+	& .pc-bufo.ci-running {
+		background-image: url(bufo/bufo-loading.gif);
+	}
+
+	& .pc-names {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	& .pc-title {
+		margin: 0;
+		overflow: hidden;
+		font-size: 15px;
+		font-weight: 650;
+		line-height: 20px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .pc-verdict {
+		color: var(--t2);
+		font-weight: 600;
+	}
+
+	& .pc-verdict.ci-pass {
+		color: var(--ws-green);
+	}
+
+	& .pc-verdict.ci-fail {
+		color: var(--ws-red);
+	}
+
+	& .pc-verdict.ci-running {
+		color: var(--ws-yellow);
+	}
+
+	& .pc-close {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		align-self: flex-start;
+		gap: 6px;
+		height: 28px;
+		padding: 0 4px 0 8px;
+		border-radius: 6px;
+		color: var(--t3);
+	}
+
+	& .pc-sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+
+	& .pc-body {
+		flex: 1 1 auto;
+		min-height: 0;
+		margin: 0 -16px;
+		padding: 0 16px 12px;
+		overflow-y: auto;
+	}
+
+	& .pc-base {
+		position: relative;
+		padding: 0 0 8px 28px;
+		color: var(--t3);
+		font: 12px/18px var(--mono);
+	}
+
+	& .pc-base::before {
+		content: "";
+		position: absolute;
+		top: 5px;
+		left: 5px;
+		width: var(--node);
+		height: 8px;
+		border-radius: 3px;
+		background: var(--ws-gray);
+	}
+
+	& .pc-base::after {
+		content: "";
+		position: absolute;
+		top: 13px;
+		bottom: -9px;
+		left: 10.5px;
+		width: 2px;
+		background: var(--ws-line);
+	}
+
+	& .pc-rows,
+	& .pc-checks {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	& .pc-entry {
+		position: relative;
+		padding: 0 0 6px 28px;
+	}
+
+	& .pc-entry:not(:last-child)::before {
+		content: "";
+		position: absolute;
+		top: 20px;
+		bottom: -9px;
+		left: 10.5px;
+		width: 2px;
+		background: var(--ws-line);
+	}
+
+	& .pc-entry::after {
+		content: "";
+		position: absolute;
+		top: 11px;
+		left: 5px;
+		box-sizing: border-box;
+		width: var(--node);
+		height: var(--node);
+		border: 2px solid var(--ink);
+		border-radius: 50%;
+		background: var(--ws-face);
+	}
+
+	& .pc-entry.here::after {
+		background: var(--ink);
+	}
+
+	& .pc-head {
+		display: flex;
+		align-items: flex-start;
+		border-radius: 8px;
+	}
+
+	& .pc-head:hover {
+		background: var(--ws-raised);
+	}
+
+	& .selected > .pc-head {
+		background: var(--ws-picked);
+	}
+
+	& .pc-select {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		padding: 8px 10px;
+		border-radius: 8px;
+	}
+
+	& .pc-heading {
+		display: flex;
+		align-items: baseline;
+		gap: 7px;
+		min-width: 0;
+	}
+
+	& .pc-number {
+		flex: none;
+		color: var(--ws-blue);
+		font-weight: 650;
+	}
+
+	& .pc-pr-title {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .selected .pc-pr-title {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+
+	& .pc-current {
+		flex: none;
+		padding: 0 6px;
+		border-radius: 4px;
+		background: var(--ws-aqua);
+		color: var(--ws-paint-ink);
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 17px;
+	}
+
+	& .pc-branch {
+		max-width: 100%;
+		overflow: hidden;
+		color: var(--t3);
+		font: 12px/17px var(--mono);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .pc-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px 12px;
+		min-width: 0;
+		color: var(--t2);
+		font-size: 12px;
+	}
+
+	& .pc-ci {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	& .rv-approved {
+		color: var(--ws-green);
+	}
+
+	& .rv-changes {
+		color: var(--ws-orange);
+	}
+
+	& .pc-mark {
+		color: var(--ws-purple);
+	}
+
+	& .pc-icon {
+		display: inline-flex;
+		flex: none;
+		width: 14px;
+		height: 14px;
+		pointer-events: none;
+	}
+
+	& .pc-icon svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	& .pc-open {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		border-radius: 8px;
+		color: var(--t3);
+	}
+
+	& .pc-checks {
+		max-height: 38vh;
+		margin: 6px 0 4px;
+		padding: 5px 0;
+		border-radius: 8px;
+		background: var(--ws-well);
+		overflow-y: auto;
+	}
+
+	& .pc-check {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 3px 12px;
+	}
+
+	& .pc-check .pc-icon {
+		color: var(--ink);
+	}
+
+	& .pc-check-name {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .pc-check-state {
+		flex: none;
+		color: var(--ink);
+		font-size: 12px;
+	}
+
+	& .pc-check.st-failed .pc-check-name {
+		font-weight: 650;
+	}
+
+	& .pc-check:has(.pc-fold) {
+		padding: 1px 4px;
+	}
+
+	& .pc-fold {
+		display: flex;
+		flex: 1 1 auto;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 3px 8px;
+		border-radius: 6px;
+		color: var(--ws-green);
+		font-weight: 600;
+	}
+
+	& .pc-empty {
+		display: block;
+		padding: 12px 8px;
+		color: var(--t2);
+	}
+
+	& .pc-keys {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px 12px;
+		min-height: 38px;
+		margin: 0 -16px;
+		padding: 0 14px;
+		border-top: 1px solid var(--ws-line);
+		color: var(--t2);
+		font-size: 12px;
+	}
+
+	& .pc-hint {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 26px;
+		padding: 0 3px;
+		border-radius: 5px;
+	}
+
+	& .pc-cap {
+		box-sizing: border-box;
+		flex: none;
+		min-width: 18px;
+		padding: 0 5px;
+		border-radius: 4px;
+		background: var(--ws-raised);
+		color: var(--t2);
+		font: 600 11px/18px var(--sans);
+		text-align: center;
+		white-space: nowrap;
+	}
+
+	& .pc-off {
+		display: none;
+	}
+
+	@media (max-width: 600px) {
+		justify-content: flex-end;
+		padding: 8px 0 0;
+
+		& > .plugin-ui {
+			width: 100%;
+		}
+
+		& .wm {
+			width: 100%;
+			max-height: 90vh;
+			border-radius: var(--r-card) var(--r-card) 0 0;
+		}
+
+		& .pc-open {
+			width: 44px;
+			height: 44px;
+		}
+
+		& button.pc-hint {
+			height: 38px;
+		}
+	}
+
+	@media (max-height: 420px) {
+		padding-top: 8px;
+
+		& .wm {
+			max-height: 92vh;
+		}
+
+		& .pc-bufo {
+			width: 32px;
+			height: 32px;
+		}
+	}
+}

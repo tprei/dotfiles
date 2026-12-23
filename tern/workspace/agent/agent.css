@@ -23,6 +23,59 @@
 		flex: none;
 	}
 
+	& .ag-gist {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		gap: 7px 10px;
+		align-items: baseline;
+		padding: 11px 12px 12px;
+		border-radius: 8px;
+		background: var(--ws-well);
+	}
+
+	& .ag-gist.ag-wait {
+		display: block;
+	}
+
+	& .ag-when {
+		color: var(--t3);
+		font-size: 12px;
+	}
+
+	& .ag-asked,
+	& .ag-doing {
+		font-size: 14.5px;
+		line-height: 20px;
+		text-wrap: pretty;
+	}
+
+	& .ag-asked {
+		color: var(--t1);
+		font-weight: 600;
+	}
+
+	& .ag-wait .ag-asked {
+		color: var(--t3);
+		font-weight: 400;
+	}
+
+	& .ag-doing:is(.st-idle, .st-exited) {
+		overflow: visible;
+		color: var(--ws-aqua);
+		font-size: 14.5px;
+		text-align: left;
+		text-overflow: clip;
+		white-space: normal;
+	}
+
+	& .ag-doing.st-working {
+		color: var(--ws-yellow);
+	}
+
+	& .ag-doing.st-waiting {
+		color: var(--ws-red);
+	}
+
 	& .ag-dim,
 	& .ag-key,
 	& .ag-side,

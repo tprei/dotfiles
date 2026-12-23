@@ -1,142 +1,124 @@
 --!strict
 
 local chords_of = require("./panel/keys")
+local tasks = require("./tasks")
 
-export type Row = { keys: { string }, label: string }
-export type Group = { name: string, rows: { Row } }
-export type Cell = { head: string?, keys: { string }?, label: string? }
-export type Model = { held: string, columns: { { Cell } } }
-export type Action = { id: string, label: string, group: string }
+export type Row = { keys: { string }, label: string, main: boolean }
+export type Group = { id: string, name: string, rows: { Row } }
+export type Model = { held: string, columns: { { Group } } }
+
+type Bound = { chord: string, action: string, first: string?, place: tasks.Place? }
 
 local MOUNT = "ws-keys"
 local HELD = "alt"
 local SHOW_ACTION = "plugin.workspace.alt_keys"
-local OTHER = "Other"
-local COLUMNS = 5
+local LAST = 100
+local SHOTTR: { [string]: boolean } = { ["alt+u"] = true, ["alt+shift+u"] = true }
 
 local whichkey = {}
 local shown = false
 local cached: Model? = nil
 
-local function humanize(id: string): string
-	local name = string.match(id, "^plugin%.[%w_]+%.(.+)$") or id
-	local words = string.gsub(name, "[_:]", " ")
-	return words
+local function effort(chord: string): number
+	local key = string.match(chord, "([^+]+)$") or chord
+	local shift = if string.find(chord, "shift+", 1, true) then 10 else 0
+	return shift + (if string.match(key, "^%a$") then 0 else 1)
 end
 
-local function group_of(id: string, action: Action?): string
-	if action ~= nil and action.group ~= "" then
-		return action.group
+local function easier(a: string, b: string): boolean
+	local left, right = effort(a), effort(b)
+	if left ~= right then
+		return left < right
 	end
-	local plugin = string.match(id, "^plugin%.([%w_]+)%.")
-	if plugin ~= nil then
-		return string.upper(string.sub(plugin, 1, 1)) .. string.sub(plugin, 2)
-	end
-	return OTHER
+	return a < b
 end
 
-local function family_of(id: string): string?
-	local family = string.match(id, "^(.-)[_:]%d$")
-	return family
+local function digit_of(chord: string): string
+	return string.match(chord, "(%d)$") or ""
 end
 
-function whichkey.rows(chords: { [string]: { string } }, actions: { Action }): { Group }
-	local known: { [string]: Action } = {}
-	for _, action in actions do
-		known[action.id] = action
+local function caps_of(bound: Bound): { string }
+	local caps = string.split(chords_of.caps(string.sub(bound.chord, #HELD + 2)), " ")
+	local first = bound.first
+	if first and first ~= bound.chord then
+		caps[#caps] = `{digit_of(first)}–{caps[#caps]}`
 	end
+	return caps
+end
 
+function whichkey.model(chords: { [string]: { string } }, labels: { [string]: string }, mac: boolean): Model
 	local names: { string } = {}
 	for chord in chords do
 		if
 			string.sub(chord, 1, #HELD + 1) == HELD .. "+"
 			and string.find(chord, ">", 1, true) == nil
 			and chords_of.pressed(chord)
+			and not (mac and SHOTTR[chord])
 		then
 			table.insert(names, chord)
 		end
 	end
-	table.sort(names, function(a: string, b: string): boolean
-		local shift_a = string.find(a, "shift+", 1, true) ~= nil
-		local shift_b = string.find(b, "shift+", 1, true) ~= nil
-		if shift_a ~= shift_b then
-			return shift_b
-		end
-		return a < b
-	end)
+	table.sort(names, easier)
 
-	local groups: { Group } = {}
-	local by_name: { [string]: Group } = {}
-	local families: { [string]: { row: Row, first: string } } = {}
+	local list: { Bound } = {}
+	local by_action: { [string]: Bound } = {}
 	for _, chord in names do
-		local id = chords[chord][1]
-		if id ~= nil and id ~= SHOW_ACTION then
-			local rest = string.sub(chord, #HELD + 2)
-			local shifted = string.sub(rest, 1, 6) == "shift+"
-			local caps = string.split(chords_of.caps(rest), " ")
-			local action = known[id]
-			local family = family_of(id)
-			local held = if family then families[(if shifted then "S" else "") .. family] else nil
-			if held ~= nil then
-				held.row.keys[#held.row.keys] = `{held.first}–{caps[#caps]}`
-			else
-				local group_name = group_of(id, action)
-				local group = by_name[group_name]
-				if group == nil then
-					group = { name = group_name, rows = {} }
-					by_name[group_name] = group
-					table.insert(groups, group)
-				end
-				local label = if action ~= nil then action.label else humanize(id)
-				local row: Row = { keys = caps, label = label }
-				if family ~= nil then
-					row.label = humanize(family) .. " N"
-					families[(if shifted then "S" else "") .. family] = { row = row, first = caps[#caps] }
-				end
-				table.insert(group.rows, row)
-			end
+		local action = chords[chord][1]
+		if action == nil or action == SHOW_ACTION then
+			continue
+		end
+		local family = tasks.family(action)
+		local held = by_action[family or action]
+		if held == nil then
+			local bound: Bound = {
+				chord = chord,
+				action = action,
+				first = if family then chord else nil,
+				place = tasks.place(action),
+			}
+			by_action[family or action] = bound
+			table.insert(list, bound)
+		elseif family and digit_of(chord) > digit_of(held.chord) then
+			held.chord = chord
 		end
 	end
-	table.sort(groups, function(a: Group, b: Group): boolean
-		if (a.name == OTHER) ~= (b.name == OTHER) then
-			return b.name == OTHER
+	table.sort(list, function(a: Bound, b: Bound): boolean
+		local left = if a.place then a.place.order else LAST
+		local right = if b.place then b.place.order else LAST
+		if left ~= right then
+			return left < right
 		end
-		return #a.rows > #b.rows
+		return a.action < b.action
 	end)
-	return groups
-end
 
-function whichkey.columns(groups: { Group }, count: number): { { Cell } }
-	local cells: { Cell } = {}
-	for _, group in groups do
-		table.insert(cells, { head = group.name })
-		for _, row in group.rows do
-			table.insert(cells, { keys = row.keys, label = row.label })
+	local rows: { [string]: { Row } } = {}
+	for _, bound in list do
+		local place = bound.place
+		local id = if place then place.group else tasks.REST
+		rows[id] = rows[id] or {}
+		table.insert(rows[id], {
+			keys = caps_of(bound),
+			label = if place then place.label else labels[bound.action] or bound.action,
+			main = place ~= nil and place.main,
+		})
+	end
+
+	local columns: { { Group } } = {}
+	for _, group in tasks.GROUPS do
+		local held = rows[group.id]
+		if held then
+			local column = columns[group.column] or {}
+			columns[group.column] = column
+			table.insert(column, { id = group.id, name = group.name, rows = held })
 		end
 	end
-	local per = math.max(2, math.ceil((#cells + count) / count))
-	local columns: { { Cell } } = {}
-	local heading: string? = nil
-	for index, cell in cells do
-		local column = columns[#columns]
-		if column == nil or #column >= per then
-			column = {}
-			table.insert(columns, column)
-			if cell.head == nil and heading ~= nil then
-				table.insert(column, { head = heading })
-			end
+	local filled: { { Group } } = {}
+	for at = 1, #tasks.GROUPS do
+		if columns[at] then
+			table.insert(filled, columns[at])
 		end
-		if cell.head ~= nil then
-			heading = cell.head
-			local following = cells[index + 1]
-			if #column == per - 1 and following ~= nil and following.head == nil then
-				column = {}
-				table.insert(columns, column)
-			end
-		end
-		table.insert(column, cell)
 	end
-	return columns
+	return { held = chords_of.caps(HELD), columns = filled }
 end
 
 function whichkey.show(cx: WindowCx)
@@ -145,15 +127,15 @@ function whichkey.show(cx: WindowCx)
 	end
 	local model = cached
 	if model == nil then
-		local actions: { Action } = {}
+		local labels: { [string]: string } = {}
 		for _, action in cx.actions:list() do
-			table.insert(actions, { id = action.id, label = action.label, group = action.group })
+			labels[action.id] = action.label
 		end
 		local chords: { [string]: { string } } = {}
 		for chord, bound in cx.settings:keybinds() do
 			chords[chord] = if type(bound) == "string" then { bound } else bound
 		end
-		model = { held = chords_of.caps(HELD), columns = whichkey.columns(whichkey.rows(chords, actions), COLUMNS) }
+		model = whichkey.model(chords, labels, tern.runtime.os == "macos")
 		cached = model
 	end
 	tern.ui.mount(MOUNT, {

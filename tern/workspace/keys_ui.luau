@@ -1,45 +1,38 @@
 --!strict
 
-type Cell = { head: string?, keys: { string }?, label: string? }
-type Model = { held: string, columns: { { Cell } } }
+type Row = { keys: { string }, label: string, main: boolean }
+type Group = { id: string, name: string, rows: { Row } }
+type Model = { held: string, columns: { { Group } } }
+
+local function put(ui: PaneUI, key: string, parent: string, tag: string, class: string): string
+	ui.el(key, parent, tag)
+	ui.classes(key, class)
+	return key
+end
 
 local function mount(ui: PaneUI, m: Model)
-	ui.el("wk", "", "div")
-	ui.classes("wk", "wk")
+	put(ui, "wk", "", "div", "wk")
 	ui.attr("wk", "role", "note")
 	ui.attr("wk", "aria-label", "Shortcuts that start with " .. m.held)
-	ui.el("head", "wk", "div")
-	ui.classes("head", "wk-head")
-	ui.el("held", "head", "span")
-	ui.classes("held", "wk-cap")
-	ui.text("held", m.held)
-	ui.el("then", "head", "span")
-	ui.text("then", "then")
-	ui.el("cols", "wk", "div")
-	ui.classes("cols", "wk-cols")
 	for c, column in m.columns do
-		local ck = "c" .. c
-		ui.el(ck, "cols", "div")
-		ui.classes(ck, "wk-col")
-		for r, cell in column do
-			local rk = ck .. "/" .. r
-			ui.el(rk, ck, "div")
-			local head = cell.head
-			if head ~= nil then
-				ui.classes(rk, "wk-name")
-				ui.text(rk, head)
-			else
-				ui.classes(rk, "wk-row")
-				ui.el(rk .. "/k", rk, "span")
-				ui.classes(rk .. "/k", "wk-keys")
-				for k, cap in cell.keys or {} do
-					ui.el(rk .. "/k/" .. k, rk .. "/k", "span")
-					ui.classes(rk .. "/k/" .. k, "wk-cap")
-					ui.text(rk .. "/k/" .. k, cap)
+		local col = put(ui, "c" .. c, "wk", "div", "wk-col")
+		for g, group in column do
+			local section = put(ui, `{col}/{g}`, col, "section", "wk-group")
+			ui.attr(section, "data-task", group.id)
+			local head = put(ui, section .. "/h", section, "header", "wk-head")
+			put(ui, head .. "/b", head, "span", "task-bufo wk-bufo")
+			ui.attr(head .. "/b", "aria-hidden", "true")
+			put(ui, head .. "/n", head, "span", "wk-name")
+			ui.text(head .. "/n", group.name)
+			for r, row in group.rows do
+				local line = put(ui, `{section}/{r}`, section, "div", if row.main then "wk-row main" else "wk-row")
+				local caps = put(ui, line .. "/k", line, "span", "wk-keys")
+				for k, cap in row.keys do
+					put(ui, `{caps}/{k}`, caps, "span", "wk-cap")
+					ui.text(`{caps}/{k}`, cap)
 				end
-				ui.el(rk .. "/l", rk, "span")
-				ui.classes(rk .. "/l", "wk-label")
-				ui.text(rk .. "/l", cell.label or "")
+				put(ui, line .. "/l", line, "span", "wk-label")
+				ui.text(line .. "/l", row.label)
 			end
 		end
 	end

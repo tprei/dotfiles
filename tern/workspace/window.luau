@@ -14,6 +14,8 @@ local grid = require("./grid")
 local whichkey = require("./whichkey")
 local prs = require("./prs")
 local review = require("./review")
+local gist = require("./agent/gist")
+local limits = require("./agent/limits")
 require("./agent")
 require("./copy")
 require("./extract")
@@ -219,6 +221,9 @@ local rail_events: { [string]: (WindowCx, string) -> () } = {
 	prs = function(cx: WindowCx, value: string)
 		prs.open(cx, value)
 	end,
+	usage = function(cx: WindowCx)
+		cx:action("plugin.workspace.usage")
+	end,
 }
 
 rail.on_event(function(ev: { ev: string, value: string }, cx: WindowCx)
@@ -301,6 +306,8 @@ end
 comments.changed(rail.sync)
 prs.changed(rail.sync)
 folders.changed(rail.sync)
+gist.changed(rail.sync)
+limits.changed(rail.sync)
 
 local function command(id: string, title: string, action: (cx: WindowCx) -> ())
 	tern.command({

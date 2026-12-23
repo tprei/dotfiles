@@ -3,6 +3,7 @@ local panel = require("./panel/window")
 local rail = require("./rail")
 local nav = require("./nav")
 local body = require("./agent/body")
+local gist = require("./agent/gist")
 local limits = require("./agent/limits")
 local report = require("./agent/report")
 local types = require("./agent/types")
@@ -60,6 +61,16 @@ local function follow(cx: WindowCx)
 	end
 end
 
+local function summarize(cx: WindowCx)
+	local focused = cx.session:focused()
+	local want = if view == "now" and focused then body.gist_want(cx, focused) else nil
+	if want then
+		gist.look(cx, want)
+	else
+		gist.hide()
+	end
+end
+
 local function signature(built: types.Body): string
 	local now = built.now_ms
 	built.now_ms = now // AGE_STEP_MS
@@ -74,10 +85,18 @@ local function render(cx: WindowCx): types.Body
 	return built
 end
 
+local function prepare(cx: WindowCx): types.Body
+	follow(cx)
+	limits.refresh(cx)
+	summarize(cx)
+	return render(cx)
+end
+
 local function update(cx: WindowCx)
 	if not shown.shown then
 		return
 	end
+	summarize(cx)
 	local built = body.build(cx, view, selected)
 	local encoded = signature(built)
 	if encoded ~= sent then
@@ -260,6 +279,7 @@ shown = panel.define({
 	closed = function()
 		asked = nil
 		sent = ""
+		gist.hide()
 	end,
 })
 
@@ -269,10 +289,22 @@ tern.command({
 	icon = "workspace-rail",
 	run = function(cx: WindowCx)
 		panel.toggle(shown, cx, function()
-			follow(cx)
-			limits.refresh(cx)
-			return render(cx)
+			return prepare(cx)
 		end)
+	end,
+})
+
+tern.command({
+	id = "usage",
+	title = "Show provider limits and API cost",
+	icon = "workspace-rail",
+	run = function(cx: WindowCx)
+		if shown.focused and view == "limits" then
+			panel.close(shown, cx)
+		else
+			view = "limits"
+			panel.open(shown, cx, prepare(cx), true)
+		end
 	end,
 })
 
@@ -299,10 +331,10 @@ end)
 tern.on("pane_closed", function(ev: { pane: number })
 	body.forget(ev.pane)
 	report.forget(ev.pane)
+	gist.forget(ev.pane)
 end)
 
 rail.synced(refresh)
 report.changed(refresh)
-limits.changed(refresh)
 
 return agent

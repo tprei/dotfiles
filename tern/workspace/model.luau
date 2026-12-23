@@ -1,12 +1,15 @@
 --!strict
 local omp = require("./omp")
 local prs = require("./prs")
+local types = require("./agent/types")
 
 export type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 export type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
 export type Link = "ok" | "connecting" | "stalled" | "down"
 export type Sub = omp.Sub
 export type Kids = { total: number, finished: number, waiting: number, working: number, failed: number }
+export type Meter = { provider: string, short: string, used: number, state: string, reset_ms: number? }
+export type Usage = { day_usd: number?, hours: { number }, meters: { Meter }, stale: boolean }
 
 export type Item = {
 	id: string,
@@ -26,6 +29,7 @@ export type Item = {
 	since: number?,
 	ask: string?,
 	preview: string?,
+	gist: string?,
 	subs: { Sub },
 	fork_of: string?,
 	notes: number,
@@ -74,6 +78,7 @@ export type Rail = {
 	strip: { Chip },
 	recent: { Recent },
 	keys: { [string]: string },
+	usage: Usage?,
 }
 
 export type Order = { terminals: { string }, attention: { number } }
@@ -127,6 +132,9 @@ export type Input = {
 	recent: { InputRecent },
 	back: string?,
 	keys: { [string]: string },
+	gists: { [number]: string },
+	limits: types.Limits,
+	clock_ms: number,
 }
 
 type Entry = { pane: number, item: Item, where: string, group: string, order: number }
@@ -134,6 +142,77 @@ type Node = { item: Item, key: string?, pane: number?, where: string, up: Node?,
 
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
 local EMPTY_READING: omp.Reading = { subs = {} }
+local STALE_MS = 30 * 60 * 1000
+local PROVIDERS = {
+	"anthropic",
+	"openai-codex",
+	"openai",
+	"zai",
+	"google-antigravity",
+	"github-copilot",
+	"cursor",
+	"opencode-go",
+}
+local URGENCY: { [string]: number } = {
+	exhausted = 1,
+	run_out = 2,
+	hot = 3,
+	on_pace = 4,
+	gated = 5,
+	spare = 6,
+	unknown = 7,
+}
+
+local function urgency(meter: Meter): number
+	return URGENCY[meter.state] or URGENCY.unknown
+end
+
+local function usage_of(limits: types.Limits, clock_ms: number): Usage?
+	local read_ms = limits.read_ms
+	if read_ms == nil then
+		return nil
+	end
+	local worst: { [string]: Meter } = {}
+	local meters: { Meter } = {}
+	for _, window in limits.windows do
+		local used = window.used
+		if used == nil then
+			continue
+		end
+		local meter: Meter = {
+			provider = window.provider,
+			short = window.short,
+			used = used,
+			state = window.state,
+			reset_ms = window.reset_ms,
+		}
+		local held = worst[meter.provider]
+		if held == nil
+			or urgency(meter) < urgency(held)
+			or (urgency(meter) == urgency(held) and meter.used > held.used)
+		then
+			worst[meter.provider] = meter
+		end
+	end
+	for _, meter in worst do
+		table.insert(meters, meter)
+	end
+	table.sort(meters, function(a: Meter, b: Meter): boolean
+		local at_a = table.find(PROVIDERS, a.provider) or #PROVIDERS + 1
+		local at_b = table.find(PROVIDERS, b.provider) or #PROVIDERS + 1
+		if at_a ~= at_b then
+			return at_a < at_b
+		end
+		return a.provider < b.provider
+	end)
+	local day = limits.day
+	return {
+		day_usd = if day then day.usd else nil,
+		hours = if day then day.usd_by_hour else {},
+		meters = meters,
+		stale = limits.problem ~= nil or clock_ms - read_ms > STALE_MS,
+	}
+end
 
 local function digit_of(position: number): number?
 	if position > 9 then
@@ -256,6 +335,7 @@ local function agent_item(input: Input, ia: InputAgent, session: InputSession, h
 		since = since,
 		ask = ask,
 		preview = ia.preview,
+		gist = input.gists[ia.pane],
 		subs = reading.subs,
 		fork_of = input.lineage[ia.key],
 		context = reading.context,
@@ -555,6 +635,7 @@ local function build(input: Input): (Rail, Order)
 		strip = strip,
 		recent = recent,
 		keys = input.keys,
+		usage = usage_of(input.limits, input.clock_ms),
 	}
 	local order: Order = { terminals = terminals, attention = order_attention }
 	return rail, order

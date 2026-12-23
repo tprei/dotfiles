@@ -10,6 +10,7 @@ export type Sub = { name: string, model: string?, state: State?, cost: number?, 
 export type Task = { text: string, status: "pending" | "in_progress" | "completed" | "abandoned" }
 export type Phase = { name: string, tasks: { Task } }
 export type Pr = { number: number, state: string, ci: string? }
+export type Gist = { asked: string, now: string? }
 export type Detail = {
 	context_tokens: number,
 	cost: Cost,
@@ -41,6 +42,8 @@ export type Chat = {
 	detail: Detail?,
 	loading: boolean,
 	problem: string?,
+	gist: Gist?,
+	gist_loading: boolean,
 }
 export type Shell = {
 	pane: number,

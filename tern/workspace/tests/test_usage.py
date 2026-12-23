@@ -50,6 +50,25 @@ def reply(stamp, model, used):
     )
 
 
+class BadSessionTest(unittest.TestCase):
+    def test_one_odd_session_does_not_take_the_others_down(self):
+        stamp = "2026-12-23T10:00:00.000Z"
+        sessions = {
+            "todo": message(stamp, {"role": "toolResult", "toolName": "todo", "content": {"phases": []}}),
+            "stamp": user("2026-12-23T10:00:00Z"),
+            "good": user(stamp),
+        }
+        reports = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in sessions.items():
+                path = Path(tmp, name + ".jsonl")
+                path.write_text(text)
+                reports[name] = usage.report(str(path), None)
+        self.assertIn("unknown form", reports["todo"]["error"])
+        self.assertIn("unknown form", reports["stamp"]["error"])
+        self.assertNotIn("error", reports["good"])
+
+
 def side(stamp, model, used):
     return line({"type": "model_usage", "id": "x", "parentId": None, "timestamp": stamp, "model": model, "usage": used})
 

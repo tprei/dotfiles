@@ -21,11 +21,11 @@ type Stack = { prs: { Pr }, ci: "pass" | "fail" | "running" | "none", label: str
 type ChecksModel = { title: string, stack: Stack, selected: number, agent: boolean }
 
 local ROOT = "checks"
-local SHORTCUTS = { "escape", "enter", "j", "k", "o", "f", "y", "up", "down", "ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l" }
+local FOLD_OVER = 8
+local SHORTCUTS = { "escape", "enter", "j", "k", "e", "o", "f", "y", "up", "down", "ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l" }
 local REVIEW = { approved = "Approved", changes = "Changes requested", pending = "Review pending", none = "No review" }
 local CHECK = { pass = "Passed", fail = "Failed", running = "Running", skipped = "Skipped" }
 local TONE = { pass = "st-done", fail = "st-failed", running = "st-working", none = "st-idle", skipped = "st-idle" }
-local UNPUSHED = "Local commits not pushed"
 
 local function svg(body: string): string
 	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
@@ -39,7 +39,9 @@ local ICON = {
 	pass = svg('<path d="m5 12 4 4L19 6"/>'),
 	none = svg('<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>'),
 	open = svg('<path d="M13 5h6v6m0-6-8 8m5 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h5"/>'),
-	unpushed = svg('<path d="M12 16V4m-5 5 5-5 5 5M5 19h14"/>'),
+	more = svg('<path d="m9 6 6 6-6 6"/>'),
+	less = svg('<path d="m6 9 6 6 6-6"/>'),
+	close = svg('<path d="M18 6 6 18M6 6l12 12"/>'),
 }
 
 local current: ChecksModel? = nil
@@ -47,6 +49,8 @@ local indices: { [number]: number } = {}
 local pendingFocus = false
 local canRun = false
 local canFix = false
+local canFold = false
+local unfolded = false
 
 local function element(ui: PaneUI, key: string, parent: string, tag: string, class: string): string
 	ui.el(key, parent, tag)
@@ -76,7 +80,7 @@ local function hint(ui: PaneUI, key: string, cap: string, label: string, clickab
 	text(ui, key .. "/label", key, "pc-key-label", label)
 	if clickable then
 		ui.attr(key, "aria-label", label)
-		ui.attr(key, "aria-keyshortcuts", if cap == "Esc" then "Escape" else cap)
+		ui.attr(key, "aria-keyshortcuts", cap)
 		ui.bind(key, "click")
 	end
 end
@@ -102,12 +106,8 @@ local function createRow(ui: PaneUI, key: string, number: number)
 	element(ui, key .. "/ci/summary", ci, "span", "pc-summary")
 	text(ui, key .. "/draft", meta, "pc-detail", "Draft")
 	element(ui, key .. "/review", meta, "span", "pc-detail")
-	text(ui, key .. "/current", meta, "pc-current", "Current branch")
-	local unpushed = element(ui, key .. "/unpushed", meta, "span", "pc-mark")
-	ui.attr(unpushed, "role", "img")
-	ui.attr(unpushed, "aria-label", UNPUSHED)
-	ui.attr(unpushed, "title", UNPUSHED)
-	icon(ui, unpushed .. "/i", unpushed, ICON.unpushed)
+	text(ui, key .. "/unpushed", meta, "pc-mark", "Not pushed")
+	text(ui, key .. "/current", heading, "pc-current", "You are here")
 	local open = element(ui, key .. "/open", head, "button", "pc-open")
 	local openLabel = "Open pull request #" .. number
 	ui.attr(open, "aria-label", openLabel)
@@ -141,8 +141,11 @@ local function showRow(ui: PaneUI, key: string, pr: Pr, prior: Pr?, selected: bo
 	if prior == nil then
 		createRow(ui, key, pr.number)
 	end
-	if prior == nil or selected ~= wasSelected then
-		ui.classes(key, if selected then "pc-entry selected" else "pc-entry")
+	if prior == nil or selected ~= wasSelected or pr.ci ~= prior.ci or pr.current ~= prior.current then
+		ui.classes(
+			key,
+			"pc-entry " .. TONE[pr.ci] .. (if selected then " selected" else "") .. (if pr.current then " here" else "")
+		)
 	end
 	local hasChecks = #pr.checks > 0
 	if prior == nil or selected ~= wasSelected or hasChecks ~= (#prior.checks > 0) then
@@ -164,6 +167,7 @@ local function showRow(ui: PaneUI, key: string, pr: Pr, prior: Pr?, selected: bo
 	end
 	if prior == nil or pr.review ~= prior.review then
 		ui.text(key .. "/review", REVIEW[pr.review])
+		ui.classes(key .. "/review", "pc-detail rv-" .. pr.review)
 	end
 	if prior == nil or pr.current ~= prior.current then
 		hide(ui, key .. "/current", "pc-current", not pr.current)
@@ -200,9 +204,41 @@ local function sameChecks(old: { Check }, new: { Check }): boolean
 	return true
 end
 
-local function showChecks(ui: PaneUI, pr: Pr, prior: Pr?)
+local function quiet(check: Check): boolean
+	return check.state == "pass" or check.state == "skipped"
+end
+
+local function foldable(pr: Pr): boolean
+	return #pr.checks > FOLD_OVER
+end
+
+local function quietSummary(pr: Pr): string
+	local passed, skipped = 0, 0
+	for _, check in pr.checks do
+		if check.state == "pass" then
+			passed += 1
+		elseif check.state == "skipped" then
+			skipped += 1
+		end
+	end
+	if skipped == 0 then
+		return passed .. " passed"
+	elseif passed == 0 then
+		return skipped .. " skipped"
+	end
+	return `{passed} passed, {skipped} skipped`
+end
+
+local function checkRow(ui: PaneUI, list: string, at: number, check: Check)
+	local line = element(ui, list .. "/" .. at, list, "li", "pc-check " .. TONE[check.state])
+	icon(ui, line .. "/i", line, ICON[if check.state == "skipped" then "none" else check.state])
+	text(ui, line .. "/name", line, "pc-check-name", check.name)
+	text(ui, line .. "/state", line, "pc-check-state", CHECK[check.state])
+end
+
+local function showChecks(ui: PaneUI, pr: Pr, prior: Pr?, again: boolean)
 	local key = rowKey(pr.number) .. "/checks"
-	if prior and sameChecks(prior.checks, pr.checks) then
+	if not again and prior and sameChecks(prior.checks, pr.checks) then
 		return
 	end
 	if prior and #prior.checks > 0 then
@@ -213,16 +249,64 @@ local function showChecks(ui: PaneUI, pr: Pr, prior: Pr?)
 	end
 	element(ui, key, rowKey(pr.number), "ul", "pc-checks")
 	ui.attr(key, "aria-label", "Checks for pull request #" .. pr.number)
-	for _, failing in { true, false } do
+	local calm = 0
+	for _, state in { "fail", "running" } do
 		for at, check in pr.checks do
-			if (check.state == "fail") == failing then
-				local line = element(ui, key .. "/" .. at, key, "li", "pc-check " .. TONE[check.state])
-				icon(ui, line .. "/i", line, ICON[if check.state == "skipped" then "none" else check.state])
-				text(ui, line .. "/name", line, "pc-check-name", check.name)
-				text(ui, line .. "/state", line, "pc-check-state", CHECK[check.state])
+			if check.state == state then
+				checkRow(ui, key, at, check)
 			end
 		end
 	end
+	for _, check in pr.checks do
+		if quiet(check) then
+			calm += 1
+		end
+	end
+	if calm == 0 then
+		return
+	end
+	if foldable(pr) then
+		local line = element(ui, key .. "/fold", key, "li", "pc-check st-done")
+		element(ui, "fold", line, "button", "pc-fold")
+		ui.attr("fold", "aria-expanded", tostring(unfolded))
+		ui.bind("fold", "click")
+		icon(ui, "fold/i", "fold", if unfolded then ICON.less else ICON.more)
+		text(ui, "fold/name", "fold", "pc-check-name", quietSummary(pr))
+		element(ui, "fold/cap", "fold", "kbd", "pc-cap")
+		ui.text("fold/cap", "E")
+	end
+	if unfolded or not foldable(pr) then
+		for at, check in pr.checks do
+			if quiet(check) then
+				checkRow(ui, key, at, check)
+			end
+		end
+	end
+end
+
+local function verdict(prs: { Pr }): (string, string)
+	local failing, running, passing = 0, 0, 0
+	local broken: number? = nil
+	for _, pr in prs do
+		if pr.ci == "fail" then
+			failing += 1
+			broken = broken or pr.number
+		elseif pr.ci == "running" then
+			running += 1
+		elseif pr.ci == "pass" then
+			passing += 1
+		end
+	end
+	if failing == 1 and broken then
+		return "fail", `#{broken} is failing`
+	elseif failing > 1 then
+		return "fail", `{failing} of {#prs} pull requests are failing`
+	elseif running > 0 then
+		return "running", "Checks are running"
+	elseif passing > 0 then
+		return "pass", "Everything passes"
+	end
+	return "none", "No checks yet"
 end
 
 local function show(ui: PaneUI, model: ChecksModel)
@@ -234,8 +318,13 @@ local function show(ui: PaneUI, model: ChecksModel)
 		ui.text("title", model.title)
 		ui.attr("title", "title", model.title)
 	end
+	local tone, said = verdict(prs)
+	ui.classes("bufo", "pc-bufo ci-" .. tone)
+	ui.classes("verdict", "pc-verdict ci-" .. tone)
+	ui.text("verdict", said)
+	ui.text("base", if prs[1] then prs[1].base else "")
 	if prior == nil or #prs ~= #prior.stack.prs then
-		ui.classes("rows", if #prs > 1 then "pc-rows stacked" else "pc-rows")
+		ui.classes("base", if #prs > 0 then "pc-base" else "pc-base pc-off")
 		hide(ui, "empty", "pc-empty", #prs > 0)
 		hide(ui, "move", "pc-hint", #prs < 2)
 	end
@@ -277,8 +366,12 @@ local function show(ui: PaneUI, model: ChecksModel)
 		indices = nextIndices
 	end
 	local failing = false
+	local folds = active ~= nil and foldable(active)
 	if active then
-		showChecks(ui, active, activePrior)
+		if activePrior == nil then
+			unfolded = false
+		end
+		showChecks(ui, active, activePrior, false)
 		for _, check in active.checks do
 			if check.state == "fail" then
 				failing = true
@@ -304,7 +397,17 @@ local function show(ui: PaneUI, model: ChecksModel)
 	end
 	canRun = failing
 	canFix = fix
+	canFold = folds
 	current = model
+end
+
+local function fold(ui: PaneUI, model: ChecksModel)
+	local at = indices[model.selected]
+	local pr = if at then model.stack.prs[at] else nil
+	if pr and canFold then
+		unfolded = not unfolded
+		showChecks(ui, pr, pr, true)
+	end
 end
 
 local function mount(ui: PaneUI, model: ChecksModel)
@@ -317,25 +420,36 @@ local function mount(ui: PaneUI, model: ChecksModel)
 	for _, chord in SHORTCUTS do
 		ui.shortcut(ROOT, chord, chord)
 	end
-	element(ui, "title", ROOT, "h1", "pc-title")
+	element(ui, "top", ROOT, "header", "pc-top")
+	element(ui, "bufo", "top", "span", "pc-bufo")
+	ui.attr("bufo", "aria-hidden", "true")
+	element(ui, "names", "top", "div", "pc-names")
+	element(ui, "title", "names", "h1", "pc-title")
 	ui.attr("title", "id", "ws-checks-title")
+	element(ui, "verdict", "names", "span", "pc-verdict")
+	element(ui, "close", "top", "button", "pc-close")
+	ui.attr("close", "aria-label", "Close")
+	ui.bind("close", "click")
+	icon(ui, "close/i", "close", ICON.close)
+	element(ui, "close/cap", "close", "kbd", "pc-cap")
+	ui.text("close/cap", "ESC")
 	element(ui, "selection", ROOT, "span", "pc-sr")
 	ui.attr("selection", "role", "status")
 	ui.attr("selection", "aria-live", "polite")
 	element(ui, "body", ROOT, "div", "pc-body")
+	element(ui, "base", "body", "div", "pc-base")
 	element(ui, "rows", "body", "ol", "pc-rows")
 	ui.attr("rows", "aria-label", "Pull requests, base to tip")
 	text(ui, "empty", "body", "pc-empty", "No pull requests")
 	element(ui, "keys", ROOT, "footer", "pc-keys")
-	hint(ui, "move", "K", "Select pull request", false)
+	hint(ui, "move", "K", "move", false)
 	element(ui, "move/next", "move", "kbd", "pc-cap")
 	ui.text("move/next", "J")
 	ui.insert("move/next", "move", "move/cap")
-	hint(ui, "open", "Enter", "Open pull request", false)
-	hint(ui, "run", "O", "Open failing check", true)
-	hint(ui, "fix", "F", "Ask agent to fix", true)
-	hint(ui, "copy", "Y", "Copy link", true)
-	hint(ui, "close", "Esc", "Close", true)
+	hint(ui, "open", "⏎", "open", false)
+	hint(ui, "run", "O", "failing check", true)
+	hint(ui, "fix", "F", "ask the agent to fix it", true)
+	hint(ui, "copy", "Y", "copy link", true)
 	show(ui, model)
 end
 
@@ -387,6 +501,8 @@ local function event(ui: PaneUI, ev: PaneEvent)
 			move(ui, model, -1)
 		elseif key == "Enter" and ev.target == ROOT then
 			activate(ui, model, "open")
+		elseif key == "e" then
+			fold(ui, model)
 		elseif key == "o" then
 			activate(ui, model, "run")
 		elseif key == "f" then
@@ -410,6 +526,9 @@ local function event(ui: PaneUI, ev: PaneEvent)
 					end
 				end
 			end
+		elseif ev.ev == "click" and ev.key == "fold" then
+			ui.focus(ROOT)
+			fold(ui, model)
 		elseif ev.ev == "click" then
 			activate(ui, model, ev.key)
 		end
@@ -426,6 +545,8 @@ local program: PaneProgram<ChecksModel> = {
 		pendingFocus = false
 		canRun = false
 		canFix = false
+		canFold = false
+		unfolded = false
 	end,
 }
 

@@ -2,7 +2,8 @@
 
 export type Mark = { row: number, col: number, width: number, color: string }
 export type Cursor = { row: number, col: number, glyph: string, width: number }
-export type Bubble = { row: number, col: number, rows: number, text: string, number: number }
+export type Side = { row: number, stop: number }
+export type Bubble = { row: number, col: number, rows: number, text: string, number: number, sides: { Side } }
 type Layer = { marks: { Mark }, cursor: Cursor?, bubble: Bubble? }
 
 local cells = {}
@@ -20,6 +21,10 @@ local SHEET = "cells"
 local SCOPE = ".tn-pane.on "
 local MAX_MARKS = 240
 local BUBBLE_ROWS = 7
+local SIDE_GAP = 2
+local SIDE_ROOM = 28
+local SCROLLBAR_PX = 18
+local OFFSCREEN = "-100000px"
 
 local layers: { [string]: Layer } = {}
 local order: { string } = {}
@@ -66,19 +71,53 @@ local function cursor_rule(cursor: Cursor): string
 		.. "background:var(--ws-copy-cursor);color:var(--ws-copy-cursor-ink)}"
 end
 
+local function side_rule(bubble: Bubble): (string, string)
+	local held = bubble.sides[1]
+	local lefts: { string } = { `{held.stop + SIDE_GAP}ch` }
+	local tops: { string } = { "0px" }
+	local function short(side: Side): string
+		return `(100% - {side.stop + SIDE_GAP + SIDE_ROOM - 0.5}ch) * 1000`
+	end
+	local first = held
+	for _, side in bubble.sides do
+		if side.stop < held.stop then
+			lefts[#lefts + 1] = `max({side.stop - held.stop}ch, min(0px, {short(held)}))`
+			tops[#tops + 1] = `max({side.row - held.row}lh, min(0px, {short(held)}))`
+			held = side
+		end
+	end
+	local left = table.concat(lefts, " + ")
+	local place = `position:absolute;pointer-events:none;box-sizing:border-box;top:{first.row}lh;height:1lh;`
+		.. `margin-top:calc({table.concat(tops, " + ")});margin-left:max({OFFSCREEN}, min(0px, {short(held)}));`
+	local rule = SCOPE
+		.. `.tv-rows::before\{content:"{bubble.number}";{place}z-index:6;left:calc({left} + 0.5ch);min-width:2ch;padding:0 0.5ch;`
+		.. "border-radius:4px;background:var(--ws-comment);color:var(--ws-paint-ink);font-weight:700;text-align:center}\n"
+		.. SCOPE
+		.. `.tv-rows::after\{content:{cells.quote(bubble.text)};{place}z-index:5;left:calc({left});width:max-content;`
+		.. `max-width:calc(100% - ({left}) - {SCROLLBAR_PX}px);padding:0 calc(20px + 1ch) 0 4ch;`
+		.. "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:5px;color:var(--t1);"
+		.. "background-color:var(--ws-comment-face);background-image:url(bufo/bufo-left-a-comment.png);"
+		.. "background-position:right 6px top 50%;background-size:14px 14px;background-repeat:no-repeat;"
+		.. "box-shadow:inset 0 0 0 1px var(--ws-comment)}"
+	return rule, `max({OFFSCREEN}, min(0px, 0px - {short(held)}))`
+end
+
 local function bubble_rule(bubble: Bubble): string
+	local side_rules, hidden = side_rule(bubble)
 	local above = bubble.row + BUBBLE_ROWS > bubble.rows
 	local row = if above then bubble.row else bubble.row + 1
 	local side = if above
 		then "transform:translateY(calc(-100% - 5px));border-radius:10px 10px 10px 3px;"
 		else "margin-top:5px;border-radius:3px 10px 10px 10px;"
 	local chip = if above then "transform:translateY(calc(-100% - 14px));" else "margin-top:14px;"
-	return SCOPE
+	return side_rules
+		.. "\n"
+		.. SCOPE
 		.. `.tv-flashes\{z-index:5;box-sizing:border-box;padding:{row}lh 0 0 max(0px, min({bubble.col}ch, 100% - 400px))}\n`
 		.. SCOPE
-		.. `.tv-flashes::before\{content:"{bubble.number}";margin-left:9px;{chip}{cells.CHIP}}\n`
+		.. `.tv-flashes::before\{content:"{bubble.number}";{chip}{cells.CHIP}margin-left:calc(9px + {hidden})}\n`
 		.. SCOPE
-		.. `.tv-flashes::after\{content:{cells.quote(bubble.text)};{side}{cells.NOTE}}`
+		.. `.tv-flashes::after\{content:{cells.quote(bubble.text)};{side}{cells.NOTE}margin-left:{hidden}}`
 end
 
 local function draw()

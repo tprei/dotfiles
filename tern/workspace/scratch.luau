@@ -1,7 +1,12 @@
 --!strict
+local rail = require("./rail")
 
 local SIZE = { 0.72, 0.7 }
 local SCRATCH_KEY = "scratch"
+local PILE_SHEET = "scratch-pile"
+local NO_PILE = ".pk-clip .pk-pile.has .pk-card { visibility: hidden; }"
+
+local pile_hidden = false
 
 local function key_of(cx: WindowCx, session: number): string
 	return cx.hosts:current().name .. "/" .. tostring(session)
@@ -28,6 +33,30 @@ local function hold(cx: WindowCx, key: string, pane: number)
 	end
 	kept[key] = pane
 	tern.kv.set(SCRATCH_KEY, kept)
+end
+
+local function sync_pile(cx: WindowCx)
+	local own: { [number]: boolean } = {}
+	local stored = tern.kv.get(SCRATCH_KEY)
+	if type(stored) == "table" then
+		for _, id in stored do
+			if type(id) == "number" then
+				own[id] = true
+			end
+		end
+	end
+	local parked, others = false, false
+	for _, info in cx.session:panes() do
+		if info.parked then
+			parked = true
+			others = others or not own[info.pane]
+		end
+	end
+	local hide = parked and not others
+	if hide ~= pile_hidden then
+		pile_hidden = hide
+		tern.css(PILE_SHEET, if hide then NO_PILE else "")
+	end
 end
 
 local function show(cx: WindowCx, pane: number, over: number)
@@ -85,7 +114,12 @@ tern.command({
 	id = "scratch",
 	title = "Show or hide the scratch terminal",
 	icon = "workspace-rail",
-	run = toggle,
+	run = function(cx: WindowCx)
+		toggle(cx)
+		sync_pile(cx)
+	end,
 })
+
+rail.synced(sync_pile)
 
 return {}

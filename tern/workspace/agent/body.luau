@@ -3,6 +3,7 @@ local model = require("../model")
 local prs = require("../prs")
 local rail = require("../rail")
 local store = require("../store")
+local gist = require("./gist")
 local limits = require("./limits")
 local report = require("./report")
 local types = require("./types")
@@ -163,12 +164,18 @@ local function since_of(pane: number, state: types.State): number?
 	return if at then epoch(at) else nil
 end
 
+local function gist_key(agent: AgentBlock, seat: Seat): string?
+	local host = seat.host
+	return if host then gist.key(agent.omp_session_file, store.host_key(host), agent.pane) else nil
+end
+
 local function chat_of(cx: WindowCx, info: PaneInfo, agent: AgentBlock, seat: Seat, input: model.InputAgent?): types.Chat
 	local usage = usage_of(info.pane, input)
 	local reading = if input then input.reading else nil
 	local entry = report.get(info.pane)
 	local state: types.State = AGENT_STATES[agent.state]
 	local pr = pull_request(if input then input.stack else nil)
+	local key = gist_key(agent, seat)
 	return {
 		pane = info.pane,
 		title = if input then input.title else info.title,
@@ -186,7 +193,22 @@ local function chat_of(cx: WindowCx, info: PaneInfo, agent: AgentBlock, seat: Se
 		detail = with_live_subs(usage.detail, input),
 		loading = entry ~= nil and entry.loading,
 		problem = if entry then entry.problem else nil,
+		gist = if key then gist.reader()(key) else nil,
+		gist_loading = key ~= nil and gist.loading(key),
 	}
+end
+
+local function task_of(detail: types.Detail?): string?
+	if detail then
+		for _, phase in detail.todos do
+			for _, task in phase.tasks do
+				if task.status == "in_progress" then
+					return task.text
+				end
+			end
+		end
+	end
+	return nil
 end
 
 local function shell_of(cx: WindowCx, info: PaneInfo, seat: Seat): types.Shell
@@ -258,6 +280,26 @@ function body.want(cx: WindowCx, pane: number): report.Want?
 		return nil
 	end
 	return { pane = pane, host = store.host_key(host), session = agent.omp_session_file }
+end
+
+function body.gist_want(cx: WindowCx, pane: number): gist.Want?
+	local agent = agent_at(cx, pane)
+	if agent == nil then
+		return nil
+	end
+	local key = gist_key(agent, seated(cx)(pane))
+	if key == nil then
+		return nil
+	end
+	local input = inputs()[pane]
+	local reading = if input then input.reading else nil
+	return {
+		pane = pane,
+		key = key,
+		state = AGENT_STATES[agent.state],
+		ask = if reading then reading.ask else nil,
+		todo = task_of(usage_of(pane, input).detail),
+	}
 end
 
 function body.usage(pane: number): Usage

@@ -45,6 +45,7 @@ type Item = {
 	since: number?,
 	ask: string?,
 	preview: string?,
+	gist: string?,
 	subs: { Sub },
 	fork_of: string?,
 	notes: number,
@@ -78,6 +79,8 @@ type Pin = { id: string, title: string, state: State, where: string, since: numb
 type Chip = { id: string, title: string, state: State, digit: number? }
 type Recent = { id: string, title: string, place: string?, host: string, at: number? }
 type Attention = { id: string, title: string, where: string, ask: string?, since: number? }
+type Meter = { provider: string, short: string, used: number, state: string, reset_ms: number? }
+type Usage = { day_usd: number?, hours: { number }, meters: { Meter }, stale: boolean }
 
 type Rail = {
 	now: number,
@@ -94,6 +97,7 @@ type Rail = {
 	strip: { Chip },
 	recent: { Recent },
 	keys: { [string]: string },
+	usage: Usage?,
 }
 
 type Ev = "click" | "contextmenu" | "drop"
@@ -154,6 +158,25 @@ local WORD: { [string]: string } = {
 	done = "done",
 	failed = "failed",
 	exited = "exited",
+}
+
+local PROVIDER: { [string]: string } = {
+	anthropic = "Claude",
+	["openai-codex"] = "Codex",
+	openai = "OpenAI",
+	zai = "Z.ai",
+	["google-antigravity"] = "Antigravity",
+	["github-copilot"] = "Copilot",
+	cursor = "Cursor",
+	["opencode-go"] = "OpenCode",
+}
+
+local METER_TONE: { [string]: string } = {
+	exhausted = "bad",
+	run_out = "bad",
+	hot = "warm",
+	on_pace = "fine",
+	spare = "fine",
 }
 
 local LINK: { [string]: string } = {
@@ -454,15 +477,20 @@ local function timer(p: Pass, key: string, parent: string, class: string, since:
 	p.timers[key] = { since = since, suffix = suffix, rec = rec }
 end
 
-local function slot(p: Pass, key: string, parent: string, state: State, since: number?)
-	el(p, key, parent, "span", { class = "slot" })
+local function waited(p: Pass, key: string, parent: string, state: State, since: number?)
 	if state == "waiting" and since then
+		el(p, key, parent, "span", { class = "slot" })
 		timer(p, key .. "/w", key, "wait", since, "")
-		return
 	end
+end
+
+local function avatar(p: Pass, key: string, parent: string, state: State)
+	el(p, key, parent, "span", { class = "av", attrs = { ["aria-hidden"] = "true" } })
 	local b = BUFO[state]
 	if b then
 		bufo(p, key .. "/b", key, b)
+	else
+		el(p, key .. "/b", key, "span", { class = "dot st-" .. state })
 	end
 end
 
@@ -496,18 +524,6 @@ local function button(p: Pass, key: string, parent: string, class: string, title
 	return key
 end
 
-local function count(p: Pass, parent: string, state: State, n: number, word: string)
-	if n == 0 then
-		return
-	end
-	local said = n .. " " .. word
-	el(p, parent .. "/" .. state, parent, "span", {
-		class = "cnt st-" .. state,
-		text = tostring(n),
-		attrs = { role = "img", title = said, ["aria-label"] = said },
-	})
-end
-
 local function header(p: Pass)
 	local m = p.model
 	el(p, "hd", "ws", "header", { class = "hd" })
@@ -515,12 +531,6 @@ local function header(p: Pass)
 	icon(p, "hd/find/i", "hd/find", "search")
 	label(p, "hd/find/l", "hd/find", "lbl", "Jump to…")
 	hint(p, "hd/find/k", "hd/find", "overview")
-	if m.waiting + m.working + m.done > 0 then
-		el(p, "hd/n", "hd", "div", { class = "counts" })
-		count(p, "hd/n", "waiting", m.waiting, "waiting")
-		count(p, "hd/n", "working", m.working, "working")
-		count(p, "hd/n", "done", m.done, "done")
-	end
 	if m.notes > 0 then
 		local said = if m.notes == 1 then "1 comment to send" else m.notes .. " comments to send"
 		button(p, "hd/notes", "hd", "btn icon notes", said, { name = "cmd", value = "review" })
@@ -589,8 +599,9 @@ local function pinned(p: Pass)
 		local target: Target = { kind = "pin", id = pin.id, title = pin.title }
 		p.targets[key] = target
 		local l1 = el(p, key .. "/1", key, "span", { class = "l1" })
+		avatar(p, key .. "/av", l1, pin.state)
 		titled(p, key, l1, pin.title)
-		slot(p, key .. "/s", l1, pin.state, pin.since)
+		waited(p, key .. "/s", l1, pin.state, pin.since)
 	end
 end
 
@@ -732,10 +743,10 @@ end
 
 local function usage(p: Pass, key: string, l1: string, a: Item)
 	local cost, context = a.cost, a.context
-	if cost == nil and context == nil then
+	local hot = if context ~= nil and context >= HOT_CONTEXT then context else nil
+	if cost == nil and hot == nil then
 		return
 	end
-	local hot = context ~= nil and context >= HOT_CONTEXT
 	local said: { string } = {}
 	if context ~= nil then
 		table.insert(said, "Context " .. context .. "% used")
@@ -750,12 +761,26 @@ local function usage(p: Pass, key: string, l1: string, a: Item)
 	if cost ~= nil then
 		label(p, u .. "/c", u, "uc", money(cost))
 	end
+	if hot then
+		label(p, u .. "/p", u, "up", hot .. "%")
+	end
+end
+
+local function gauge(p: Pass, key: string, a: Item)
+	local cost, context = a.cost, a.context
+	if cost == nil and context == nil then
+		return
+	end
+	local g = el(p, key .. "/gauge", key, "span", {
+		class = if context ~= nil and context >= HOT_CONTEXT then "gauge hot" else "gauge",
+	})
 	if context ~= nil then
-		if hot then
-			label(p, u .. "/p", u, "up", context .. "%")
-		end
-		local bar = el(p, u .. "/b", u, "span", { class = "cxb" })
+		label(p, g .. "/p", g, "gp", context .. "%")
+		local bar = el(p, g .. "/b", g, "span", { class = "gb" })
 		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.floor(context / 10 + 0.5) })
+	end
+	if cost ~= nil then
+		label(p, g .. "/c", g, "gc", exact(cost))
 	end
 end
 
@@ -777,7 +802,9 @@ end
 
 local function agentContent(p: Pass, a: Item, key: string, l1: string)
 	local open = not p.model.compact
+	local card = a.focused and open
 	local kids = a.kids
+	avatar(p, key .. "/av", l1, a.state)
 	if kids then
 		icon(p, key .. "/kc", l1, if a.folded then "shut" else "open", "chev")
 	end
@@ -788,9 +815,11 @@ local function agentContent(p: Pass, a: Item, key: string, l1: string)
 			threadSummary(p, key, kids)
 		end
 	end
-	usage(p, key, l1, a)
+	if not card and a.state ~= "waiting" then
+		usage(p, key, l1, a)
+	end
 	local n = #a.subs
-	if not (a.focused and open) and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
+	if not card and (a.pinned or a.fork_of or a.notes > 0 or n > 0) then
 		local marks = el(p, key .. "/marks", l1, "span", { class = "marks" })
 		if a.notes > 0 then
 			glyph(p, key .. "/n", marks, "note", a.notes .. (if a.notes == 1 then " pending comment" else " pending comments"), a.notes)
@@ -806,18 +835,19 @@ local function agentContent(p: Pass, a: Item, key: string, l1: string)
 		end
 	end
 	local question = if open and a.state == "waiting" then a.ask or a.preview else nil
-	local since = a.since
-	if not (question and since) then
-		slot(p, key .. "/s", l1, a.state, since)
-	end
-	if question then
-		local ask = el(p, key .. "/ask", key, "span", { class = "ask" })
-		label(p, key .. "/x", ask, "t", question)
-		if since then
-			slot(p, key .. "/s", ask, a.state, since)
+	waited(p, key .. "/s", l1, a.state, a.since)
+	local said = question or (if open then a.gist else nil)
+	local stack = a.stack
+	local chip = stack ~= nil and open
+	if said or chip then
+		local line = el(p, key .. "/2", key, "span", { class = if question then "say asks" else "say" })
+		label(p, key .. "/x", line, "sx", said or "")
+		if stack and chip then
+			prChip(p, key, line, a, stack)
 		end
 	end
-	if a.focused and open then
+	if card then
+		gauge(p, key, a)
 		details(p, a, key)
 	end
 end
@@ -905,14 +935,15 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 		agentContent(p, item, key, l1)
 	else
 		p.targets[key] = { kind = "term", id = item.id, title = item.title }
-		icon(p, key .. "/i", l1, "term", "prompt")
+		local box = el(p, key .. "/av", l1, "span", { class = "av" })
+		icon(p, key .. "/i", box, "term", "prompt")
 		label(p, key .. "/t", l1, "t", item.title)
 		if item.busy then
 			el(p, key .. "/busy", l1, "span", { class = "dot busy-term", attrs = { title = "Busy" } })
 		end
 	end
 	local stack = item.stack
-	if stack then
+	if stack and (not agent or p.model.compact) then
 		prChip(p, key, l1, item, stack)
 	end
 	if p.model.hints and item.digit then
@@ -961,7 +992,7 @@ local function groupHead(p: Pass, g: Group, key: string)
 		said ..= ", " .. failedTitle
 	end
 	el(p, h, key, "button", {
-		class = "gtag",
+		class = if g.current then "gtag on" else "gtag",
 		attrs = {
 			["aria-expanded"] = tostring(not g.collapsed),
 			["aria-haspopup"] = "menu",
@@ -1041,6 +1072,7 @@ local function groupBlock(p: Pass, g: Group)
 			})
 			p.clicks[l] = { name = "open", value = leak.id }
 			local l1 = el(p, l .. "/1", l, "span", { class = "l1" })
+			avatar(p, l .. "/av", l1, "waiting")
 			titled(p, l, l1, leak.title)
 			if shown then
 				local stack = shown.stack
@@ -1048,7 +1080,7 @@ local function groupBlock(p: Pass, g: Group)
 					prChip(p, l, l1, shown, stack)
 				end
 			end
-			slot(p, l .. "/s", l1, "waiting", leak.since)
+			waited(p, l .. "/s", l1, "waiting", leak.since)
 		end
 		return
 	end
@@ -1134,7 +1166,10 @@ local function strip(p: Pass)
 	if #chips == 0 then
 		return
 	end
-	el(p, "strip", "ws", "nav", { class = "strip", attrs = { ["aria-label"] = "Agents at work" } })
+	el(p, "strip", "ws", "nav", {
+		class = if p.model.usage then "strip perch" else "strip",
+		attrs = { ["aria-label"] = "Agents at work" },
+	})
 	for _, c in chips do
 		local key = "c:" .. c.id
 		el(p, key, "strip", "button", {
@@ -1154,10 +1189,49 @@ local function strip(p: Pass)
 	end
 end
 
+local function spend(p: Pass)
+	local u = p.model.usage
+	if u == nil then
+		return
+	end
+	button(p, "use", "ws", if u.stale then "purse stale" else "purse", "Provider limits and API cost", {
+		name = "usage",
+		value = "",
+	})
+	local day = u.day_usd
+	if day then
+		local top = el(p, "use/d", "use", "span", { class = "pd" })
+		label(p, "use/d/n", top, "pn", exact(day))
+		label(p, "use/d/l", top, "pl", "last 24h")
+		local peak = 0
+		for _, usd in u.hours do
+			peak = math.max(peak, usd)
+		end
+		if peak > 0 then
+			local chart = el(p, "use/h", top, "span", { class = "ph", attrs = { ["aria-hidden"] = "true" } })
+			for at, usd in u.hours do
+				local step = if usd == 0 then 0 else math.max(1, math.ceil(usd / peak * 8))
+				el(p, "use/h/" .. at, chart, "span", { class = "pb h-" .. step })
+			end
+		end
+	end
+	for _, meter in u.meters do
+		local key = "use/" .. meter.provider
+		local used = math.floor(meter.used + 0.5)
+		el(p, key, "use", "span", { class = "pm " .. (METER_TONE[meter.state] or "calm") })
+		label(p, key .. "/n", key, "pw", PROVIDER[meter.provider] or meter.provider)
+		label(p, key .. "/s", key, "ps", meter.short)
+		local bar = el(p, key .. "/b", key, "span", { class = "gb" })
+		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.clamp(math.floor(used / 10 + 0.5), 0, 10) })
+		label(p, key .. "/p", key, "pp", used .. "%")
+	end
+	hint(p, "use/k", "use", "usage")
+end
+
 local function view(p: Pass)
 	local m = p.model
 	el(p, "ws", "", "div", {
-		class = if m.hints then "ws hints" else "ws",
+		class = "ws" .. (if m.hints then " hints" else "") .. (if m.compact then " compact" else ""),
 	})
 	header(p)
 	attention(p)
@@ -1167,6 +1241,7 @@ local function view(p: Pass)
 	groups(p)
 	recent(p)
 	strip(p)
+	spend(p)
 end
 
 local function draw(ui: PaneUI, m: Rail)

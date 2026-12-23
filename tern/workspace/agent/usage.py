@@ -339,6 +339,8 @@ def report(key: str, pane: int | None) -> dict:
         return {"key": key, "error": "The session file is not there"}
     except (OSError, PaneError) as error:
         return {"key": key, "error": str(error)}
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return {"key": key, "error": f"This session file has an entry in an unknown form ({type(error).__name__})"}
 
 
 def main(argv: list[str]) -> int:

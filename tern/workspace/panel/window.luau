@@ -192,14 +192,22 @@ local function remove(p: Panel, cx: WindowCx?, replaced: boolean)
 	end
 end
 
-local function pressed(p: Panel, cx: WindowCx?)
+local function holder_beside(p: Panel): Panel?
+	for _, other in panels do
+		if other ~= p and other.focused then
+			return other
+		end
+	end
+	return nil
+end
+
+local function pressed(p: Panel, cx: WindowCx?, before: Panel?)
 	if cx == nil or not p.shown then
 		return
 	end
-	for _, other in panels do
-		if other ~= p and other.focused then
-			return
-		end
+	local holder = holder_beside(p)
+	if holder ~= nil and holder ~= before then
+		return
 	end
 	p.take += 1
 	p.over = cx.session:focused()
@@ -211,8 +219,9 @@ local function on_event(p: Panel, ev: Event, cx: WindowCx)
 	if ev.ev == "panel.focus" then
 		p.focused = ev.value == "1"
 	elseif ev.ev == "panel.press" then
+		local before = holder_beside(p)
 		tern.timer(0, function(next_cx: WindowCx?)
-			pressed(p, next_cx)
+			pressed(p, next_cx, before)
 		end)
 	elseif string.sub(ev.ev, 1, #NAV) == NAV then
 		if p.spec.keep then
@@ -282,6 +291,12 @@ function panel.close_transient(cx: WindowCx, except: string?)
 		if id ~= except and not p.spec.keep then
 			remove(p, cx, true)
 		end
+	end
+end
+
+function panel.clear(cx: WindowCx)
+	for _, p in panels do
+		remove(p, cx, true)
 	end
 end
 

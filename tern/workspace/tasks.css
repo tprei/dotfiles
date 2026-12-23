@@ -1,0 +1,41 @@
+.plugin-mount[data-plugin='workspace'] {
+	& [data-task] {
+		--task: var(--ws-gray);
+		--task-bufo: url(bufo/bufo-leads-the-way-to-better-docs.png);
+	}
+
+	& [data-task='agents'] {
+		--task: var(--ws-yellow);
+		--task-bufo: url(bufo/bufo-eyes.png);
+	}
+
+	& [data-task='comment'] {
+		--task: var(--ws-orange);
+		--task-bufo: url(bufo/bufo-left-multiple-comments.png);
+	}
+
+	& [data-task='move'] {
+		--task: var(--ws-blue);
+		--task-bufo: url(bufo/bufo-leads-the-way-to-better-docs.png);
+	}
+
+	& [data-task='terminals'] {
+		--task: var(--ws-aqua);
+		--task-bufo: url(bufo/bufo-chef.png);
+	}
+
+	& [data-task='folders'] {
+		--task: var(--ws-green);
+		--task-bufo: url(bufo/bufo-folder.png);
+	}
+
+	& [data-task='rest'] {
+		--task: var(--ws-purple);
+		--task-bufo: url(bufo/bufo-shrug.png);
+	}
+
+	& .task-bufo {
+		flex: none;
+		background: var(--task-bufo) center / contain no-repeat;
+	}
+}

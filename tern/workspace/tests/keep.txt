@@ -1,0 +1,25 @@
+# Comments on a program that is not an agent are never typed into it, and stay pending.
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+run "clear; seq 1 40 | sed 's/.*/line & of a log/'"
+type "cat -v"
+key Enter
+wait 500
+plugins run plugin.workspace.copy_mode
+wait 300
+key 6
+key k
+key Shift+v
+key c
+wait 500
+type "stays pending"
+key Enter
+wait 700
+expect-node ".plugin-mount[data-ui='comments'] .cm-row"
+key Shift+Enter
+wait 1500
+shot kept
+expect-gone "200~"
+expect-node ".plugin-mount[data-ui='comments'] .cm-row"

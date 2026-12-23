@@ -65,6 +65,7 @@
     "ctrl+a>shift+/": "palette",
     "ctrl+a>shift+s": "preferences",
     "ctrl+a>i": "plugin.workspace.agent_panel",
+    "ctrl+a>u": "plugin.workspace.usage",
     "ctrl+a>r": "reload_config",
     "ctrl+a>ctrl+l": "text:\\x0c",
 
@@ -128,6 +129,7 @@
     "alt+/": "find",
     "alt+shift+/": "palette",
     "alt+shift+h": "plugin.workspace.agent_panel",
+    "alt+period": "plugin.workspace.usage",
     "alt+;": "plugin.workspace.scratch",
     "alt+shift+c": "plugin.workspace.new_terminal",
     "alt+shift+r": "plugin.workspace.rename_folder",

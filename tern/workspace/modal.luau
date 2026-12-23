@@ -11,8 +11,9 @@ type SwitchRow = {
 	state: State,
 	digit: number?,
 	current: boolean,
+	color: string?,
 }
-type KeyRow = { id: string, keys: string, label: string, group: string }
+type KeyRow = { id: string, keys: string, label: string, group: string, task: string? }
 
 type SwitchModel = { view: "switch", rows: { SwitchRow } }
 type KeysModel = { view: "keys", rows: { KeyRow } }
@@ -298,6 +299,21 @@ local function bufo(p: Pass, key: string, parent: string, name: string): string
 	return el(p, key, parent, "span", { class = "bufo b-" .. name, attrs = { ["aria-hidden"] = "true" } })
 end
 
+local function marked(p: Pass, key: string, parent: string, text: string, needle: string)
+	el(p, key, parent, "span", { class = "t" })
+	local from, to = nil, nil
+	if needle ~= "" then
+		from, to = string.find(string.lower(text), needle, 1, true)
+	end
+	if from == nil or to == nil then
+		label(p, key .. "/a", key, "", text)
+		return
+	end
+	label(p, key .. "/a", key, "", string.sub(text, 1, from - 1))
+	label(p, key .. "/b", key, "hit", string.sub(text, from, to))
+	label(p, key .. "/c", key, "", string.sub(text, to + 1))
+end
+
 local function keycaps(p: Pass, key: string, parent: string, chords: { { string } })
 	el(p, key, parent, "span", { class = "kcs", attrs = { ["aria-hidden"] = "true" } })
 	for c, steps in chords do
@@ -333,17 +349,21 @@ local function found(needle: string, haystack: { string }): boolean
 	return false
 end
 
-local function frame(p: Pass, view: string, mascot: string, title: string, count: string?)
+local function frame(p: Pass, view: string, title: string, task: string?, group: string?)
 	if view == "switch" or view == "keys" then
 		el(p, "scrim", "", "div", { class = "scrim", attrs = { ["aria-hidden"] = "true" }, on = CLICK })
 		p.clicks.scrim = { name = "close", value = "" }
 	end
 	el(p, "wm", "", "div", { class = "wm v-" .. view, attrs = { role = "dialog", ["aria-label"] = title } })
-	el(p, "wm/h", "wm", "header", { class = "mh" })
-	bufo(p, "wm/h/b", "wm/h", mascot)
-	label(p, "wm/h/t", "wm/h", "mt", title)
-	if count then
-		label(p, "wm/h/c", "wm/h", "mc", count)
+	el(p, "wm/h", "wm", "header", { class = "mh", attrs = if task then { ["data-task"] = task } else nil })
+	el(p, "wm/h/b", "wm/h", "span", {
+		class = if task then "bufo task-bufo" else "bufo b-search",
+		attrs = { ["aria-hidden"] = "true" },
+	})
+	el(p, "wm/h/n", "wm/h", "div", { class = "mn" })
+	label(p, "wm/h/t", "wm/h/n", "mt", title)
+	if group then
+		label(p, "wm/h/g", "wm/h/n", "mg", group)
 	end
 	button(p, "wm/x", "wm/h", "ghost close", "Close", { name = "close", value = "" })
 	icon(p, "wm/x/i", "wm/x", "close")
@@ -396,7 +416,7 @@ local function settlePick(ids: { string }, preferred: string?)
 end
 
 local function switchView(p: Pass, m: SwitchModel)
-	frame(p, "switch", "search", "Jump to")
+	frame(p, "switch", "Jump to")
 	search(p, "Folders, terminals and recently closed")
 	local needle = string.lower(query)
 	local ids: { string } = {}
@@ -419,7 +439,12 @@ local function switchView(p: Pass, m: SwitchModel)
 		local look = if r.kind == "agent" then " st-" .. r.state else " k-" .. r.kind
 		el(p, key, "ls", "button", {
 			class = "opt" .. look .. (if on then " sel" else ""),
-			attrs = { role = "option", ["aria-selected"] = tostring(on), ["aria-label"] = r.title .. ", " .. r.sub },
+			attrs = {
+				role = "option",
+				["aria-selected"] = tostring(on),
+				["aria-label"] = r.title .. ", " .. r.sub,
+				["data-color"] = r.color or "gray",
+			},
 			on = CLICK,
 		})
 		p.clicks[key] = { name = "open", value = r.id }
@@ -433,9 +458,9 @@ local function switchView(p: Pass, m: SwitchModel)
 		else
 			icon(p, key .. "/m", key, if r.kind == "recent" then "history" else r.kind)
 		end
-		label(p, key .. "/t", key, "t", r.title)
-		if r.kind == "folder" and BUFO[r.state] then
-			el(p, key .. "/st", key, "span", { class = "roll st-" .. r.state, attrs = { title = WORD[r.state] } })
+		marked(p, key .. "/t", key, r.title, needle)
+		if WORD[r.state] then
+			label(p, key .. "/st", key, "say st-" .. r.state, WORD[r.state])
 		end
 		if r.current then
 			label(p, key .. "/c", key, "here", "current")
@@ -452,8 +477,6 @@ local function switchView(p: Pass, m: SwitchModel)
 end
 
 local function keysView(p: Pass, m: KeysModel)
-	frame(p, "keys", "keys", "Keyboard shortcuts")
-	search(p, "Filter by action, key or group")
 	local needle = string.lower(query)
 	local ids: { string } = {}
 	local visible: { KeyRow } = {}
@@ -465,12 +488,25 @@ local function keysView(p: Pass, m: KeysModel)
 		end
 	end
 	settlePick(ids, nil)
+	local at = table.find(ids, pick or "")
+	local chosen = if at then visible[at] else nil
+	frame(
+		p,
+		"keys",
+		"Keyboard shortcuts",
+		if chosen then chosen.task or "other" else "rest",
+		if chosen then chosen.group else nil
+	)
+	search(p, "Filter by action, key or group")
 	el(p, "ls", "wm", "div", { class = "opts", attrs = { role = "listbox", ["aria-label"] = "Shortcuts" } })
 	local group: string? = nil
 	for _, r in visible do
 		if r.group ~= group then
 			group = r.group
-			label(p, "gh:" .. r.id, "ls", "kh", r.group)
+			local head = "gh:" .. r.id
+			el(p, head, "ls", "div", { class = "kh", attrs = { ["data-task"] = r.task or "other" } })
+			el(p, head .. "/b", head, "span", { class = "task-bufo", attrs = { ["aria-hidden"] = "true" } })
+			label(p, head .. "/n", head, "kn", r.group)
 		end
 		local key = "o:" .. r.id
 		local on = r.id == pick
@@ -481,11 +517,16 @@ local function keysView(p: Pass, m: KeysModel)
 		end
 		el(p, key, "ls", "button", {
 			class = "opt krow" .. (if on then " sel" else ""),
-			attrs = { role = "option", ["aria-selected"] = tostring(on), ["aria-label"] = r.label .. ", " .. spoken(chords) },
+			attrs = {
+				role = "option",
+				["aria-selected"] = tostring(on),
+				["aria-label"] = r.label .. ", " .. spoken(chords),
+				["data-task"] = r.task or "other",
+			},
 			on = CLICK,
 		})
 		p.clicks[key] = { name = "run", value = r.id }
-		label(p, key .. "/t", key, "t", r.label)
+		marked(p, key .. "/t", key, r.label, needle)
 		keycaps(p, key .. "/k", key, shown_steps)
 	end
 	if #visible == 0 then

@@ -7,8 +7,10 @@ icon = "workspace-rail"
 window = "window.luau"
 styles = [
 	"workspace.css",
+	"tasks.css",
 	"keys.css",
 	"prs.css",
+	"checks.css",
 	"panel/panel.css",
 	"agent/agent.css",
 	"comments/comments.css",
