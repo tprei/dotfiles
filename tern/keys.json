@@ -15,7 +15,7 @@
     "cmd+d": "text:\\x04",
     "cmd+shift+p": "unbind",
     "ctrl+shift+v": "paste",
-    "ctrl+c": ["copy", "text:\\x03"],
+    "ctrl+c": "plugin.nav.copy_or_interrupt",
     "ctrl+v": "paste",
 
     "ctrl+a>c": "new_tab",

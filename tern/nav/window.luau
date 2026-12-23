@@ -35,6 +35,34 @@ local function navigate(cx: WindowCx, dir: Dir)
 	cx:action("focus_pane:" .. dir)
 end
 
+local copied: { pane: number, text: string }? = nil
+
+local function copy_or_interrupt(cx: WindowCx)
+	local pane = cx.session:pane("@focused")
+	if pane == nil or (pane.kind ~= "terminal" and pane.kind ~= "agent") then
+		cx:action("copy")
+		return
+	end
+	local selection = cx.session:selection(pane.pane)
+	local text = if selection == nil then "" else selection.text
+	if text == "" then
+		copied = nil
+	elseif copied == nil or copied.pane ~= pane.pane or copied.text ~= text then
+		copied = { pane = pane.pane, text = text }
+		cx:action("copy")
+		return
+	end
+	cx:run(pane.pane, "\x03")
+end
+
+tern.command({
+	id = "copy_or_interrupt",
+	title = "Copy selection or interrupt",
+	description = "Copies the selected text, or sends Ctrl+C to the terminal when nothing is selected.",
+	icon = "pane-nav",
+	run = copy_or_interrupt,
+})
+
 local DIRS: { Dir } = { "left", "down", "up", "right" }
 
 for index, dir in DIRS do
