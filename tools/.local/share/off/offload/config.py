@@ -196,8 +196,8 @@ def compose_parallel(steps: tuple[tuple[str, str], ...]) -> str:
 
     Each step runs in an asynchronous subshell whose pipefail makes the subshell's status the command's even though
     awk sits last in the pipeline; awk does the prefixing because a shell read loop costs a syscall per byte. The
-    waits happen in declared order, and a child that keeps a step's output pipes open holds that step, just like an
-    ordinary task.
+    exit lines print in declared order once every step has ended, so no step's output lands among them. A child that
+    keeps a step's output pipes open holds that step, just like an ordinary task.
     """
     lines: list[str] = []
     for index, (label, command) in enumerate(steps):
@@ -208,10 +208,11 @@ def compose_parallel(steps: tuple[tuple[str, str], ...]) -> str:
         )
         lines.append(f"pid{index}=$!")
     lines.append("result=0")
+    for index in range(len(steps)):
+        lines.append(f'code{index}=0; wait "$pid{index}" || code{index}=$?')
+        lines.append(f'if [ "$result" = 0 ]; then result=$code{index}; fi')
     for index, (label, _) in enumerate(steps):
-        lines.append(f'code=0; wait "$pid{index}" || code=$?')
-        lines.append(f"printf '[%s] exited %s\\n' {shlex.quote(label)} \"$code\"")
-        lines.append('if [ "$result" = 0 ]; then result=$code; fi')
+        lines.append(f"printf '[%s] exited %s\\n' {shlex.quote(label)} \"$code{index}\"")
     lines.append('exit "$result"')
     return "\n".join(lines)
 
