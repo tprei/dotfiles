@@ -47,6 +47,25 @@ update omp. Restart running sessions to pick up the new version.
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
 
+### Agent board
+
+The Agent board is a live page of every omp chat running on one machine. Open it
+with **New Agent board block** in Tern's search (on the phone: Menu, then the
+search icon). It opens in its own tab, so it stays in the menu. The phone needs
+no plugin; `just tern-host` adds the board to the machine that runs the panes.
+
+**Needs you** lists the chats that wait for an answer or a permission, longest
+wait first. Below it, every Tern folder is one epic with its chats, their running
+subagents and its open pull requests, so keep one folder per epic. A pull request
+belongs to the folder whose chat opened it or has its branch checked out; the
+rest are under **Other pull requests**. Tap a chat to open it or a pull request
+to see it on GitHub. Tapping a chat also moves a desktop window that shows the
+same machine.
+
+Nothing on the board is written by hand or by an agent. It reads the omp logs
+every 5 seconds and GitHub every minute, so a closed chat or a merged pull
+request disappears by itself.
+
 ### Tern sidebar
 
 The workspace plugin replaces Tern's native vertical tab list with a sidebar on

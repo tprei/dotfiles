@@ -101,7 +101,7 @@ tern-review-host address:
         tern plugin reload
     fi
 
-# Link tern-omp-fork into ~/.local/bin on a machine that runs panes.
+# Link tern-omp-fork into ~/.local/bin and the Agent board (tern/agentboard) into Tern on a machine that runs panes.
 tern-host:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -114,6 +114,7 @@ tern-host:
         ln -s "$rel" "$dst"
     fi
     [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
+    tern plugin link "{{ justfile_directory() }}/tern/agentboard"
 
 # Zip the Tern plugins (nav, workspace, extrakto, review) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
 tern-zip out="tern-plugins.zip":
