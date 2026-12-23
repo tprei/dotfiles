@@ -44,12 +44,14 @@ dev:
   autoqa: false
 checkpoint:
   enabled: true
+compaction:
+  thresholdTokens: 300000
 tui:
   reactions: false
 retry:
   modelFallback: true
   fallbackRevertPolicy: cooldown-expiry
-  maxDelayMs: 0
+  maxDelayMs: 300000
   fallbackChains:
     default:
       - opencode-go/kimi-k3.1-pro:high
@@ -81,3 +83,10 @@ retry:
       - zai/glm-5.3-flash:max
 composer:
   shape: box
+codexResets:
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
+claudeResets:
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
+  autoRedeemFable: "no"

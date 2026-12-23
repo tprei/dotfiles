@@ -23,7 +23,7 @@ modelRoles:
   tiny: anthropic/claude-haiku-5-5:low
 defaultThinkingLevel: auto
 task:
-  eager: always
+  eager: preferred
   disabledAgents:
     - designer
     - librarian
@@ -38,6 +38,8 @@ dev:
   autoqa: false
 checkpoint:
   enabled: true
+compaction:
+  thresholdTokens: 300000
 tui:
   reactions: false
 retry:
@@ -76,8 +78,13 @@ retry:
       - openai-codex/gpt-6-luna:low
     tiny:
       - openai-codex/gpt-6-luna:low
-  maxDelayMs: 0
+  maxDelayMs: 300000
 composer:
   shape: band
+codexResets:
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
 claudeResets:
-  autoRedeem: "no"
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
+  autoRedeemFable: "no"

@@ -28,7 +28,7 @@ If a brief is all the user asked for, stop here.
 
 ## Map the code
 
-Skip this if the conversation already has the key files and entry points.
+Skip this if the conversation already has the key files and entry points. In omp's main session, when mapping will take ten or more reads of files you won't edit, open a `checkpoint` first and `rewind` with the brief.
 
 1. Scope: user guidance defines it. If unclear, ask for a one-line focus.
 2. Entry points: `git diff --name-only` and `git diff --cached --name-only`. With no relevant changes, ask for a file or directory.

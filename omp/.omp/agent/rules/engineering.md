@@ -13,19 +13,13 @@ Plans are specs a mid-tier model executes without choosing architecture, interfa
 - Design around the domain: bounded contexts with explicit boundaries, domain language in names, domain rules in the domain layer.
 - Explicit code and types, no nested ternaries, the repo's existing conventions, nothing speculative.
 - One approach. No "try X, fall back to Y", no compatibility shims. Find the root cause; if you can't, say so.
-- After two failed fixes that share an assumption, test that assumption directly before writing a third.
+- After two failed fixes that share an assumption, test that assumption directly before writing a third. A delegated agent hands back instead.
 - Use official docs and primary sources.
 - Unexpected changes in the repo may belong to the user or another agent. Leave them alone and work around them.
 
-## Context
-
-- Explore through a subagent when the question can be briefed in a few lines or splits into parallel parts.
-- Use `checkpoint` before a main-agent detour that depends on what this session already learned and needs many reads; `rewind` with the findings when it ends.
-- One to three quick reads need neither.
-- Fix every finding the post-edit lint reports in files you edit, including old ones.
-
 ## Code hygiene
 
+- Fix every finding the post-edit lint reports in files you edit, including old ones.
 - Don't add code comments unless the user asks for them.
 - No `as any` without sign-off, no unjustified `cast()`/`Any`, and no broad catches that swallow errors. Don't silence checks through excludes or baselines. Lint and typecheck pass with zero warnings; run them on what you changed before you report it done, or name the check that couldn't run.
 - Runtime guards (`typeof`, `?.`, `?? default`) only where data crosses a wire or process edge, through the existing decoder.

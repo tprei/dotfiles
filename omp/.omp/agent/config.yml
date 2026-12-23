@@ -27,7 +27,7 @@ advisor:
   reviewMode: agent-end
   syncBacklog: "off"
 task:
-  eager: always
+  eager: preferred
   disabledAgents:
     - designer
     - librarian
@@ -43,6 +43,8 @@ dev:
   autoqa: false
 checkpoint:
   enabled: true
+compaction:
+  thresholdTokens: 300000
 tui:
   reactions: false
 retry:
@@ -89,8 +91,8 @@ hideThinkingBlock: true
 composer:
   shape: box
 codexResets:
-  autoRedeem5h: "yes"
-  autoRedeemWeekly: "yes"
+  autoRedeem5h: "no"
+  autoRedeemWeekly: "no"
   minBlockedMinutes: 1440
   salvageHorizonHours: 48
 claudeResets:
