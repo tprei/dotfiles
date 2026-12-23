@@ -1140,19 +1140,20 @@
 		color: var(--ws-fail);
 	}
 
-	& .host-caption {
-		display: flex;
+	& .at {
+		display: inline-flex;
+		flex: none;
 		align-items: center;
-		justify-content: flex-end;
 		gap: 6px;
-		min-width: 0;
-		color: var(--t2);
+		max-width: 50%;
+		margin-left: auto;
+		color: var(--t3);
 		font-size: var(--ws-small);
 		line-height: var(--line);
 	}
 
-	& .row + .host-caption {
-		margin-top: 2px;
+	& .at ~ .slot {
+		margin-left: 0;
 	}
 
 	& .ghost {

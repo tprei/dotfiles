@@ -800,7 +800,16 @@ local function threadSummary(p: Pass, key: string, kids: Kids)
 	end
 end
 
-local function agentContent(p: Pass, a: Item, key: string, l1: string)
+local function hostTag(p: Pass, key: string, parent: string, item: Item)
+	local tag = el(p, key .. "/at", parent, "span", { class = "at", attrs = { ["aria-hidden"] = "true" } })
+	label(p, tag .. "/name", tag, "host", item.host)
+	local link = LINK[item.link]
+	if link then
+		label(p, tag .. "/link", tag, "link link-" .. item.link, link)
+	end
+end
+
+local function agentContent(p: Pass, a: Item, key: string, l1: string, tagged: boolean)
 	local open = not p.model.compact
 	local card = a.focused and open
 	local kids = a.kids
@@ -842,9 +851,14 @@ local function agentContent(p: Pass, a: Item, key: string, l1: string)
 	if said or chip then
 		local line = el(p, key .. "/2", key, "span", { class = if question then "say asks" else "say" })
 		label(p, key .. "/x", line, "sx", said or "")
+		if tagged then
+			hostTag(p, key, line, a)
+		end
 		if stack and chip then
 			prChip(p, key, line, a, stack)
 		end
+	elseif tagged then
+		hostTag(p, key, l1, a)
 	end
 	if card then
 		gauge(p, key, a)
@@ -857,19 +871,7 @@ local function hostText(item: Item): string
 	return if link then item.host .. ", " .. link else item.host
 end
 
-local function hostCaption(p: Pass, parent: string, item: Item)
-	local h = el(p, parent .. "/host:" .. item.id, parent, "div", {
-		class = "host-caption",
-		attrs = { ["aria-hidden"] = "true" },
-	})
-	label(p, h .. "/name", h, "host", item.host)
-	local link = LINK[item.link]
-	if link then
-		label(p, h .. "/link", h, "link link-" .. item.link, link)
-	end
-end
-
-local function itemRow(p: Pass, item: Item, parent: string, group: string)
+local function itemRow(p: Pass, item: Item, parent: string, group: string, tagged: boolean)
 	local key = "i:" .. item.id
 	local agent = item.kind == "agent"
 	local said = item.title
@@ -932,7 +934,7 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 			parent = kids ~= nil,
 			folded = item.folded,
 		}
-		agentContent(p, item, key, l1)
+		agentContent(p, item, key, l1, tagged)
 	else
 		p.targets[key] = { kind = "term", id = item.id, title = item.title }
 		local box = el(p, key .. "/av", l1, "span", { class = "av" })
@@ -940,6 +942,9 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string)
 		label(p, key .. "/t", l1, "t", item.title)
 		if item.busy then
 			el(p, key .. "/busy", l1, "span", { class = "dot busy-term", attrs = { title = "Busy" } })
+		end
+		if tagged then
+			hostTag(p, key, l1, item)
 		end
 	end
 	local stack = item.stack
@@ -1059,7 +1064,6 @@ local function groupBlock(p: Pass, g: Group)
 				if item.id == leak.id then
 					shown = item
 					if item.host ~= "" and mixed then
-						hostCaption(p, body, item)
 						said ..= ", " .. hostText(item)
 					end
 					break
@@ -1075,6 +1079,9 @@ local function groupBlock(p: Pass, g: Group)
 			avatar(p, l .. "/av", l1, "waiting")
 			titled(p, l, l1, leak.title)
 			if shown then
+				if mixed and shown.host ~= "" then
+					hostTag(p, l, l1, shown)
+				end
 				local stack = shown.stack
 				if stack then
 					prChip(p, l, l1, shown, stack)
@@ -1088,16 +1095,9 @@ local function groupBlock(p: Pass, g: Group)
 		return
 	end
 	local body = el(p, key .. "/items", key, "div", { class = "items" })
-	local previousHost = ""
-	local previousLink: Link = "ok"
 	for _, item in g.items do
 		if not item.hidden then
-			if mixed and item.host ~= "" and (item.host ~= previousHost or item.link ~= previousLink) then
-				hostCaption(p, body, item)
-			end
-			itemRow(p, item, body, g.id)
-			previousHost = item.host
-			previousLink = item.link
+			itemRow(p, item, body, g.id, mixed and item.host ~= "")
 		end
 	end
 end
