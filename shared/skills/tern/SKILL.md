@@ -5,7 +5,7 @@ description: Tern terminal reference for settings.json, keybinds, plugins, Luau,
 
 # Tern
 
-Answer Tern configuration and plugin questions from the local mirror of https://docs.stencil.so/tern/ instead of guessing or browsing.
+Answer Tern configuration and plugin questions from the local mirror of https://docs.stencil.so/tern/ instead of guessing or browsing. The mirror can trail the installed build: when it lacks something, `tern docs PAGE`, `tern docs search WORD…` and `tern plugin types DIR` print the manual and the API of the build you have.
 
 ## Which machine applies what
 
@@ -45,8 +45,9 @@ Read the file that covers your change before editing `tern/` or a keybind; each 
 | Changing | Read |
 |---|---|
 | A key, a setting, a plugin install or link, Karabiner, the Windows app | `references/setup-keys.md` |
-| Sidebar, folders, switcher, comments, copy mode, PR chips, fork, `tern/review` | `references/setup-workspace.md` |
-| `tern/extrakto` and its hint letters | `references/setup-extrakto.md` |
+| Sidebar, folders, switcher, PR chips, fork, `tern/review` | `references/setup-workspace.md` |
+| Floating panels: agent details, comments, copy mode, the scratch terminal; painting on a terminal's cells | `references/setup-panels.md` |
+| Extrakto (`tern/workspace/extract`) and its hint letters | `references/setup-extrakto.md` |
 | Any mount, `ui.layer`, focus, or shortcut code; rendering or testing a plugin without a live window | `references/verified-behavior.md` |
 
 - Keys live in `tern/keys.json`, never in `settings.json`: `just tern-keys` overwrites the whole `keybinds` map. Run it on the machine that shows the window.
