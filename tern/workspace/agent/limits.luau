@@ -8,6 +8,7 @@ local URL = "https://openclaw.tail2fec5e.ts.net/usage/widget.json"
 local KEY = "usage_limits"
 local EVERY_MS = 5 * 60 * 1000
 local TIMEOUT_MS = 15000
+local HOUR = 60 * 60
 
 local number_of = report.number
 local string_of = report.string
@@ -51,10 +52,15 @@ local function decode_day(value: any): types.Day?
 	local usd = number_of(value.total.estimated_usd)
 	local tokens = number_of(value.total.tokens)
 	local hours = report.list(value.total.usd_by_hour, number_of)
-	if usd == nil or tokens == nil or hours == nil then
+	local end_ms = number_of(value.end_ms)
+	if usd == nil or tokens == nil or hours == nil or end_ms == nil then
 		return nil
 	end
-	return { usd = usd, tokens = tokens, usd_by_hour = hours }
+	local starts: { string } = {}
+	for at = 1, #hours do
+		table.insert(starts, os.date("%H:%M", end_ms // 1000 - (#hours - at + 1) * HOUR) :: string)
+	end
+	return { usd = usd, tokens = tokens, usd_by_hour = hours, starts = starts }
 end
 
 local function decode_feed(body: string): Feed?
