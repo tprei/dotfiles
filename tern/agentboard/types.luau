@@ -23,6 +23,8 @@ export type Pr = { key: string, repo: string, number: number, title: string, url
 export type Epic = {
 	key: string,
 	name: string,
+	folder: string,
+	cwd: string?,
 	chats: { Chat },
 	prs: { Pr },
 	lead: string?,
@@ -35,4 +37,9 @@ export type Board = { now: number, epics: { Epic }, other_prs: { RepoPrs }, prs_
 
 export type State = { board: Board?, error: string?, placed: boolean, starting: { [string]: number } }
 
-return {}
+local function starting(state: State, epic: Epic, now: number): boolean
+	local since = state.starting[epic.name]
+	return since ~= nil and now - since < 60
+end
+
+return { starting = starting }

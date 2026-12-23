@@ -3,7 +3,6 @@ local types = require("./types")
 local ui = tern.ui
 
 local MAX_HELPERS = 4
-local STARTING_S = 60
 local COLUMN_CELLS = 46
 local MAX_COLUMNS = 4
 
@@ -197,11 +196,11 @@ local function summary(epic: types.Epic): { Span | string }
 	return spans
 end
 
-local function lead_button(epic: types.Epic, started: number?, now: number): Node
+local function lead_button(epic: types.Epic, starting: boolean): Node
 	return ui.button("Start lead", {
 		key = "lead-" .. epic.key,
 		role = role("start"),
-		busy = started ~= nil and now - started < STARTING_S,
+		busy = starting,
 		aria = "Start a lead for " .. epic.name,
 		shrink = 0,
 		actions = { click = "lead" },
@@ -219,7 +218,7 @@ local function task_rows(tasks: { string }): Node
 	})
 end
 
-local function epic_block(epic: types.Epic, started: number?, now: number): Node
+local function epic_block(epic: types.Epic, starting: boolean, now: number): Node
 	local head: { Node } = {
 		mark(epic.name, "lg"),
 		ui.node("col", { key = "names", grow = 1 }, {
@@ -227,8 +226,8 @@ local function epic_block(epic: types.Epic, started: number?, now: number): Node
 			line("summary", summary(epic)),
 		}),
 	}
-	if epic.lead == nil then
-		table.insert(head, lead_button(epic, started, now))
+	if epic.lead == nil and epic.cwd ~= nil then
+		table.insert(head, lead_button(epic, starting))
 	end
 	local rows: { Node } = { ui.node("row", { key = "head", role = role("head"), gap = "md" }, head) }
 	for _, chat in epic.chats do
@@ -313,7 +312,7 @@ local function page(state: types.State, board: types.Board, columns: number): { 
 	end
 	local groups: { Node } = {}
 	for _, epic in board.epics do
-		table.insert(groups, epic_block(epic, state.starting[epic.name], board.now))
+		table.insert(groups, epic_block(epic, types.starting(state, epic, board.now), board.now))
 	end
 	for _, block in other_prs(board) do
 		table.insert(groups, block)

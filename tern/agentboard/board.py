@@ -26,6 +26,8 @@ CLOSING_LINES = 4
 HEADER_LINES = 4
 TASK_LIMIT = 5
 OPEN_TASK = {"pending", "in_progress"}
+USER_STOPPED = "Interrupted by user"
+OMP_DIED = "Previous OMP process exited before completing the turn."
 GH_TIMEOUT_S = 25
 GH_WORKERS = 6
 REFRESH_ERROR = "Couldn't refresh pull requests"
@@ -46,6 +48,7 @@ SCAN_MARKERS = (
     b"gt stack ",
     b'"skill-prompt"',
     b'"todo"',
+    b'"user_todo_edit"',
     b'"reset_boundary"',
 )
 TOOL_RESULT = b'"toolResult"'
@@ -272,7 +275,8 @@ def chat_status(log: Log | None, *, pane_working: bool, helpers_running: bool) -
     message = last_assistant(log)
     if pane_working or message is None or is_running(log):
         return Status("working", *doing(log))
-    if message.get("stopReason") == "error":
+    ended_by = message.get("errorMessage") if message.get("stopReason") == "aborted" else None
+    if message.get("stopReason") == "error" or ended_by == OMP_DIED:
         reason = str(message.get("errorMessage") or "").strip()
         first = reason.splitlines()[0] if reason else "Stopped with an error"
         return Status("failed", shorten(first), message["at"])
@@ -282,7 +286,7 @@ def chat_status(log: Log | None, *, pane_working: bool, helpers_running: bool) -
         return Status("question", shorten(asked), message["at"])
     if helpers_running:
         return Status("working", *doing(log))
-    state = "stopped" if message.get("stopReason") == "aborted" else "idle"
+    state = "stopped" if ended_by == USER_STOPPED else "idle"
     return Status(state, shorten(lines[0]) if lines else None, message["at"])
 
 
@@ -392,6 +396,8 @@ def collect_line(scan: Json, parsed: Json) -> None:
         collect_lead(scan, parsed)
     elif kind == "message":
         collect_todo(scan, parsed)
+    elif kind == "custom" and parsed.get("customType") == "user_todo_edit":
+        set_tasks(scan, parsed.get("data"))
     elif kind == "reset_boundary":
         scan["lead"] = False
         scan["tasks"] = []
@@ -407,8 +413,11 @@ def collect_todo(scan: Json, parsed: Json) -> None:
     message = parsed.get("message")
     if not isinstance(message, dict) or message.get("role") != "toolResult" or message.get("toolName") != "todo":
         return
-    details = message.get("details")
-    phases = details.get("phases") if isinstance(details, dict) else None
+    set_tasks(scan, message.get("details"))
+
+
+def set_tasks(scan: Json, todo: object) -> None:
+    phases = todo.get("phases") if isinstance(todo, dict) else None
     if isinstance(phases, list):
         scan["tasks"] = open_tasks(phases)
 
@@ -432,10 +441,10 @@ def inspect() -> Json:
     return loaded
 
 
-def chat_panes(inspected: Json) -> list[tuple[str, Json]]:
+def chat_panes(inspected: Json) -> list[tuple[Json, Json]]:
     panes = {pane["pane"]: pane for pane in inspected["panes"] if pane.get("omp_session_file")}
     return [
-        (session["name"], panes[block["id"]])
+        (session, panes[block["id"]])
         for session in inspected["sessions"]
         for tab in session["tabs"]
         for block in tab["blocks"]
@@ -459,6 +468,19 @@ def chat_link(pane: int, session: Path, host: str) -> str:
     return f"tern://omp?v=1&pane={pane}&session={quote(str(session), safe='')}&host={quote(host, safe='')}"
 
 
+def new_epic(key: str, folder: Json) -> Json:
+    return {
+        "key": key,
+        "name": folder["name"],
+        "folder": str(folder["id"]),
+        "cwd": None,
+        "chats": [],
+        "prs": [],
+        "lead": None,
+        "tasks": [],
+    }
+
+
 def snapshot(data: Path, now: float) -> Json:
     host = socket.gethostname().split(".")[0]
     scans = load_json(data / "scan.json", {})
@@ -466,7 +488,8 @@ def snapshot(data: Path, now: float) -> Json:
     kept: Json = {}
     epics: dict[str, Json] = {}
     claims: dict[str, set[tuple[str, int]]] = {}
-    for name, pane in chat_panes(inspect()):
+    for folder, pane in chat_panes(inspect()):
+        name = folder["name"]
         session = Path(pane["omp_session_file"])
         subagents = subagent_logs(session)
         helpers = running_helpers(subagents, now, created_at(session))
@@ -474,9 +497,9 @@ def snapshot(data: Path, now: float) -> Json:
             read_log(session), pane_working=pane.get("working") is True, helpers_running=bool(helpers)
         )
         tag, title = split_title(pane["title"])
-        epic = epics.setdefault(
-            name, {"key": f"epic-{len(epics) + 1}", "name": name, "chats": [], "prs": [], "lead": None, "tasks": []}
-        )
+        epic = epics.setdefault(name, new_epic(f"epic-{len(epics) + 1}", folder))
+        if epic["cwd"] is None and pane.get("cwd") and Path(pane["cwd"]).is_dir():
+            epic["cwd"] = pane["cwd"]
         chat: Json = {
             "key": f"chat-{pane['pane']}",
             "link": chat_link(pane["pane"], session, host),
@@ -589,7 +612,7 @@ def list_prs(repo: str) -> list[Json] | None:
 def refresh_prs(data: Path) -> None:
     path = data / "prs.json"
     previous = load_json(path, {"repos": {}})["repos"]
-    cwds = {pane["cwd"]: None for _name, pane in chat_panes(inspect()) if pane.get("cwd")}
+    cwds = {pane["cwd"]: None for _folder, pane in chat_panes(inspect()) if pane.get("cwd")}
     checkouts = {cwd: found for cwd in cwds if (found := checkout_of(cwd)) is not None}
     names = sorted({found["repo"] for found in checkouts.values()})
     with ThreadPoolExecutor(max_workers=GH_WORKERS) as pool:

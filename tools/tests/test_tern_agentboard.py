@@ -135,9 +135,17 @@ class StateTest(unittest.TestCase):
         self.assertEqual(status(user(), says("\n## Done\n- `a.ts` changed")), ("idle", "Done", AT1))
 
     def test_an_interrupted_chat_is_stopped(self):
-        self.assertEqual(status(user(), says("Half", stop="aborted")), ("stopped", "Half", AT1))
-        self.assertEqual(status(user(), says("Really?", stop="aborted")), ("stopped", "Really?", AT1))
-        self.assertEqual(status(user(), says("", stop="aborted"), helpers=True)[0], "working")
+        def interrupted(text):
+            return says(text, stop="aborted", errorMessage="Interrupted by user")
+
+        self.assertEqual(status(user(), interrupted("Half")), ("stopped", "Half", AT1))
+        self.assertEqual(status(user(), interrupted("Really?")), ("stopped", "Really?", AT1))
+        self.assertEqual(status(user(), interrupted(""), helpers=True)[0], "working")
+
+    def test_a_chat_whose_omp_died_has_failed(self):
+        reason = "Previous OMP process exited before completing the turn."
+        self.assertEqual(status(user(), says("Half", stop="aborted", errorMessage=reason)), ("failed", reason, AT1))
+        self.assertEqual(status(user(), says("Half", stop="aborted", errorMessage="Operation aborted"))[0], "idle")
 
     def test_a_finished_turn_still_works_while_tern_or_a_helper_does(self):
         self.assertEqual(status(user(), says("Ready?"), working=True)[0], "working")
@@ -285,6 +293,11 @@ class ScanTest(unittest.TestCase):
             handle.write(json.dumps(todo(*(("Now", name, "pending") for name in "EFGHIJ"))) + "\n")
         self.assertEqual(board.scan_log(self.log, found)["tasks"], ["E", "F", "G", "H", "I"])
 
+    def test_the_users_own_todo_edits_count(self):
+        phases = [{"name": "Tasks", "tasks": [{"content": "A", "status": "completed"}, {"content": "B", "status": "pending"}]}]
+        write_log(self.log, skill("lead"), todo(("Now", "A", "pending")), custom("user_todo_edit", phases=phases))
+        self.assertEqual(board.scan_log(self.log, None)["tasks"], ["B"])
+
     def test_clearing_the_chat_ends_the_lead_but_keeps_its_prs(self):
         opened = [calls("bash", "c1", command="gh pr create"), result("c1", text="https://github.com/o/r/pull/7")]
         cleared = {"type": "reset_boundary", "timestamp": T2}
@@ -307,7 +320,7 @@ class SnapshotTest(unittest.TestCase):
         self.panes.append(
             {"pane": pane, "title": f"T{pane}: Task", "cwd": cwd, "working": working, "omp_session_file": str(path)}
         )
-        self.sessions.append({"name": folder, "tabs": [{"blocks": [{"id": pane}, {"id": 9000 + pane}]}]})
+        self.sessions.append({"id": 700 + pane, "name": folder, "tabs": [{"blocks": [{"id": pane}, {"id": 9000 + pane}]}]})
         return path
 
     def snapshot(self):
@@ -380,6 +393,14 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual((rooms["lead"], rooms["tasks"]), ("chat-2", ["Expire codes"]))
         self.assertEqual((rooms["chats"][0]["cwd"], rooms["chats"][0]["session"]), ("/b", str(lead)))
         self.assertEqual((codes["lead"], codes["tasks"]), (None, []))
+
+    def test_a_lead_starts_in_the_first_directory_that_still_exists(self):
+        here = str(self.root)
+        self.add(1, "rooms", cwd=f"{here}/removed", log=[user()])
+        self.add(2, "rooms", cwd=here, log=[user()])
+        self.add(3, "codes", cwd=f"{here}/removed", log=[user()])
+        found = [(epic["folder"], epic["cwd"]) for epic in self.snapshot()["epics"]]
+        self.assertEqual(found, [("701", here), ("703", None)])
 
     def test_a_merged_pr_disappears(self):
         self.add(1, "rooms", log=self.opened(5))
@@ -461,7 +482,7 @@ class PullRequestTest(unittest.TestCase):
     def test_a_failed_repo_keeps_its_old_prs_and_says_so(self):
         old = {"number": 1, "title": "Old", "url": "u", "head": "h", "state": "ready"}
         new = {"number": 2, "title": "New", "url": "u", "head": "h", "state": "draft"}
-        panes = [("a", {"cwd": "/a"}), ("b", {"cwd": "/b"})]
+        panes = [({"name": "a"}, {"cwd": "/a"}), ({"name": "b"}, {"cwd": "/b"})]
         checkouts = {"/a": {"repo": "o/a", "branch": "main"}, "/b": {"repo": "o/b", "branch": None}}
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder)

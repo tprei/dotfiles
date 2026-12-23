@@ -104,10 +104,13 @@ local function every(entry: Entry, slot: number, ms: number, work: (Entry) -> ()
 end
 
 local function start_lead(entry: Entry, epic: types.Epic, now: number)
+	if epic.cwd == nil or types.starting(entry.state, epic, now) then
+		return
+	end
 	entry.state.starting[epic.name] = now
 	local script_text = 'exec tern new tab "$1" --cwd "$2" -- "$(command -v omp)" /skill:lead'
-	local cwd = epic.chats[1].cwd or "."
-	local failure = run({ "sh", "-c", script_text, "lead", epic.name, cwd }, OPEN_TIMEOUT_MS, function(result: ProcessResult)
+	local args = { "sh", "-c", script_text, "lead", epic.folder, epic.cwd }
+	local failure = run(args, OPEN_TIMEOUT_MS, function(result: ProcessResult)
 		if result.timed_out or result.status ~= 0 then
 			entry.state.starting[epic.name] = nil
 			entry.cx:toast("error", "Couldn't start a lead", last_line(result.stderr) or "Tern didn't answer")
