@@ -1,12 +1,15 @@
 # Floating panels in the workspace plugin
 
-Paths starting with `references/` are relative to the skill folder; other paths are relative to the dotfiles checkout. Everything here was checked on Tern 1.0.2 (`2d7f515`).
+Paths starting with `references/` are relative to the skill folder; other paths are relative to the dotfiles checkout. Everything here was checked on Tern 1.0.2 (`2d7f515`); the scenarios also pass on 1.0.3 (`8055aad`).
 
 ## The panel kit (`tern/workspace/panel/`)
 
 - `window.luau` is the window half: `panel.define{ id, keep, corner, width, height?, event, closed?, sized? }`, then `open`, `update`, `toggle`, `unfocus`, `close`. The id is both the `[ui.<id>]` entry and the key of its saved place (`tern.kv` `panel_places`). A `keep` panel stays when Esc gives the keyboard back; the others close, and opening one closes the rest (`closed(cx, replaced)`).
 - `frame.luau` is the UI half every panel's entry lists in `modules`: `frame.program{ look, draw, key?, live? }`. It draws the header, footer, buttons, key caps and empty states, and handles drag, resize and focus. `look.keys` maps chords to event names. Over 56 claims spill onto the body node, because one node takes at most 64.
 - Panels docked in the same column (agent top right, comments bottom right) split its height 55 to 45.
+
+- Colors come from the `--ws-*` variables at the top of `panel.css`. Tern's own dark faces (`--bg-4`, `--bg-5`) are neutral grey, so the panel faces mix the terminal's background with its text color instead: with gruvbox that gives its `bg0_s`, `bg1` and `bg2`, and other themes keep working.
+- `tasks.luau` groups and orders the actions for the held-Alt sheet (`whichkey.luau`) and the shortcuts window (`switcher.luau`); `tasks.css` gives each group its color and bufo. Add a new command there, or it lands in "Everything else". `alt+u` and `alt+shift+u` stay off the sheet on a Mac, where Shottr has them.
 
 ## Focus
 
@@ -21,14 +24,16 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 - `screen.rows` returns the visible rows; `cx:action("scroll_line_up")` and the next `screen.rows` are synchronous, about 1 ms each.
 - `cells.paint(owner, marks, cursor?, bubble?)` draws on the focused terminal by cell. In a pseudo-element of `.tn-pane.on .tv-grid`, `1ch` by `1lh` is exactly one cell at any font size. Never set `position` on `.tv-grid`: it collapses to no height.
 - The hint letters use the same pseudo-elements, so they run between `cells.suspend(true)` and `cells.suspend(false)`.
+- A bubble goes to the right of its quote when 28 columns are free there, else under it.
+- Tern's CSS has no three-value `background-position`; use `right 6px top 50%`. Its log (`plugin style sheet has errors`) names every rule it drops.
 - In a chat, marks are native notes. Their elements carry `data-note="<index>"`, the note's 0-based place in the pane's list, and a `::after` on the last mark makes a bubble that scrolls with the text.
 
 ## The panels
 
-- **Agent** (`agent/`, `alt+shift+h`): the live percent and cost come from omp's status line, as in the sidebar. The rest comes from `usage.py`, which reads the omp session file on the pane's host: directly, through WSL, or piped over SSH. It runs when the panel shows a chat, after a turn, and every 15 s while the agent works. A remote chat whose session file Tern doesn't report shows a problem instead. The limits come from `https://openclaw.tail2fec5e.ts.net/usage/widget.json`, at most every 5 minutes; the last answer is kept. The `workspace/agent` widget in the widget bar shows context and cost.
+- **Agent** (`agent/`, `alt+shift+h`): the live percent and cost come from omp's status line, as in the sidebar. The rest comes from `usage.py`, which reads the omp session file on the pane's host: directly, through WSL, or piped over SSH. It runs when the panel shows a chat, after a turn, and every 15 s while the agent works. A remote chat whose session file Tern doesn't report shows a problem instead. `gist.luau` writes the two lines at the top (what was asked, what is happening) with `advisor.py` and `@tiny`: only for the chat the panel shows, when its state changes, and at most every 3 minutes while it works; the last 100 are kept (`gists` in `tern.kv`), and the sidebar shows a stored one under its agent. The limits come from `https://openclaw.tail2fec5e.ts.net/usage/widget.json`, at most every 5 minutes; the last answer is kept. The sidebar's card at the bottom shows each provider's limit closest to running out (`usage_of` in `model.luau`). The `workspace/agent` widget in the widget bar shows context and cost.
 - **Comments** (`comments/`): `store` keeps them (`comments`, `comment_links` in `tern.kv`), `marks` draws them, `deliver` sends them. An OMP chat gets them through `cx.agents:try_ask`, any other program as a bracketed paste through `cx:run`. `comments.link(pane, origin)` lets a review block show and deliver another pane's comments. "Comment for the agent" in a git block's diff and file menus adds one too.
 - **Copy mode** (`copy/`): `motion` is pure, `terminal` and `chat` are its two text sources. A terminal's rows are collected while scrolling, so a selection can span the scrollback. In a chat the view follows the cursor by estimated line heights, since Tern reports no geometry.
-- **Scratch terminal** (`scratch.luau`): one per session, floated with `cx.layout:float` and parked when hidden.
+- **Scratch terminal** (`scratch.luau`): one per session, floated with `cx.layout:float` and parked when hidden. Tern draws a card for every parked pane and gives it no id, so the cards are hidden only while scratch terminals are the only parked panes.
 
 ## Tests
 
