@@ -1,6 +1,6 @@
 ---
 name: ui-designer
-description: "Designs frontend UI and writes the presentational components: layout, visual design, interaction, styling, and copy. Runs a top-tier model and blocks the caller, so spawn one per design task, never in parallel with itself. Use for anything the user sees, including JSX and CSS; data, state, routes, and tests go to implementers."
+description: "Designs frontend UI and writes the presentational components: layout, visual design, interaction, styling, and copy. Runs a top-tier model and blocks the caller, so spawn one per design task, never in parallel with itself. Use for anything the user sees, including JSX, CSS, and art made in code (3D, illustration, animation); data, state, routes, and tests go to implementers."
 model: opus
 effort: xhigh
 color: pink

@@ -52,8 +52,8 @@
         "thinking": "medium"
       },
       "ui-implementer": {
-        "model": "gpt-6.2-sol",
-        "thinking": "high"
+        "model": "gpt-6.3-astra",
+        "thinking": "medium"
       }
     }
   },

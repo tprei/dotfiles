@@ -9,16 +9,18 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 | Work | Who | Model tier |
 |---|---|---|
 | Decide, plan, architect | you, `technical-architect`; `strategist` for a second plan when the decision is expensive to reverse | top |
-| Anything a user sees: layout, styling, copy | `ui-designer`, one at a time | top |
-| Write code | `task` (`worker` in Codex and Pi), `ui-implementer` for wiring finished UI | middle |
+| Anything a user sees: layout, styling, copy, and art made in code (3D, illustration, animation) | `ui-designer`, one at a time | top |
+| Wire finished UI to data, state, and tests | `ui-implementer` (`task` in Claude Code, `worker` in Codex) | top; middle in Claude Code and Codex |
+| Write other code | `task` (`worker` in Codex and Pi) | middle |
 | Find code, read logs, PRs, and docs | `explorer`, `reader`, in parallel | fast and cheap |
 | Commit | `git-commit-specialist` | fast and cheap |
 | Try to break a change | `enemy`, `reviewer` | strong, and a different model than wrote it where the harness has one |
 
 - Delegate coding that you can brief with paths, interfaces, and a check command, and run slices that share no files in parallel. Do a small edit yourself when writing the brief would take longer than the edit.
+- Name the agent on every spawn; leaving it blank means `task`. If look, shape, or motion is still open, the work goes to `ui-designer` even when the output is code. If the user names a model, check that the agent runs it before you spawn.
 - Brief with the goal, the smallest change that meets it, exact paths, decisions already made, and the command that proves it works. Always name subagents.
 - `explorer`: one per directory or package, each with an explicit root and one question. Check its `Coverage` section and send another for anything not covered. When a missed hit is expensive (deletions, renames, migrations, security), run `surveyor` on the same question and take the union.
-- UI: `ui-designer` owns presentation and copy across all states. After its report lands, `ui-implementer` or `task` wires data, state, and tests. Send missing states back to the designer.
+- UI: `ui-designer` owns presentation and copy across all states. After its report lands, `ui-implementer` wires data, state, and tests. Send missing states back to the designer.
 - An implementer that hits an architectural decision, or fails the same check twice, hands back. Fix the brief or do that part yourself; don't send the same brief to the same tier again.
 - Fixes and the next item go to a fresh subagent with the original task, the new instruction, the previous report, and the branch. Resume one only for uncommitted changes, a running process, or a pending question, and never past about 70% context.
 - While subagents or background tasks you launched are still running, end each turn with no text, even when your own work in that turn found something. Write one answer after the last one reports, combining every result. A user message during the wait gets a direct reply.
