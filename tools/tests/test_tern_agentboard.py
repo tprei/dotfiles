@@ -51,6 +51,15 @@ def custom(kind, at=T2, **data):
     return {"type": "custom", "customType": kind, "timestamp": at, "data": data}
 
 
+def skill(name, at=T0):
+    return {"type": "custom_message", "customType": "skill-prompt", "timestamp": at, "details": {"name": name}}
+
+
+def todo(*tasks, at=T1):
+    phases = [{"name": phase, "tasks": [{"content": text, "status": state}]} for phase, text, state in tasks]
+    return message(at, "toolResult", toolName="todo", toolCallId="t1", content=[], details={"op": "init", "phases": phases})
+
+
 def write_log(path, *entries):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
@@ -124,7 +133,11 @@ class StateTest(unittest.TestCase):
 
     def test_a_finished_reply_shows_its_first_line(self):
         self.assertEqual(status(user(), says("\n## Done\n- `a.ts` changed")), ("idle", "Done", AT1))
-        self.assertEqual(status(user(), says("Half", stop="aborted"))[0], "idle")
+
+    def test_an_interrupted_chat_is_stopped(self):
+        self.assertEqual(status(user(), says("Half", stop="aborted")), ("stopped", "Half", AT1))
+        self.assertEqual(status(user(), says("Really?", stop="aborted")), ("stopped", "Really?", AT1))
+        self.assertEqual(status(user(), says("", stop="aborted"), helpers=True)[0], "working")
 
     def test_a_finished_turn_still_works_while_tern_or_a_helper_does(self):
         self.assertEqual(status(user(), says("Ready?"), working=True)[0], "working")
@@ -191,7 +204,6 @@ class LogTest(unittest.TestCase):
             ],
         )
 
-
     def test_reads_when_the_chat_was_created_or_forked(self):
         header = {"type": "session", "timestamp": T1, "forkTrigger": "fork"}
         self.assertEqual(board.created_at(write_log(self.root / "a.jsonl", {"type": "title"}, header, user())), AT1)
@@ -226,24 +238,59 @@ class ScanTest(unittest.TestCase):
             calls("bash", "c3", command="gh pr view 9"),
             result("c3", text="https://github.com/o/r/pull/9"),
         )
-        self.assertEqual(board.scan_prs(self.log, None)["prs"], [["o/r", 7], ["o/r", 8]])
+        self.assertEqual(board.scan_log(self.log, None)["prs"], [["o/r", 7], ["o/r", 8]])
 
     def test_reads_on_from_the_last_complete_line(self):
         write_log(self.log, calls("bash", "c1", command="gt submit"))
-        first = board.scan_prs(self.log, None)
+        first = board.scan_log(self.log, None)
         self.assertEqual((first["pending"], first["prs"]), (["c1"], []))
         line = json.dumps(result("c1", text="https://github.com/o/r/pull/7")).encode()
         with self.log.open("ab") as handle:
             handle.write(line[:40])
-        self.assertEqual(board.scan_prs(self.log, first), first)
+        self.assertEqual(board.scan_log(self.log, first), first)
         with self.log.open("ab") as handle:
             handle.write(line[40:] + b"\n")
-        second = board.scan_prs(self.log, first)
+        second = board.scan_log(self.log, first)
         self.assertEqual((second["pending"], second["prs"]), ([], [["o/r", 7]]))
 
     def test_starts_over_when_the_log_shrank(self):
         write_log(self.log, user())
-        self.assertEqual(board.scan_prs(self.log, {"offset": 10**9, "pending": ["z"], "prs": [["o/r", 1]]})["prs"], [])
+        known = {"offset": 10**9, "pending": ["z"], "prs": [["o/r", 1]], "lead": True, "tasks": ["Old"]}
+        found = board.scan_log(self.log, known)
+        self.assertEqual((found["pending"], found["prs"], found["lead"], found["tasks"]), ([], [], False, []))
+
+    def test_reads_an_entry_from_an_older_board_again(self):
+        write_log(self.log, skill("lead"), todo(("Now", "Expire codes", "pending")))
+        known = {"offset": self.log.stat().st_size, "pending": [], "prs": []}
+        found = board.scan_log(self.log, known)
+        self.assertEqual((found["lead"], found["tasks"]), (True, ["Expire codes"]))
+
+    def test_only_the_lead_skill_makes_a_lead(self):
+        write_log(self.log, skill("review"), user())
+        self.assertIs(board.scan_log(self.log, None)["lead"], False)
+        write_log(self.log, skill("lead"), user())
+        self.assertIs(board.scan_log(self.log, None)["lead"], True)
+
+    def test_tasks_are_the_open_ones_of_the_newest_list(self):
+        first = todo(("Now", "A", "completed"), ("Now", "B", "in_progress"), ("Later", "C", "abandoned"), ("Later", "D", "pending"))
+        write_log(self.log, skill("lead"), first)
+        found = board.scan_log(self.log, None)
+        self.assertEqual(found["tasks"], ["B", "D"])
+        failed = message(T2, "toolResult", toolName="todo", toolCallId="t2", content=[], isError=True)
+        with self.log.open("a") as handle:
+            handle.write(json.dumps(failed) + "\n" + json.dumps(user(T2, "todo")) + "\n")
+        found = board.scan_log(self.log, found)
+        self.assertEqual((found["lead"], found["tasks"]), (True, ["B", "D"]))
+        with self.log.open("a") as handle:
+            handle.write(json.dumps(todo(*(("Now", name, "pending") for name in "EFGHIJ"))) + "\n")
+        self.assertEqual(board.scan_log(self.log, found)["tasks"], ["E", "F", "G", "H", "I"])
+
+    def test_clearing_the_chat_ends_the_lead_but_keeps_its_prs(self):
+        opened = [calls("bash", "c1", command="gh pr create"), result("c1", text="https://github.com/o/r/pull/7")]
+        cleared = {"type": "reset_boundary", "timestamp": T2}
+        write_log(self.log, skill("lead"), todo(("Now", "A", "pending")), *opened, cleared)
+        found = board.scan_log(self.log, None)
+        self.assertEqual((found["lead"], found["tasks"], found["prs"]), (False, [], [["o/r", 7]]))
 
 
 class SnapshotTest(unittest.TestCase):
@@ -322,6 +369,18 @@ class SnapshotTest(unittest.TestCase):
             {"key": "pr-o-r-5", "repo": "o/r", "number": 5, "title": "PR 5", "url": "https://github.com/o/r/pull/5", "state": "ready"},
         )
 
+    def test_the_lead_comes_first_with_its_tasks(self):
+        other = self.add(1, "rooms", cwd="/a", log=[user()])
+        write_log(other.with_suffix("") / "Helper.jsonl", skill("lead"), todo(("Now", "Not this", "pending")), says("ok"))
+        lead = self.add(2, "rooms", cwd="/b", log=[skill("lead"), user(), todo(("Now", "Expire codes", "pending"))])
+        self.add(3, "rooms", cwd="/c", log=[skill("lead"), todo(("Now", "Second lead", "pending"))])
+        self.add(4, "codes", log=[user()])
+        rooms, codes = self.snapshot()["epics"]
+        self.assertEqual([chat["key"] for chat in rooms["chats"]], ["chat-2", "chat-1", "chat-3"])
+        self.assertEqual((rooms["lead"], rooms["tasks"]), ("chat-2", ["Expire codes"]))
+        self.assertEqual((rooms["chats"][0]["cwd"], rooms["chats"][0]["session"]), ("/b", str(lead)))
+        self.assertEqual((codes["lead"], codes["tasks"]), (None, []))
+
     def test_a_merged_pr_disappears(self):
         self.add(1, "rooms", log=self.opened(5))
         self.cache([])
@@ -335,27 +394,42 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(self.snapshot()["epics"], [])
         self.assertEqual((self.data / "scan.json").read_text(), "{}")
 
+    def run_command(self, name, tern=None, **variables):
+        shell = self.root / "bin"
+        shell.mkdir(exist_ok=True)
+        inspected = self.root / "inspect.json"
+        inspected.write_text(json.dumps({"panes": self.panes, "sessions": self.sessions}))
+        (shell / "tern").write_text(f"#!/bin/sh\n{tern or f'cat {inspected}'}\n")
+        (shell / "tern").chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("TERN_")}
+        env.update(PATH=f"{shell}:{os.environ['PATH']}", HOME=str(self.root), **variables)
+        return subprocess.run([sys.executable, str(SCRIPT), name], env=env, capture_output=True, encoding="utf-8", check=False)
+
     def test_the_command_prints_utf8_for_a_broken_title(self):
         self.add(1, "rooms", log=[user()])
         self.panes[0]["title"] = "\udb80\udea9 ROOM: Usuário \udc80"
-        shell = self.root / "bin"
-        shell.mkdir()
-        inspected = self.root / "inspect.json"
-        inspected.write_text(json.dumps({"panes": self.panes, "sessions": self.sessions}))
-        (shell / "tern").write_text(f"#!/bin/sh\ncat {inspected}\n")
-        (shell / "tern").chmod(0o755)
-        env = {**os.environ, "PATH": f"{shell}:{os.environ['PATH']}", "TERN_PLUGIN_DATA": str(self.data)}
-        done = subprocess.run([sys.executable, str(SCRIPT), "snapshot"], env=env, capture_output=True, check=True)
-        self.assertEqual(json.loads(done.stdout.decode("utf-8"))["epics"][0]["chats"][0]["title"], "Usuário ?")
+        done = self.run_command("snapshot", TERN_PLUGIN_DATA=str(self.data))
+        self.assertEqual(json.loads(done.stdout)["epics"][0]["chats"][0]["title"], "Usuário ?")
 
     def test_the_command_fails_with_terns_message(self):
-        shell = self.root / "bin"
-        shell.mkdir()
-        (shell / "tern").write_text("#!/bin/sh\necho 'no daemon is running' >&2\nexit 1\n")
-        (shell / "tern").chmod(0o755)
-        env = {**os.environ, "PATH": f"{shell}:{os.environ['PATH']}", "TERN_PLUGIN_DATA": str(self.data)}
-        done = subprocess.run([sys.executable, str(SCRIPT), "snapshot"], env=env, capture_output=True, text=True, check=False)
+        done = self.run_command("snapshot", tern="echo 'no daemon is running' >&2\nexit 1", TERN_PLUGIN_DATA=str(self.data))
         self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "no daemon is running\n"))
+
+    def test_a_chat_can_read_its_own_epic(self):
+        self.add(1, "codes", log=[user()])
+        self.add(2, "rooms", working=False, log=[user(), says("Pronto, é isso.")])
+        self.data = self.root / ".local/state/tern/plugin-data/agentboard"
+        self.cache([(7, "main")], {"/repo": {"repo": "o/r", "branch": "main"}})
+        done = self.run_command("epic", TERN_PANE="2")
+        found = json.loads(done.stdout)
+        self.assertEqual((done.returncode, found["name"], [chat["text"] for chat in found["chats"]]), (0, "rooms", ["Pronto, é isso."]))
+
+    def test_a_chat_outside_tern_has_no_epic(self):
+        self.add(1, "codes", log=[user()])
+        for variables in ({}, {"TERN_PANE": "99"}):
+            with self.subTest(variables):
+                done = self.run_command("epic", **variables)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "This chat is not in a Tern folder\n"))
 
 
 class PullRequestTest(unittest.TestCase):

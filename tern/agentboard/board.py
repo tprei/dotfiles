@@ -24,6 +24,8 @@ TEXT_LIMIT = 160
 SUBAGENT_MAX_AGE_S = 3600
 CLOSING_LINES = 4
 HEADER_LINES = 4
+TASK_LIMIT = 5
+OPEN_TASK = {"pending", "in_progress"}
 GH_TIMEOUT_S = 25
 GH_WORKERS = 6
 REFRESH_ERROR = "Couldn't refresh pull requests"
@@ -37,7 +39,16 @@ TAG = re.compile(r"([A-Z0-9][A-Z0-9-]{0,11}): (.+)")
 TITLE_START = re.compile(r"[^\W_]|[\[(]")
 OPENS_PR = re.compile(r"\bgh pr create\b|\bgt (?:stack )?(?:submit|ss)\b")
 PR_URL = re.compile(r"(?:github\.com|app\.graphite\.dev/github/pr)/([\w.-]+/[\w.-]+)/(?:pull/)?(\d+)")
-PR_MARKERS = (b"gh pr create", b"gt submit", b"gt ss", b"gt stack ", b'"toolResult"')
+SCAN_MARKERS = (
+    b"gh pr create",
+    b"gt submit",
+    b"gt ss",
+    b"gt stack ",
+    b'"skill-prompt"',
+    b'"todo"',
+    b'"reset_boundary"',
+)
+TOOL_RESULT = b'"toolResult"'
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -116,9 +127,12 @@ def parse_lines(lines: Iterable[bytes]) -> Iterator[Json]:
             yield entry
 
 
+def records(value: object) -> list[Json]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 def parts(message: Json) -> list[Json]:
-    content = message.get("content")
-    return [part for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+    return records(message.get("content"))
 
 
 def build_log(entries: Iterable[Json]) -> Log:
@@ -268,7 +282,8 @@ def chat_status(log: Log | None, *, pane_working: bool, helpers_running: bool) -
         return Status("question", shorten(asked), message["at"])
     if helpers_running:
         return Status("working", *doing(log))
-    return Status("idle", shorten(lines[0]) if lines else None, message["at"])
+    state = "stopped" if message.get("stopReason") == "aborted" else "idle"
+    return Status(state, shorten(lines[0]) if lines else None, message["at"])
 
 
 def created_at(session: Path) -> float | None:
@@ -326,29 +341,31 @@ def save_json(path: Path, value: Json) -> None:
     os.replace(name, path)
 
 
-def scan_prs(path: Path, known: Json | None) -> Json:
-    entry: Json = known or {"offset": 0, "pending": [], "prs": []}
+def fresh_scan() -> Json:
+    return {"offset": 0, "pending": [], "prs": [], "lead": False, "tasks": []}
+
+
+def scan_log(path: Path, known: Json | None) -> Json:
+    entry = known if known is not None and known.keys() == fresh_scan().keys() else fresh_scan()
     try:
         size = path.stat().st_size
     except FileNotFoundError:
         return entry
     if size < entry["offset"]:
-        entry = {"offset": 0, "pending": [], "prs": []}
+        entry = fresh_scan()
     if size == entry["offset"]:
         return entry
-    pending: list[str] = list(entry["pending"])
-    found: list[list[Any]] = list(entry["prs"])
-    offset = entry["offset"]
+    entry = {**entry, "pending": list(entry["pending"]), "prs": list(entry["prs"])}
     with path.open("rb") as handle:
-        handle.seek(offset)
+        handle.seek(entry["offset"])
         for line in handle:
             if not line.endswith(b"\n"):
                 break
-            offset += len(line)
-            if any(marker in line for marker in PR_MARKERS[:-1]) or (pending and PR_MARKERS[-1] in line):
+            entry["offset"] += len(line)
+            if any(marker in line for marker in SCAN_MARKERS) or (entry["pending"] and TOOL_RESULT in line):
                 for parsed in parse_lines([line]):
-                    collect_prs(parsed, pending, found)
-    return {"offset": offset, "pending": pending, "prs": found}
+                    collect_line(entry, parsed)
+    return entry
 
 
 def collect_prs(entry: Json, pending: list[str], found: list[list[Any]]) -> None:
@@ -366,6 +383,44 @@ def collect_prs(entry: Json, pending: list[str], found: list[list[Any]]) -> None
         for repo, number in PR_URL.findall(json.dumps(message.get("content"))):
             if [repo, int(number)] not in found:
                 found.append([repo, int(number)])
+
+
+def collect_line(scan: Json, parsed: Json) -> None:
+    collect_prs(parsed, scan["pending"], scan["prs"])
+    kind = parsed.get("type")
+    if kind == "custom_message":
+        collect_lead(scan, parsed)
+    elif kind == "message":
+        collect_todo(scan, parsed)
+    elif kind == "reset_boundary":
+        scan["lead"] = False
+        scan["tasks"] = []
+
+
+def collect_lead(scan: Json, parsed: Json) -> None:
+    details = parsed.get("details")
+    if parsed.get("customType") == "skill-prompt" and isinstance(details, dict) and details.get("name") == "lead":
+        scan["lead"] = True
+
+
+def collect_todo(scan: Json, parsed: Json) -> None:
+    message = parsed.get("message")
+    if not isinstance(message, dict) or message.get("role") != "toolResult" or message.get("toolName") != "todo":
+        return
+    details = message.get("details")
+    phases = details.get("phases") if isinstance(details, dict) else None
+    if isinstance(phases, list):
+        scan["tasks"] = open_tasks(phases)
+
+
+def open_tasks(phases: list[Any]) -> list[str]:
+    found = [
+        task["content"]
+        for phase in records(phases)
+        for task in records(phase.get("tasks"))
+        if task.get("status") in OPEN_TASK and isinstance(task.get("content"), str)
+    ]
+    return found[:TASK_LIMIT]
 
 
 def inspect() -> Json:
@@ -419,23 +474,32 @@ def snapshot(data: Path, now: float) -> Json:
             read_log(session), pane_working=pane.get("working") is True, helpers_running=bool(helpers)
         )
         tag, title = split_title(pane["title"])
-        epic = epics.setdefault(name, {"key": f"epic-{len(epics) + 1}", "name": name, "chats": [], "prs": []})
-        epic["chats"].append(
-            {
-                "key": f"chat-{pane['pane']}",
-                "link": chat_link(pane["pane"], session, host),
-                "tag": tag,
-                "title": title,
-                "state": status.state,
-                "text": status.text,
-                "since": status.since,
-                "agents": helpers,
-            }
+        epic = epics.setdefault(
+            name, {"key": f"epic-{len(epics) + 1}", "name": name, "chats": [], "prs": [], "lead": None, "tasks": []}
         )
+        chat: Json = {
+            "key": f"chat-{pane['pane']}",
+            "link": chat_link(pane["pane"], session, host),
+            "tag": tag,
+            "title": title,
+            "state": status.state,
+            "text": status.text,
+            "since": status.since,
+            "agents": helpers,
+            "cwd": pane.get("cwd"),
+            "session": str(session),
+        }
         claimed = claims.setdefault(name, set())
         for path in [session, *subagents]:
-            kept[str(path)] = scan_prs(path, scans.get(str(path)))
+            kept[str(path)] = scan_log(path, scans.get(str(path)))
             claimed.update((repo, number) for repo, number in kept[str(path)]["prs"])
+        scanned = kept[str(session)]
+        if scanned["lead"] and epic["lead"] is None:
+            epic["lead"] = chat["key"]
+            epic["tasks"] = scanned["tasks"]
+            epic["chats"].insert(0, chat)
+        else:
+            epic["chats"].append(chat)
         checkout = cached["cwds"].get(pane.get("cwd"))
         if checkout is not None:
             listed = cached["repos"].get(checkout["repo"], [])
@@ -444,6 +508,11 @@ def snapshot(data: Path, now: float) -> Json:
         save_json(data / "scan.json", kept)
     others = assign_prs(epics, claims, cached["repos"])
     return {"now": int(now), "epics": list(epics.values()), "other_prs": others, "prs_error": cached["error"]}
+
+
+def epic_of(data: Path, pane: str, now: float) -> Json | None:
+    epics: list[Json] = snapshot(data, now)["epics"]
+    return next((epic for epic in epics if any(chat["key"] == f"chat-{pane}" for chat in epic["chats"])), None)
 
 
 def assign_prs(epics: dict[str, Json], claims: dict[str, set[tuple[str, int]]], repos: Json) -> list[Json]:
@@ -531,14 +600,21 @@ def refresh_prs(data: Path) -> None:
 
 
 def main() -> int:
-    data = Path(os.environ["TERN_PLUGIN_DATA"])
+    data = Path(os.environ.get("TERN_PLUGIN_DATA") or Path.home() / ".local/state/tern/plugin-data/agentboard")
     if sys.argv[1:] == ["snapshot"]:
         print(json.dumps(snapshot(data, time.time())))
         return 0
     if sys.argv[1:] == ["refresh-prs"]:
         refresh_prs(data)
         return 0
-    raise SystemExit("usage: board.py snapshot|refresh-prs")
+    if sys.argv[1:] == ["epic"]:
+        pane = os.environ.get("TERN_PANE")
+        found = epic_of(data, pane, time.time()) if pane else None
+        if found is None:
+            raise SystemExit("This chat is not in a Tern folder")
+        print(json.dumps(found, indent=2))
+        return 0
+    raise SystemExit("usage: board.py snapshot|refresh-prs|epic")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ local types = require("./types")
 local ui = tern.ui
 
 local MAX_HELPERS = 4
+local STARTING_S = 60
 local COLUMN_CELLS = 46
 local MAX_COLUMNS = 4
 
@@ -72,10 +73,14 @@ local function mark(name: string, size: string): Node
 	})
 end
 
-local function name_spans(chat: types.Chat, token: string?): { Span | string }
+local function tag_of(epic: types.Epic, chat: types.Chat): string?
+	return if chat.key == epic.lead then "Lead" else chat.tag
+end
+
+local function name_spans(tag: string?, chat: types.Chat, token: string): { Span | string }
 	local spans: { Span | string } = {}
-	if chat.tag ~= nil then
-		table.insert(spans, ui.span(chat.tag .. "  ", "strong"))
+	if tag ~= nil then
+		table.insert(spans, ui.span(tag .. "  ", "strong"))
 	end
 	table.insert(spans, ui.span(chat.title, token))
 	return spans
@@ -87,7 +92,8 @@ local function needs_card(epic: types.Epic, chat: types.Chat, now: number): Node
 	if word ~= nil then
 		table.insert(about, ui.span(word .. "  ", if chat.state == "failed" then "error" else "pending"))
 	end
-	table.insert(about, ui.span(if chat.tag ~= nil then chat.tag .. ": " .. chat.title else chat.title, "muted"))
+	local tag = tag_of(epic, chat)
+	table.insert(about, ui.span(if tag ~= nil then tag .. ": " .. chat.title else chat.title, "muted"))
 	return ui.node("card", {
 		key = chat.key,
 		role = role("need"),
@@ -130,18 +136,22 @@ end
 local function doing(chat: types.Chat): { Span | string }
 	if chat.state == "idle" then
 		return { ui.span("Finished  ", "strong"), ui.span(chat.text or "", "muted") }
+	elseif chat.state == "stopped" then
+		return { ui.span("Stopped by you  ", "strong"), ui.span(chat.text or "", "muted") }
 	elseif chat.state == "starting" then
 		return { ui.span("Starting", "muted") }
+	elseif NEEDS[chat.state] then
+		return { ui.span("Waiting for you", "pending") }
 	end
 	return { chat.text or "Working" }
 end
 
-local function chat_row(chat: types.Chat, now: number): Node
+local function chat_row(epic: types.Epic, chat: types.Chat, now: number): Node
 	return ui.node("row", { key = chat.key, role = role("row"), gap = "md", align = "start", actions = { click = "chat" } }, {
 		ui.node("el", { key = "dot", role = role("dot-" .. (if chat.state == "working" then "on" else "off")), shrink = 0 }),
 		ui.node("col", { key = "body", gap = "xs", grow = 1 }, {
 			ui.node("row", { key = "top", gap = "md" }, {
-				line("name", name_spans(chat, "muted"), { grow = 1 }),
+				line("name", name_spans(tag_of(epic, chat), chat, "muted"), { grow = 1 }),
 				age_text(now, chat.since),
 			}),
 			ui.node("text", { key = "doing", role = role("doing"), spans = doing(chat), lines = 2 }),
@@ -162,12 +172,14 @@ local function pr_row(pr: types.Pr): Node
 end
 
 local function summary(epic: types.Epic): { Span | string }
-	local working, needs, turn = 0, 0, 0
+	local working, needs, turn, stopped = 0, 0, 0, 0
 	for _, chat in epic.chats do
 		if NEEDS[chat.state] then
 			needs += 1
 		elseif chat.state == "idle" then
 			turn += 1
+		elseif chat.state == "stopped" then
+			stopped += 1
 		else
 			working += 1
 		end
@@ -181,23 +193,51 @@ local function summary(epic: types.Epic): { Span | string }
 	add(needs, if needs == 1 then "needs you" else "need you", "pending")
 	add(working, "working", "muted")
 	add(turn, "finished", "muted")
+	add(stopped, "stopped", "muted")
 	return spans
 end
 
-local function epic_block(epic: types.Epic, now: number): Node
-	local rows: { Node } = {
-		ui.node("row", { key = "head", role = role("head"), gap = "md" }, {
-			mark(epic.name, "lg"),
-			ui.node("col", { key = "names", grow = 1 }, {
-				ui.node("text", { key = "name", role = role("name"), text = epic.name, lines = 1 }),
-				line("summary", summary(epic)),
-			}),
+local function lead_button(epic: types.Epic, started: number?, now: number): Node
+	return ui.button("Start lead", {
+		key = "lead-" .. epic.key,
+		role = role("start"),
+		busy = started ~= nil and now - started < STARTING_S,
+		aria = "Start a lead for " .. epic.name,
+		shrink = 0,
+		actions = { click = "lead" },
+	})
+end
+
+local function task_rows(tasks: { string }): Node
+	local lines: { Node } = { line("label", { ui.span("To do", "muted") }) }
+	for index, task in tasks do
+		table.insert(lines, ui.node("text", { key = "task-" .. index, role = role("doing"), text = task, lines = 2 }))
+	end
+	return ui.node("row", { key = "tasks", role = role("tasks"), gap = "md", align = "start" }, {
+		ui.node("icon", { key = "icon", name = "list", tone = "muted", shrink = 0 }),
+		ui.node("col", { key = "lines", gap = "xs", grow = 1 }, lines),
+	})
+end
+
+local function epic_block(epic: types.Epic, started: number?, now: number): Node
+	local head: { Node } = {
+		mark(epic.name, "lg"),
+		ui.node("col", { key = "names", grow = 1 }, {
+			ui.node("text", { key = "name", role = role("name"), text = epic.name, lines = 1 }),
+			line("summary", summary(epic)),
 		}),
 	}
+	if epic.lead == nil then
+		table.insert(head, lead_button(epic, started, now))
+	end
+	local rows: { Node } = { ui.node("row", { key = "head", role = role("head"), gap = "md" }, head) }
 	for _, chat in epic.chats do
-		if not NEEDS[chat.state] then
-			table.insert(rows, chat_row(chat, now))
+		if not NEEDS[chat.state] or #chat.agents > 0 then
+			table.insert(rows, chat_row(epic, chat, now))
 		end
+	end
+	if #epic.tasks > 0 then
+		table.insert(rows, task_rows(epic.tasks))
 	end
 	for _, pr in epic.prs do
 		table.insert(rows, pr_row(pr))
@@ -273,7 +313,7 @@ local function page(state: types.State, board: types.Board, columns: number): { 
 	end
 	local groups: { Node } = {}
 	for _, epic in board.epics do
-		table.insert(groups, epic_block(epic, board.now))
+		table.insert(groups, epic_block(epic, state.starting[epic.name], board.now))
 	end
 	for _, block in other_prs(board) do
 		table.insert(groups, block)

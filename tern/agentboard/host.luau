@@ -103,6 +103,23 @@ local function every(entry: Entry, slot: number, ms: number, work: (Entry) -> ()
 	end)
 end
 
+local function start_lead(entry: Entry, epic: types.Epic, now: number)
+	entry.state.starting[epic.name] = now
+	local script_text = 'exec tern new tab "$1" --cwd "$2" -- "$(command -v omp)" /skill:lead'
+	local cwd = epic.chats[1].cwd or "."
+	local failure = run({ "sh", "-c", script_text, "lead", epic.name, cwd }, OPEN_TIMEOUT_MS, function(result: ProcessResult)
+		if result.timed_out or result.status ~= 0 then
+			entry.state.starting[epic.name] = nil
+			entry.cx:toast("error", "Couldn't start a lead", last_line(result.stderr) or "Tern didn't answer")
+			entry.cx:render()
+		end
+	end)
+	if failure ~= nil then
+		entry.state.starting[epic.name] = nil
+		entry.cx:toast("error", "Couldn't start a lead", failure)
+	end
+end
+
 local function hit(id: string, key: string): boolean
 	return id == key or string.sub(id, -(#key + 1)) == "." .. key
 end
@@ -134,7 +151,8 @@ end
 tern.block.define("board", {
 	font = "sans",
 	init = function(cx: BlockCx, _args: { string }, saved: any): types.State
-		local state: types.State = { board = nil, error = nil, placed = saved ~= nil and saved.placed == true }
+		local state: types.State =
+			{ board = nil, error = nil, placed = saved ~= nil and saved.placed == true, starting = {} }
 		local entry: Entry =
 			{ state = state, cx = cx, timers = {}, reading = false, fetching = false, closed = false }
 		entries[cx.pane] = entry
@@ -156,6 +174,12 @@ tern.block.define("board", {
 			local chat = find_chat(board, ev.id)
 			if chat ~= nil then
 				cx:open(chat.link)
+			end
+		elseif ev.act == "lead" then
+			for _, epic in board.epics do
+				if hit(ev.id, "lead-" .. epic.key) then
+					start_lead(entries[cx.pane], epic, board.now)
+				end
 			end
 		elseif ev.act == "pr" then
 			local pr = find_pr(board, ev.id)
