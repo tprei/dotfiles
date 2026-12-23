@@ -165,8 +165,8 @@ tern.block.define("board", {
 		every(entry, 2, PRS_MS, fetch_prs)
 		return state
 	end,
-	view = function(state: types.State, cx: BlockCx): BlockView
-		return view(state, cx)
+	view = function(state: types.State, _cx: BlockCx): BlockView
+		return view(state)
 	end,
 	event = function(state: types.State, ev: UiEvent, cx: BlockCx)
 		local board = state.board
