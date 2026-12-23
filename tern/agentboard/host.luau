@@ -103,14 +103,6 @@ local function every(entry: Entry, slot: number, ms: number, work: (Entry) -> ()
 	end)
 end
 
-local function open_chat(chat: types.Chat, window: string, cx: BlockCx)
-	run({ "tern", "focus", tostring(chat.pane), "--window", window }, OPEN_TIMEOUT_MS, function(result: ProcessResult)
-		if result.timed_out or result.status ~= 0 then
-			cx:toast("error", "Couldn't open that chat", "It may have just closed.")
-		end
-	end)
-end
-
 local function hit(id: string, key: string): boolean
 	return id == key or string.sub(id, -(#key + 1)) == "." .. key
 end
@@ -163,7 +155,7 @@ tern.block.define("board", {
 		if ev.act == "chat" then
 			local chat = find_chat(board, ev.id)
 			if chat ~= nil then
-				open_chat(chat, ev.window or "", cx)
+				cx:open(chat.link)
 			end
 		elseif ev.act == "pr" then
 			local pr = find_pr(board, ev.id)

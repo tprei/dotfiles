@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 TAIL_BYTES = 32 * 1024
 TEXT_LIMIT = 160
@@ -398,7 +400,12 @@ def pr_out(repo: str, pr: Json) -> Json:
     }
 
 
+def chat_link(pane: int, session: Path, host: str) -> str:
+    return f"tern://omp?v=1&pane={pane}&session={quote(str(session), safe='')}&host={quote(host, safe='')}"
+
+
 def snapshot(data: Path, now: float) -> Json:
+    host = socket.gethostname().split(".")[0]
     scans = load_json(data / "scan.json", {})
     cached = load_json(data / "prs.json", {"repos": {}, "cwds": {}, "error": None})
     kept: Json = {}
@@ -416,7 +423,7 @@ def snapshot(data: Path, now: float) -> Json:
         epic["chats"].append(
             {
                 "key": f"chat-{pane['pane']}",
-                "pane": pane["pane"],
+                "link": chat_link(pane["pane"], session, host),
                 "tag": tag,
                 "title": title,
                 "state": status.state,

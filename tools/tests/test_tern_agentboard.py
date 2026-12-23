@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 sys.dont_write_bytecode = True
 
@@ -293,6 +294,19 @@ class SnapshotTest(unittest.TestCase):
             [("epic-1", "rooms", ["chat-1", "chat-3"]), ("epic-2", "codes", ["chat-2"])],
         )
         self.assertEqual((found["now"], found["other_prs"], found["prs_error"]), (1798020300, [], None))
+
+    def test_a_chat_links_to_its_session_on_this_host(self):
+        path = self.add(4294967299, "rooms", log=[user()])
+        with mock.patch.object(board.socket, "gethostname", return_value="mini.local"):
+            link = self.snapshot()["epics"][0]["chats"][0]["link"]
+        self.assertEqual(
+            parse_qs(urlsplit(link).query),
+            {"v": ["1"], "pane": ["4294967299"], "session": [str(path)], "host": ["mini"]},
+        )
+        self.assertEqual(
+            board.chat_link(3, Path("/s/a b&c.jsonl"), "mini"),
+            "tern://omp?v=1&pane=3&session=%2Fs%2Fa%20b%26c.jsonl&host=mini",
+        )
 
     def test_prs_go_to_the_epic_that_opened_or_checked_them_out(self):
         self.add(1, "rooms", log=self.opened(5))

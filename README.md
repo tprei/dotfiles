@@ -59,8 +59,8 @@ wait first. Below it, every Tern folder is one epic with its chats, their runnin
 subagents and its open pull requests, so keep one folder per epic. A pull request
 belongs to the folder whose chat opened it or has its branch checked out; the
 rest are under **Other pull requests**. Tap a chat to open it or a pull request
-to see it on GitHub. Tapping a chat also moves a desktop window that shows the
-same machine.
+to see it on GitHub. A chat opens through a `tern://omp` link that names the
+machine by its hostname, so connect to it in Tern under that name.
 
 Nothing on the board is written by hand or by an agent. It reads the omp logs
 every 5 seconds and GitHub every minute, so a closed chat or a merged pull

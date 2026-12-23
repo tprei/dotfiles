@@ -5,7 +5,7 @@ export type ChatState = "question" | "approval" | "failed" | "working" | "idle" 
 
 export type Chat = {
 	key: string,
-	pane: number,
+	link: string,
 	tag: string?,
 	title: string,
 	state: ChatState,
