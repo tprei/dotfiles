@@ -6,7 +6,7 @@ alwaysApply: true
 
 ## Planning
 
-Plans are specs a small model executes without choosing architecture, interfaces, or file placement: exact paths to add, edit, and delete; full types and signatures; step-by-step changes with snippets; every call site and re-export; error handling and edge cases; verification commands with expected results; non-goals. Sequence them into small, testable steps.
+Plans are specs a mid-tier model executes without choosing architecture, interfaces, or file placement: exact paths to add, edit, and delete; full types and signatures; step-by-step changes with snippets; every call site and re-export; error handling and edge cases; verification commands with expected results; non-goals. Sequence them into small, testable steps.
 
 ## Engineering
 
@@ -19,15 +19,15 @@ Plans are specs a small model executes without choosing architecture, interfaces
 
 ## Context
 
-- Explore through a subagent when the question can be briefed in a few lines, suits a cheaper model, or splits into parallel parts.
+- Explore through a subagent when the question can be briefed in a few lines or splits into parallel parts.
 - Use `checkpoint` before a main-agent detour that depends on what this session already learned and needs many reads; `rewind` with the findings when it ends.
 - One to three quick reads need neither.
 - Fix every finding the post-edit lint reports in files you edit, including old ones.
 
 ## Code hygiene
 
-- NEVER add code comments unless the user asks for them.
-- No `as any` without sign-off, no unjustified `cast()`/`Any`, and no broad catches that swallow errors. Don't silence checks through excludes or baselines. Lint and typecheck pass with zero warnings.
+- Don't add code comments unless the user asks for them.
+- No `as any` without sign-off, no unjustified `cast()`/`Any`, and no broad catches that swallow errors. Don't silence checks through excludes or baselines. Lint and typecheck pass with zero warnings; run them on what you changed before you report it done, or name the check that couldn't run.
 - Runtime guards (`typeof`, `?.`, `?? default`) only where data crosses a wire or process edge, through the existing decoder.
 - No dead code, debug prints, unused imports, or untracked `TODO`s.
 - Prefer `rg`, `fd`, and non-interactive commands.

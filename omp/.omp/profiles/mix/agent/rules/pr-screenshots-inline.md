@@ -1,0 +1,1 @@
+../../../../agent/rules/pr-screenshots-inline.md

@@ -4,24 +4,36 @@ Speak English in chat. The reply style and output rules below apply to developer
 
 ## Agents
 
-- Strong models plan, review, and decide: main agent, `technical-architect`, `strategist`, `reviewer`, `enemy`. Cheap models explore (`explorer`), read (`reader`), implement (`task`), and commit (`git-commit-specialist`).
-- `explorer`: one per directory or package, each with an explicit root and one question. `reader`: long CI logs, PR threads, issues, and docs, so only the relevant quotes reach you.
-- UI: `ui-designer` owns presentation and user-facing copy across states (blocking, one at a time). Only after its report lands, `ui-implementer` or `task` wires approved copy, data, state, and tests. Hand missing states back to the designer instead of inventing wording or layout.
-- Open each subagent task with the goal and the smallest change that meets it. Always name subagents.
-- Fixes, retries, and the next item go to a fresh subagent with the original task, the new instruction, the previous report, and the branch. Resume one only for uncommitted changes, a running process, or a pending question, and never past about 70% context.
-- An implementer that hits ambiguity or an architectural decision stops and hands back.
+Each agent already runs on the right model for its job, so pick by the kind of work:
+
+| Work | Who | Model tier |
+|---|---|---|
+| Decide, plan, architect | you, `technical-architect`; `strategist` for a second plan when the decision is expensive to reverse | top |
+| Anything a user sees: layout, styling, copy | `ui-designer`, one at a time | top |
+| Write code | `task` (`worker` in Codex and Pi), `ui-implementer` for wiring finished UI | middle |
+| Find code, read logs, PRs, and docs | `explorer`, `reader`, in parallel | fast and cheap |
+| Commit | `git-commit-specialist` | fast and cheap |
+| Try to break a change | `enemy`, `reviewer` | strong, and a different model than wrote it where the harness has one |
+
+- Delegate coding that you can brief with paths, interfaces, and a check command, and run slices that share no files in parallel. Do a small edit yourself when writing the brief would take longer than the edit.
+- Brief with the goal, the smallest change that meets it, exact paths, decisions already made, and the command that proves it works. Always name subagents.
+- `explorer`: one per directory or package, each with an explicit root and one question. Check its `Coverage` section and send another for anything not covered. When a missed hit is expensive (deletions, renames, migrations, security), run `surveyor` on the same question and take the union.
+- UI: `ui-designer` owns presentation and copy across all states. After its report lands, `ui-implementer` or `task` wires data, state, and tests. Send missing states back to the designer.
+- An implementer that hits an architectural decision, or fails the same check twice, hands back. Fix the brief or do that part yourself; don't send the same brief to the same tier again.
+- Fixes and the next item go to a fresh subagent with the original task, the new instruction, the previous report, and the branch. Resume one only for uncommitted changes, a running process, or a pending question, and never past about 70% context.
 
 ## Workflow
 
 - Run `prepare-context` first unless you already have the key files. Plans go to `docs/YYYY-MM-DD-<topic>.md`.
-- After non-trivial changes (multi-file, new logic, auth, migrations, concurrency, IO), run an `enemy` pass.
+- Before you report code done, run the narrowest typecheck, lint, and tests that cover it. If none can run here, name the check you skipped and why.
+- After non-trivial changes (multi-file, new logic, auth, migrations, concurrency, IO), run one `enemy` pass on the finished diff.
 - New issue: new worktree and branch.
 - Dotfile edits: detect platform and shell first, keep edits idempotent and scoped.
 - In a repo with `offload.toml`, run heavy checks with `off run <task>` (see the `offload` skill).
 
 ## Git and PRs
 
-- After significant changes, use `git-commit-specialist`. Commit messages are concise and explain why. No agent attribution.
+- Commit through `git-commit-specialist`. Commit messages are concise and explain why. No agent attribution.
 - PR body: at most 40 lines, `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast radius`, `Verification`. Long logs go in a PR comment.
 
 ## Output
