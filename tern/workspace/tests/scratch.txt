@@ -1,0 +1,25 @@
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+run "cd /tmp && echo main-terminal"
+plugins run plugin.workspace.scratch
+ready
+run "pwd; echo in-scratch"
+wait 300
+shot 1-open
+plugins run plugin.workspace.scratch
+wait 400
+run "echo back-in-main"
+shot 2-hidden
+plugins run plugin.workspace.scratch
+wait 400
+expect "in-scratch"
+shot 3-again
+tab new
+ready
+run "echo second-tab"
+plugins run plugin.workspace.scratch
+wait 400
+expect "in-scratch"
+shot 4-other-tab

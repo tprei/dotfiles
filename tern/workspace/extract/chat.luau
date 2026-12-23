@@ -28,9 +28,10 @@ local LIST = ":is(ul,ol)"
 local QUOTE = "blockquote"
 local TABLE = ".tbl"
 local FENCE = ".code"
-local BADGE = "padding:0 4px;border-radius:4px;background:#fabd2f;color:#1d2021;font:700 11px/1.3 var(--mono);"
+local BADGE = "padding:0 4px;border-radius:4px;background:var(--ws-letter);color:var(--ws-paint-ink);"
+	.. "font:700 11px/1.3 var(--mono);text-transform:uppercase;"
 	.. "letter-spacing:0;white-space:nowrap;pointer-events:none;box-shadow:0 1px 3px rgb(0 0 0 / 35%)"
-local STYLE: { [Place]: string } = {
+local STYLE: { [string]: string } = {
 	inline = "display:inline-block;transform:translate(-50%,-60%);" .. BADGE,
 	edge = "display:inline-block;transform:translate(0,-60%);" .. BADGE,
 	block = "position:absolute;left:0;top:0;z-index:3;" .. BADGE,
@@ -206,7 +207,7 @@ local blocks: (node: ViewNode, path: string, out: { Raw }) -> ()
 
 local function list(node: ViewNode, path: string, out: { Raw })
 	local items: { ViewNode } = {}
-	for _, child in node.children or {} do
+	for _, child in node.children or ({} :: { ViewNode }) do
 		if child.role == "ListItem" then
 			items[#items + 1] = child
 		end
@@ -219,11 +220,11 @@ local function list(node: ViewNode, path: string, out: { Raw })
 end
 
 local function tabular(node: ViewNode, path: string, out: { Raw })
-	local groups = node.children or {}
+	local groups: { ViewNode } = node.children or {}
 	for group_at, group in groups do
-		local rows = group.children or {}
+		local rows: { ViewNode } = group.children or {}
 		for row_at, row in rows do
-			local cells = row.children or {}
+			local cells: { ViewNode } = row.children or {}
 			for cell_at, cell in cells do
 				local cell_path = path
 					.. " > "
@@ -240,14 +241,14 @@ end
 
 function blocks(node: ViewNode, path: string, out: { Raw })
 	local totals: { [string]: number } = {}
-	for _, child in node.children or {} do
+	for _, child in node.children or ({} :: { ViewNode }) do
 		local kind = kind_of(child)
 		if kind ~= nil then
 			totals[kind] = (totals[kind] or 0) + 1
 		end
 	end
 	local seen: { [string]: number } = {}
-	for _, child in node.children or {} do
+	for _, child in node.children or ({} :: { ViewNode }) do
 		local kind = kind_of(child)
 		if kind ~= nil then
 			local at = (seen[kind] or 0) + 1
@@ -272,7 +273,7 @@ end
 
 local function walk(root: ViewNode): { Raw }
 	local raws: { Raw } = {}
-	local chunks = root.children or {}
+	local chunks: { ViewNode } = root.children or {}
 	for at, chunk in chunks do
 		blocks(chunk, " > .md" .. nth(at, #chunks), raws)
 	end
@@ -496,7 +497,7 @@ function chat.stamp(cx: WindowCx, pane: number): string
 end
 
 function chat.sheet(marks: { Mark }, typed: string): string
-	local groups: { [Place]: { [string]: { string } } } = { inline = {}, edge = {}, block = {} }
+	local groups: { [string]: { [string]: { string } } } = { inline = {}, edge = {}, block = {} }
 	local hosts: { string } = {}
 	local order: { string } = {}
 	local seen: { [string]: boolean } = {}

@@ -5,7 +5,7 @@ local store = require("./store")
 local snapshot = require("./snapshot")
 local switcher = require("./switcher")
 local folders = require("./folders")
-local notes = require("./notes")
+local comments = require("./comments")
 local pick = require("./pick")
 local questions = require("./questions")
 local away = require("./away")
@@ -14,7 +14,10 @@ local grid = require("./grid")
 local whichkey = require("./whichkey")
 local prs = require("./prs")
 local review = require("./review")
+require("./agent")
 require("./copy")
+require("./extract")
+require("./scratch")
 
 local state = rail.state
 local POLL_MS = 1500
@@ -74,7 +77,7 @@ local function agent_act(cx: WindowCx, verb: string, pane: number)
 		cx.agents:stop(pane)
 	elseif verb == "notes" then
 		cx.layout:focus(pane)
-		notes.review(cx)
+		comments.review(cx)
 	elseif verb == "review" then
 		review.open(cx, pane)
 	elseif verb == "move" then
@@ -176,7 +179,7 @@ local function cmd_event(cx: WindowCx, value: string)
 	if value == "search" then
 		open_switcher(cx)
 	elseif value == "review" then
-		notes.review(cx)
+		comments.review(cx)
 	elseif value == "compact" then
 		store.set_compact(not store.compact())
 	elseif value == "keys" then
@@ -255,7 +258,7 @@ tern.on("focus", function(ev: { pane: number }, cx: WindowCx)
 	state.unseen[ev.pane] = nil
 	snapshot.mark_stale(ev.pane)
 	pick.left(ev.pane)
-	notes.mark(cx)
+	comments.mark(cx)
 	rail.sync(cx)
 	away.focus(cx, ev.pane)
 end)
@@ -295,7 +298,7 @@ for _, name in { "pane_created", "tab_created", "tab_closed", "session_ended", "
 	tern.on(name, sync_event)
 end
 
-notes.changed(rail.sync)
+comments.changed(rail.sync)
 prs.changed(rail.sync)
 folders.changed(rail.sync)
 
@@ -519,6 +522,6 @@ tern.timer(0, function(cx: WindowCx?)
 		return
 	end
 	cx:action("reload_config")
-	notes.mark(cx)
+	comments.mark(cx)
 	poll(cx)
 end)

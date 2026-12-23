@@ -1,0 +1,35 @@
+# A panel keeps the keyboard while the terminal prints, and gives it back on Esc, a click outside or its own command.
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+run "(for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 0.25; echo tick $i; done) &"
+plugins run plugin.workspace.agent_panel
+expect "tick 2"
+key l
+expect "tick 4"
+key l
+expect "tick 6"
+expect-node ".wp.on .wp-tab:nth-child(3).on"
+shot held
+key Escape
+wait 60
+type "esc"
+expect "esc"
+click ".wp-tab:nth-child(2)"
+wait 60
+key h
+wait 60
+expect-node ".wp.on .wp-tab:nth-child(1).on"
+click 500 600
+wait 60
+type "out"
+expect "out"
+shot clicked-away
+plugins run plugin.workspace.agent_panel
+wait 60
+plugins run plugin.workspace.agent_panel
+wait 60
+type "off"
+expect "off"
+shot closed

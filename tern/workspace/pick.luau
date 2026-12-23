@@ -23,7 +23,6 @@ type StripEvent = { key: string, ev: string, value: string, [string]: any }
 
 local MOUNT = "ws-pick"
 local SHEET = "pick"
-local MARK_SHEET = "pick-marks"
 local SCOPE = ".tn-pane.on"
 local LETTERS = "asfhlqwertyiopzxcbnm"
 local RANGE_KEY = "v"
@@ -51,24 +50,20 @@ local SCROLL: { [string]: { action: string, times: number, half: boolean? } } = 
 }
 
 local BADGE_REPEATS = 16
-local BADGE_CHIPS = "linear-gradient(#fabd2f 0 16px,transparent 16px) 0 152px / 100% 320px repeat-y"
+local BADGE_CHIPS = "linear-gradient(var(--ws-letter) 0 16px,transparent 16px) 0 152px / 100% 320px repeat-y"
 local HOST_STYLE = "{position:relative}"
 local BADGE_STYLE = "{position:absolute;top:-152px;bottom:0;right:100%;z-index:3;margin-right:3px;"
-	.. "box-sizing:border-box;min-width:14px;padding:0 2px;overflow:hidden;"
+	.. "box-sizing:border-box;min-width:16px;padding:0 3px;overflow:hidden;"
 	.. "background:"
 	.. BADGE_CHIPS
-	.. ",linear-gradient(transparent 152px,var(--warn) 152px) 100% 0 / 1px 100% no-repeat;"
-	.. "color:#1d2021;font:700 11px/320px var(--mono);text-align:center;text-transform:uppercase;"
+	.. ",linear-gradient(transparent 152px,var(--ws-letter) 152px) 100% 0 / 1px 100% no-repeat;"
+	.. "color:var(--ws-paint-ink);font:700 12px/320px var(--mono);text-align:center;text-transform:uppercase;"
 	.. "white-space:pre;pointer-events:none}"
-local ANCHOR_STYLE = "{background:rgb(from var(--accent) r g b / 12%);"
-	.. "box-shadow:0 0 0 4px rgb(from var(--accent) r g b / 12%);border-radius:2px}"
+local ANCHOR_STYLE = "{background:var(--ws-copy-sel);box-shadow:0 0 0 4px var(--ws-copy-sel);border-radius:2px}"
 local ANCHOR_BADGE_STYLE = "{background:"
 	.. BADGE_CHIPS
-	.. ",linear-gradient(transparent 152px,var(--accent) 152px) 100% 0 / 2px 100% no-repeat}"
-local MARK_STYLE = "{position:relative;background:rgb(168 106 244 / 9%);"
-	.. "box-shadow:0 0 0 4px rgb(168 106 244 / 9%);border-radius:2px}"
-local MARK_BADGE_STYLE = '{content:"";position:absolute;top:-1px;right:100%;z-index:2;width:18px;height:18px;'
-	.. "margin-right:2px;background:url(bufo/bufo-left-a-comment.png) 50% 50% / contain no-repeat;pointer-events:none}"
+	.. ",linear-gradient(transparent 152px,var(--ws-letter) 152px) 100% 0 / 2px 100% no-repeat}"
+local MAX_RANGES = 16
 
 local pick = {}
 
@@ -271,9 +266,9 @@ local function sheet(state: State): string
 end
 
 local function strip_model(state: State): StripModel
-	local hint = "type a block's letters"
+	local hint = "Type a block's letters"
 	if state.ranging then
-		hint = if state.anchor == nil then "range: first block" else "range: last block"
+		hint = if state.anchor == nil then "Type the first block's letters" else "Type the last block's letters"
 	end
 	return { verb = state.verb, typed = state.typed, hint = hint }
 end
@@ -497,23 +492,30 @@ function pick.holds(cx: WindowCx, mark: Mark): boolean
 	return string.sub(text, 1, #probe) == probe and (#probe >= MIN_PROBE_BYTES or #text == #probe)
 end
 
-function pick.mark(cx: WindowCx, marks: { Mark })
-	local focused = cx.session:focused()
-	local hosts: { string } = {}
-	local badges: { string } = {}
-	for _, mark in marks do
-		if mark.origin == focused and pick.holds(cx, mark) then
-			for _, id in mark.nodes do
-				hosts[#hosts + 1] = selector(id)
-			end
-			badges[#badges + 1] = selector(mark.nodes[1]) .. "::after"
+local function text_ranges(node: TspNode, into: { NoteRange })
+	local text = own_text(node)
+	if text ~= "" then
+		if #into < MAX_RANGES then
+			into[#into + 1] = { node = node.id, from = 0, to = #text, of = if node.k == "md" then "source" else "drawn" }
 		end
-	end
-	if #hosts == 0 then
-		tern.css(MARK_SHEET, "")
 		return
 	end
-	tern.css(MARK_SHEET, table.concat(hosts, ",") .. MARK_STYLE .. "\n" .. table.concat(badges, ",") .. MARK_BADGE_STYLE)
+	if node.c then
+		for _, child in node.c do
+			text_ranges(child, into)
+		end
+	end
+end
+
+function pick.ranges(cx: WindowCx, pane: number, nodes: { string }): { NoteRange }
+	local ranges: { NoteRange } = {}
+	for _, id in nodes do
+		local node = read(cx, pane, id, MAX_DEPTH)
+		if node ~= nil then
+			text_ranges(node, ranges)
+		end
+	end
+	return ranges
 end
 
 return pick

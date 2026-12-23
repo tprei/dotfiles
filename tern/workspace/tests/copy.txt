@@ -1,0 +1,151 @@
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+
+run "seq 1 400"
+plugins run plugin.workspace.copy_mode
+wait 200
+expect-node ".plugin-mount[data-ui='copy']"
+shot copy-open
+key k
+key 5
+key k
+shot copy-count
+key Shift+v
+key 6
+key 0
+key k
+wait 100
+expect "335"
+shot copy-across-scroll
+key y
+wait 200
+expect "400"
+expect-gone "335"
+shot copy-left
+
+plugins run plugin.workspace.copy_mode
+wait 200
+key /
+wait 200
+type "100"
+shot copy-search-input
+key Enter
+wait 200
+expect "100"
+shot copy-search-hit
+key y
+wait 200
+expect-gone "100"
+
+run "clear; printf 'alpha\\tbeta \\344\\275\\240\\345\\245\\275 e\\314\\201x (one). Two two!   \\n\\nfoo.bar baz\\n'; python3 -c 'print(\"word \" * 60)'"
+plugins run plugin.workspace.copy_mode
+wait 200
+key g
+wait 100
+key /
+wait 200
+type "alpha"
+key Enter
+wait 200
+key w
+key w
+key w
+key v
+key e
+shot copy-wide
+key y
+wait 200
+plugins run plugin.workspace.copy_mode
+wait 200
+key /
+wait 200
+type "word word"
+key Enter
+wait 200
+key Shift+v
+shot copy-wrapped
+key y
+wait 200
+
+run "clear"
+plugins run plugin.workspace.copy_mode
+wait 200
+key j
+key l
+key w
+key Shift+]
+shot copy-empty
+key q
+
+run "seq 1 300 | less" 
+wait 500
+expect "1"
+plugins run plugin.workspace.copy_mode
+wait 200
+key k
+key k
+key j
+key Control+u
+shot copy-less
+key q
+wait 200
+key q
+finished
+
+run "clear; seq 1 100"
+run "(sleep 1; seq $((5000+1)) $((5000+30))) &"
+plugins run plugin.workspace.copy_mode
+wait 100
+key 3
+key k
+key Shift+v
+key 2
+key k
+expect-gone "5001"
+shot copy-before-output
+expect "5030"
+wait 400
+expect-gone "5030"
+expect "98"
+shot copy-after-output
+key y
+wait 200
+expect "5030"
+
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 100
+key q
+plugins run plugin.workspace.copy_mode
+wait 200
+key 7
+shot copy-tenth
+key Escape
+wait 100
+run "echo typed-''back"
+expect "typed-back"

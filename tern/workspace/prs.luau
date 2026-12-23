@@ -1,6 +1,6 @@
 --!strict
 local runner = require("./runner")
-local notes = require("./notes")
+local comments = require("./comments")
 local host_key = require("./hostkey")
 
 type CheckState = "pass" | "fail" | "running" | "skipped"
@@ -537,7 +537,7 @@ function prs.open(cx: WindowCx, row: string)
 	if target == nil then
 		return
 	end
-	notes.leave(cx)
+	comments.leave(cx)
 	local answer = answers[key_of(target.host, target.cwd)]
 	if answer == nil then
 		cx:toast("info", "Pull request status is still loading")

@@ -2,7 +2,7 @@
 local model = require("./model")
 local store = require("./store")
 local snapshot = require("./snapshot")
-local notes = require("./notes")
+local comments = require("./comments")
 local takeover = require("./takeover")
 local ring = require("./ring")
 
@@ -50,6 +50,15 @@ local mount_failed = false
 local sent = ""
 local status_sig = ""
 local event_handler: ((ev: RailEvent, cx: WindowCx) -> ())? = nil
+local synced: { (cx: WindowCx) -> () } = {}
+
+function rail.synced(listener: (cx: WindowCx) -> ())
+	table.insert(synced, listener)
+end
+
+function rail.comments(pane: number): number
+	return comments.counts()[pane] or 0
+end
 
 function rail.recent_key(entry: store.RecentEntry): string
 	return entry.host .. "\0" .. entry.cwd .. "\0" .. entry.title
@@ -229,7 +238,7 @@ function rail.sync(cx: WindowCx)
 		folded = store.folded(),
 		waits = state.waits,
 		unseen = state.unseen,
-		notes = notes.counts(),
+		notes = comments.counts(),
 		recent = recents(),
 		back = if state.back then state.back.title else nil,
 		keys = state.keys,
@@ -245,6 +254,9 @@ function rail.sync(cx: WindowCx)
 	ring.sync(if state.folder then folders.colors[state.folder] else nil)
 	push(cx, built)
 	refresh_chrome(built)
+	for _, listener in synced do
+		listener(cx)
+	end
 end
 
 function rail.on_event(fn: (ev: RailEvent, cx: WindowCx) -> ())

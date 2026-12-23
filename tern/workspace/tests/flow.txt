@@ -1,0 +1,85 @@
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+
+run "clear; seq 1 200 | sed 's/.*/row & of the flow/'; cat -v"
+wait 500
+plugins run plugin.workspace.copy_mode
+wait 300
+key Control+Enter
+wait 200
+expect-node ".plugin-mount[data-ui='copy'] .wp-say"
+shot none-yet
+key 6
+key 0
+key k
+wait 300
+key Shift+v
+key k
+shot selected
+key c
+wait 500
+expect-node ".plugin-mount[data-ui='compose']"
+shot composer
+key Escape
+wait 500
+shot cancelled
+key c
+wait 500
+type "first comment"
+key Enter
+wait 700
+shot first
+expect-node ".plugin-mount[data-ui='comments'] .cm-row"
+
+key 5
+key k
+key c
+wait 500
+type "second comment"
+key Enter
+wait 700
+expect-node ".plugin-mount[data-ui='comments'] .cm-row:nth-child(2)"
+shot second
+key 5
+key k
+key c
+wait 500
+type "third comment"
+key Enter
+wait 700
+expect-node ".plugin-mount[data-ui='comments'] .cm-row:nth-child(3)"
+shot third
+
+key j
+key j
+wait 300
+shot off-comment
+key [
+wait 300
+key [
+wait 500
+shot jumped
+key c
+wait 500
+shot editing
+type " edited"
+key Enter
+wait 700
+shot edited
+key ]
+wait 500
+shot next
+expect "row"
+key x
+wait 700
+shot deleted
+
+key Shift+Enter
+wait 1500
+shot pasted
+expect "^[[200~"
+expect "first comment edited"
+expect "second comment"
+expect-gone "third comment"

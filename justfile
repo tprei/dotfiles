@@ -80,17 +80,26 @@ tern-keys: tern-plugin
         echo "merged tern/keys.json into $settings and reloaded Tern's plugins; the workspace plugin then reloads settings"
     fi
 
-# Link the Tern plugins (tern/nav, tern/workspace, tern/extrakto, tern/review) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set).
+# Link the Tern plugins (tern/nav, tern/workspace, tern/review) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set), and unlink the old extrakto plugin, now part of workspace.
 tern-plugin:
     #!/usr/bin/env bash
     set -euo pipefail
-    for plugin in nav workspace extrakto review; do
+    if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
+        tern=tern.exe
+        plugins="$(wslpath "$(tern.exe plugin dir | tr -d '\r')")"
+    else
+        tern=tern
+        plugins="$(tern plugin dir)"
+    fi
+    if [[ -f "$plugins/extrakto.path" ]]; then
+        "$tern" plugin unlink extrakto
+    fi
+    for plugin in nav workspace review; do
         src="{{ justfile_directory() }}/tern/$plugin"
-        if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
-            tern.exe plugin link "$(wslpath -w "$src")"
-        else
-            tern plugin link "$src"
+        if [[ "$tern" == tern.exe ]]; then
+            src="$(wslpath -w "$src")"
         fi
+        "$tern" plugin link "$src"
     done
 
 # Copy the review block (tern/review) to a remote Tern host over SSH, so "Review changes" works on its terminals; reloads every attached host's plugins.
@@ -120,13 +129,13 @@ tern-host:
     fi
     [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
 
-# Zip the Tern plugins (nav, workspace, extrakto, review) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
+# Zip the Tern plugins (nav, workspace, review) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
 tern-zip out="tern-plugins.zip":
     #!/usr/bin/env bash
     set -euo pipefail
     out="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "{{ out }}")"
     cd "{{ justfile_directory() }}/tern"
-    python3 -m zipfile -c "$out" nav workspace extrakto review
+    python3 -m zipfile -c "$out" nav workspace review
     echo "wrote $out"
 
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.

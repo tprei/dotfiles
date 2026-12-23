@@ -62,7 +62,7 @@
 		flex: none;
 		justify-content: flex-end;
 		gap: 3px;
-		width: 52px;
+		width: 62px;
 	}
 
 	& .wk-cap {
@@ -73,8 +73,9 @@
 		border-radius: 4px;
 		background: var(--l2);
 		color: var(--t1);
-		font: 500 11px/17px var(--mono);
+		font: 500 11px/17px var(--sans);
 		text-align: center;
+		white-space: nowrap;
 	}
 
 	& .wk-label {

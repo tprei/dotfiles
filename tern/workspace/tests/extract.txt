@@ -1,0 +1,90 @@
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+run "mkdir -p ~/w/src && cd ~/w && seq 1 60 > src/app.lua"
+run "printf '%s\\n' 'docs https://example.com/a/very/long/path/that/keeps/going/and/going/until/it/wraps/over/two/rows/of/the/terminal/grid?query=extract&page=2#section-three-of-the-manual-end' 'error at src/app.lua:42:7 then ./src/app.lua:12' 'said \"hello wide world\" and commit 9f3c2ab1d4e7' 'wide 漢字テキスト/日本語ファイル.txt \"全角の引用です\"'"
+run "clear; history -p >/dev/null 2>&1; printf '%s\\n' 'docs https://example.com/a/very/long/path/that/keeps/going/and/going/until/it/wraps/over/two/rows/of/the/terminal/grid?query=extract&page=2#section-three-of-the-manual-end' 'error at src/app.lua:42:7 then ./src/app.lua:12' 'said \"hello wide world\" and commit 9f3c2ab1d4e7' 'wide 漢字テキスト/日本語ファイル.txt \"全角の引用です\"'"
+shot output
+plugins run plugin.workspace.extract
+wait 400
+shot list
+type "app"
+wait 200
+shot typed
+key Control+f
+wait 100
+key Control+f
+wait 200
+shot filter-path
+key Control+f
+wait 200
+shot filter-url
+key Escape
+wait 200
+split right
+ready
+run "cd ~/w && printf 'second pane %s\\n' other/pane/file.go:7"
+focus left
+plugins run plugin.workspace.extract
+wait 400
+shot scope-tab
+key Control+g
+wait 400
+shot scope-pane
+key Control+g
+wait 400
+type "hello"
+wait 200
+key Control+Enter
+expect "w % hello wide world"
+shot inserted
+key Control+c
+wait 300
+plugins run plugin.workspace.extract
+wait 400
+plugins run plugin.workspace.extract
+wait 800
+shot hints
+plugins run plugin.workspace.extract
+wait 800
+shot hints-back
+plugins run plugin.workspace.extract
+wait 800
+type "a"
+wait 500
+shot hints-picked
+plugins run plugin.workspace.hints
+wait 800
+type "/"
+wait 500
+shot hints-slash-list
+key Escape
+wait 200
+plugins run plugin.workspace.hints
+wait 800
+key Alt+Shift+y
+wait 500
+shot hints-alt-y
+key Escape
+wait 200
+tab new
+ready
+run "cd / && clear"
+plugins run plugin.workspace.extract
+wait 400
+shot empty
+key Escape
+wait 200
+run "cd ~/w && for i in $(seq 1 2000); do echo \"row $i file/number_$i.c:$i word_$i\"; done" done
+plugins run plugin.workspace.extract
+wait 1500
+shot big
+type "number_1999"
+wait 300
+shot big-typed
+type "zzzz"
+wait 300
+shot no-match
+key Escape
+wait 200

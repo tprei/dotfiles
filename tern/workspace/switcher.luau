@@ -1,6 +1,7 @@
 --!strict
 local model = require("./model")
 local pick = require("./pick")
+local keys = require("./panel/keys")
 
 export type Handlers = {
 	open: (cx: WindowCx, id: string) -> (),
@@ -92,7 +93,13 @@ end
 local function keys_for(id: string): string?
 	for _, row in key_rows do
 		if row.id == id then
-			return row.keys
+			local said: { string } = {}
+			for _, chord in string.split(row.keys, "  ") do
+				if keys.pressed(chord) then
+					said[#said + 1] = "[" .. string.gsub(keys.caps(chord), " ", "][") .. "]"
+				end
+			end
+			return table.concat(said, "  ")
 		end
 	end
 	return nil

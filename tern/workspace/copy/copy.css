@@ -1,0 +1,75 @@
+.plugin-mount[data-plugin='workspace'][data-ui='copy'] {
+	& .wp-mode.m-visual,
+	& .wp-mode.m-line {
+		--paint: var(--ws-sel);
+	}
+
+	& .wp-mode.m-search {
+		--paint: var(--ws-hit);
+	}
+
+	& .cb-count {
+		flex: none;
+		color: var(--t1);
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	& .cb-slash {
+		flex: none;
+		margin-right: -10px;
+		color: var(--t3);
+		font: 600 13px/18px var(--mono);
+	}
+
+	& .cb-query {
+		flex: 1 1 120px;
+		min-width: 60px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		outline: none;
+		background: none;
+		color: var(--t1);
+		caret-color: var(--accent);
+		font: 400 13px/18px var(--mono);
+	}
+
+	& .cb-query ~ .wp-say {
+		color: var(--t2);
+	}
+
+	& .cb-keys {
+		display: flex;
+		flex: 1 1 0;
+		flex-wrap: wrap;
+		gap: 0 12px;
+		min-width: 0;
+		height: 18px;
+		overflow: hidden;
+	}
+
+	& .cb-query ~ .cb-keys {
+		flex: none;
+	}
+
+	& .cb-keys .wp-hint {
+		height: 18px;
+	}
+
+	& .cb-stat {
+		flex: none;
+		margin-left: auto;
+		color: var(--t1);
+	}
+
+	& .cb-stat.quiet {
+		color: var(--t3);
+	}
+
+	@container wp (width < 420px) {
+		& .cb-keys {
+			display: none;
+		}
+	}
+}

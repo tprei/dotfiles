@@ -1,4 +1,5 @@
 --!strict
+local keys = require("keys")
 
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 
@@ -15,17 +16,7 @@ type KeyRow = { id: string, keys: string, label: string, group: string }
 
 type SwitchModel = { view: "switch", rows: { SwitchRow } }
 type KeysModel = { view: "keys", rows: { KeyRow } }
-type ComposeModel = {
-	view: "compose",
-	quote: string,
-	source: string,
-	clipped: boolean,
-	advisor: boolean,
-	busy: boolean,
-	note: string,
-	editing: boolean,
-}
-type Modal = SwitchModel | KeysModel | ComposeModel
+type Modal = SwitchModel | KeysModel
 
 type Ev = "click" | "input" | "keydown"
 
@@ -59,23 +50,6 @@ type Pass = {
 	kids: { [string]: { string } },
 	born: { [string]: boolean },
 	clicks: { [string]: Click },
-}
-
-local GLYPH: { [string]: string } = {
-	alt = "⌥",
-	shift = "⇧",
-	ctrl = "⌃",
-	cmd = "⌘",
-	super = "⌘",
-	enter = "⏎",
-	escape = "esc",
-	tab = "⇥",
-	space = "␣",
-	up = "↑",
-	down = "↓",
-	left = "←",
-	right = "→",
-	backspace = "⌫",
 }
 
 local BUFO: { [string]: string } = {
@@ -112,10 +86,7 @@ local NONE: { [string]: string } = {}
 local NO_EVENTS: { Ev } = {}
 local CLICK: { Ev } = { "click" }
 local INPUT: { Ev } = { "input" }
-local NOTE_EVENTS: { Ev } = { "input", "keydown" }
 local EMPTY: { string } = {}
-local QUOTE_COLUMNS = 70
-local QUOTE_ROWS = 8
 local LIST_KEYS: { [string]: string } = {
 	down = "down",
 	up = "up",
@@ -132,27 +103,24 @@ local shown = ""
 local query = ""
 local pick: string? = nil
 local order: { string } = {}
-local draft = ""
-local quote_draft = ""
 local awaiting_focus = false
 
-local function chord(text: string): string
-	local steps = {}
-	for _, step in string.split(text, ">") do
-		local out = ""
-		for _, part in string.split(step, "+") do
-			local glyph = GLYPH[part]
-			if glyph then
-				out ..= glyph
-			elseif string.sub(part, 1, 6) == "digit_" then
-				out ..= string.sub(part, 7)
-			else
-				out ..= string.upper(part)
-			end
+local function chords_in(row: KeyRow): { string }
+	local chords: { string } = {}
+	for _, chord in string.split(row.keys, "  ") do
+		if keys.pressed(chord) then
+			chords[#chords + 1] = chord
 		end
-		table.insert(steps, out)
 	end
-	return table.concat(steps, " ")
+	return chords
+end
+
+local function spoken(chords: { string }): string
+	local said: { string } = {}
+	for _, chord in chords do
+		said[#said + 1] = table.concat(keys.steps(chord), " then ")
+	end
+	return table.concat(said, " or ")
 end
 
 local function put(p: Pass, key: string, parent: string, tag: string, props: Props): Rec
@@ -330,31 +298,27 @@ local function bufo(p: Pass, key: string, parent: string, name: string): string
 	return el(p, key, parent, "span", { class = "bufo b-" .. name, attrs = { ["aria-hidden"] = "true" } })
 end
 
-local function button(p: Pass, key: string, parent: string, class: string, title: string, click: Click?): string
-	local attrs: { [string]: string } = { ["aria-label"] = title }
-	if click == nil then
-		attrs.disabled = "true"
-	end
-	el(p, key, parent, "button", { class = "btn " .. class, attrs = attrs, on = CLICK })
-	if click then
-		p.clicks[key] = click
-	end
-	return key
-end
-
-local function blank(text: string): boolean
-	return string.match(text, "^%s*$") ~= nil
-end
-
-local function quoteRows(text: string): number
-	local rows = 0
-	for line in string.gmatch(text .. "\n", "(.-)\n") do
-		rows += math.max(1, math.ceil((utf8.len(line) or #line) / QUOTE_COLUMNS))
-		if rows >= QUOTE_ROWS then
-			return QUOTE_ROWS
+local function keycaps(p: Pass, key: string, parent: string, chords: { { string } })
+	el(p, key, parent, "span", { class = "kcs", attrs = { ["aria-hidden"] = "true" } })
+	for c, steps in chords do
+		if c > 1 then
+			label(p, `{key}/or{c}`, key, "then", "or")
+		end
+		for at, step in steps do
+			if at > 1 then
+				label(p, `{key}/{c}then{at}`, key, "then", "then")
+			end
+			for n, cap in string.split(step, " ") do
+				label(p, `{key}/{c}.{at}.{n}`, key, "cap", cap)
+			end
 		end
 	end
-	return math.max(rows, 2)
+end
+
+local function button(p: Pass, key: string, parent: string, class: string, title: string, click: Click): string
+	el(p, key, parent, "button", { class = "btn " .. class, attrs = { ["aria-label"] = title }, on = CLICK })
+	p.clicks[key] = click
+	return key
 end
 
 local function found(needle: string, haystack: { string }): boolean
@@ -383,7 +347,7 @@ local function frame(p: Pass, view: string, mascot: string, title: string, count
 	end
 	button(p, "wm/x", "wm/h", "ghost close", "Close", { name = "close", value = "" })
 	icon(p, "wm/x/i", "wm/x", "close")
-	label(p, "wm/x/k", "wm/x", "kc", "esc")
+	label(p, "wm/x/k", "wm/x", "kc", keys.caps("escape"))
 end
 
 local function search(p: Pass, placeholder: string)
@@ -398,12 +362,17 @@ local function search(p: Pass, placeholder: string)
 	})
 end
 
-local function hints(p: Pass, items: { { string } })
+local function hints(p: Pass, verb: string)
 	el(p, "wm/f", "wm", "footer", { class = "mf" })
+	local items = {
+		{ keys.caps("up") .. " " .. keys.caps("down"), "move" },
+		{ keys.caps("enter"), verb },
+		{ keys.caps("escape"), "close" },
+	}
 	for i, item in items do
 		local k = "wm/f/" .. i
 		el(p, k, "wm/f", "span", { class = "hint" })
-		label(p, k .. "/k", k, "cap", item[1])
+		keycaps(p, k .. "/k", k, { { item[1] } })
 		label(p, k .. "/t", k, "ht", item[2])
 	end
 end
@@ -479,7 +448,7 @@ local function switchView(p: Pass, m: SwitchModel)
 	if #visible == 0 then
 		nothing(p, "ls", if query == "" then "Nothing to jump to yet" else "Nothing matches “" .. query .. "”")
 	end
-	hints(p, { { "↑↓", "move" }, { "⏎", "open" }, { "esc", "close" } })
+	hints(p, "open")
 end
 
 local function keysView(p: Pass, m: KeysModel)
@@ -489,7 +458,8 @@ local function keysView(p: Pass, m: KeysModel)
 	local ids: { string } = {}
 	local visible: { KeyRow } = {}
 	for _, r in m.rows do
-		if found(needle, { r.label, r.keys, chord(r.keys), r.group }) then
+		local chords = chords_in(r)
+		if #chords > 0 and found(needle, { r.label, r.keys, spoken(chords), r.group }) then
 			table.insert(visible, r)
 			table.insert(ids, r.id)
 		end
@@ -504,88 +474,24 @@ local function keysView(p: Pass, m: KeysModel)
 		end
 		local key = "o:" .. r.id
 		local on = r.id == pick
+		local chords = chords_in(r)
+		local shown_steps: { { string } } = {}
+		for _, chord in chords do
+			shown_steps[#shown_steps + 1] = keys.steps(chord)
+		end
 		el(p, key, "ls", "button", {
 			class = "opt krow" .. (if on then " sel" else ""),
-			attrs = { role = "option", ["aria-selected"] = tostring(on), ["aria-label"] = r.label .. ", " .. chord(r.keys) },
+			attrs = { role = "option", ["aria-selected"] = tostring(on), ["aria-label"] = r.label .. ", " .. spoken(chords) },
 			on = CLICK,
 		})
 		p.clicks[key] = { name = "run", value = r.id }
 		label(p, key .. "/t", key, "t", r.label)
-		label(p, key .. "/k", key, "cap", chord(r.keys))
+		keycaps(p, key .. "/k", key, shown_steps)
 	end
 	if #visible == 0 then
 		nothing(p, "ls", "No shortcut matches “" .. query .. "”")
 	end
-	hints(p, { { "↑↓", "move" }, { "⏎", "run" }, { "esc", "close" } })
-end
-
-local function busyLine(p: Pass, busy: boolean)
-	if busy then
-		el(p, "wm/busy", "wm", "div", { class = "busy", attrs = { role = "status" } })
-		bufo(p, "wm/busy/b", "wm/busy", "search")
-		label(p, "wm/busy/t", "wm/busy", "bt", "The advisor is reading")
-	end
-end
-
-local function composeView(p: Pass, m: ComposeModel)
-	frame(p, "compose", "compose", if m.editing then "Edit comment" else "Comment on the selection")
-	label(p, "wm/src", "wm", "src", m.source)
-	local claims: { [string]: string } = { ["ctrl+enter"] = "save_paste" }
-	if m.advisor then
-		claims["ctrl+shift+enter"] = "ask"
-	end
-	label(p, "wm/qcap", "wm", "qcap", "Quote")
-	el(p, "quote", "wm", "textarea", {
-		class = "fld quoted r" .. tostring(quoteRows(m.quote)),
-		field = quote_draft,
-		attrs = { rows = "5", ["aria-label"] = "Quote" },
-		on = INPUT,
-		keys = claims,
-	})
-	if m.clipped then
-		label(p, "wm/clip", "wm", "clip", "Shortened to fit")
-	end
-	local note_label = if m.advisor then "Comment or question" else "Comment"
-	el(p, "wm/ncap", "wm", "span", { class = "qcap ncap" })
-	label(p, "wm/ncap/l", "wm/ncap", "", note_label)
-	el(p, "wm/ncap/k", "wm/ncap", "span", {
-		text = "Shift+Enter for a new line",
-		attrs = { id = "compose-line-break" },
-	})
-	el(p, "note", "wm", "textarea", {
-		class = "fld note big flush",
-		field = draft,
-		attrs = {
-			rows = "4",
-			["aria-label"] = note_label,
-			["aria-describedby"] = "compose-line-break",
-		},
-		on = NOTE_EVENTS,
-		keys = claims,
-	})
-	busyLine(p, m.busy)
-	el(p, "wm/a", "wm", "footer", { class = "acts" })
-	if m.advisor then
-		button(p, "ask", "wm/a", "ghost", "Ask the advisor", if m.busy then nil else { name = "ask", value = draft })
-		bufo(p, "ask/b", "ask", "search")
-		label(p, "ask/l", "ask", "lbl", "Ask the advisor")
-		label(p, "ask/k", "ask", "kc", "Ctrl+Shift+Enter")
-	end
-	local savable = not m.busy and not blank(draft)
-	button(
-		p,
-		"save_paste",
-		"wm/a",
-		"ghost",
-		"Save and paste",
-		if savable then { name = "save_paste", value = draft } else nil
-	)
-	label(p, "save_paste/l", "save_paste", "lbl", "Save and paste")
-	label(p, "save_paste/k", "save_paste", "kc", "Ctrl+Enter")
-	button(p, "save", "wm/a", "primary", "Save", if savable then { name = "save", value = draft } else nil)
-	bufo(p, "save/b", "save", "note")
-	label(p, "save/l", "save", "lbl", "Save")
-	label(p, "save/k", "save", "kc", "Enter")
+	hints(p, "run")
 end
 
 local function render(ui: PaneUI, m: Modal)
@@ -593,18 +499,14 @@ local function render(ui: PaneUI, m: Modal)
 	if fresh then
 		query = ""
 		pick = nil
-		draft = if m.view == "compose" then m.note else ""
-		quote_draft = if m.view == "compose" then m.quote else ""
 	end
 	shown = m.view
 	current = m
 	local p: Pass = { ui = ui, seen = {}, kids = {}, born = {}, clicks = {} }
 	if m.view == "switch" then
 		switchView(p, m)
-	elseif m.view == "keys" then
-		keysView(p, m)
 	else
-		composeView(p, m)
+		keysView(p, m)
 	end
 	settle(p)
 	clicks = p.clicks
@@ -621,11 +523,7 @@ local function update(ui: PaneUI, m: Modal)
 		return
 	end
 	awaiting_focus = false
-	if m.view == "switch" or m.view == "keys" then
-		ui.focus("q")
-	elseif m.view == "compose" then
-		ui.focus("note")
-	end
+	ui.focus("q")
 end
 
 local function redraw(ui: PaneUI)
@@ -654,9 +552,6 @@ end
 local function activate(ui: PaneUI, key: string)
 	local c = clicks[key]
 	if c then
-		if c.name == "save" or c.name == "save_paste" or c.name == "ask" then
-			ui.send("quote", "quote", quote_draft)
-		end
 		ui.send(key, c.name, c.value)
 	end
 end
@@ -665,10 +560,6 @@ local function event(ui: PaneUI, ev: PaneEvent)
 	local name = ev.ev
 	if name == "click" then
 		activate(ui, ev.key)
-	elseif name == "keydown" then
-		if ev.key == "note" and ev.value == "Enter" and not (ev.shift or ev.primary or ev.alt or ev.secondary) then
-			activate(ui, "save")
-		end
 	elseif name == "input" then
 		local rec = prev[ev.key]
 		if rec then
@@ -678,11 +569,6 @@ local function event(ui: PaneUI, ev: PaneEvent)
 			query = ev.value
 			pick = nil
 			redraw(ui)
-		elseif ev.key == "note" then
-			draft = ev.value
-			redraw(ui)
-		elseif ev.key == "quote" then
-			quote_draft = ev.value
 		end
 	elseif name == "shortcut" then
 		local action = ev.value
@@ -713,8 +599,6 @@ local program: PaneProgram<Modal> = {
 		query = ""
 		pick = nil
 		order = {}
-		draft = ""
-		quote_draft = ""
 		awaiting_focus = false
 	end,
 }

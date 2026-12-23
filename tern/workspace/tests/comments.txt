@@ -1,0 +1,55 @@
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+run "clear; seq 1 5 | sed 's/.*/& the quick brown fox jumps over the lazy dog/'"
+down 300 91
+move 400 91
+up 450 91
+wait 100
+shot selected
+plugins run plugin.workspace.annotate
+wait 300
+type "Why is this only local? Push it to the WSL box too."
+wait 200
+shot compose
+key Enter
+wait 300
+shot saved
+run "seq 1 80"
+wait 600
+shot away
+wheel 0 -2000
+wait 600
+shot back
+plugins run plugin.workspace.comments
+wait 300
+key e
+wait 300
+type " Edited."
+key Enter
+wait 500
+shot edited
+plugins run plugin.workspace.comments
+wait 200
+key x
+wait 500
+shot deleted
+run "clear; seq 1 5 | sed 's/.*/& pack my box with five dozen liquor jugs/'"
+down 300 91
+move 400 91
+up 450 91
+wait 100
+plugins run plugin.workspace.annotate
+wait 300
+type "Second"
+key Enter
+wait 300
+plugins run plugin.workspace.comments
+wait 200
+key Shift+x
+wait 200
+shot confirm
+key y
+wait 500
+shot cleared

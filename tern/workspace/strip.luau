@@ -25,47 +25,47 @@ local KEYS: { [string]: string } = {
 	["shift+g"] = "bottom",
 	["end"] = "bottom",
 }
-local LEGEND: { { key: string, caps: { string }, label: string? } } = {
+local LEGEND: { { key: string, caps: { string }, label: string } } = {
 	{ key = "range", caps = { "V" }, label = "range" },
 	{ key = "scroll", caps = { "J", "K" }, label = "scroll" },
-	{ key = "half", caps = { "D", "U" }, label = "half page" },
-	{ key = "close", caps = { "Esc" } },
+	{ key = "close", caps = { "ESC" }, label = "close" },
 }
+local BUFO: { [string]: string } = { Copy = "copy", Comment = "compose", ["Ask the advisor"] = "search" }
 
 local function show(ui: PaneUI, m: Model)
-	ui.text("verb", m.verb)
-	ui.text("typed", m.typed)
-	ui.classes("typed", if m.typed == "" then "ps-typed off" else "ps-typed")
-	ui.text("hint", m.hint)
+	ui.classes("mode/bufo", "bufo b-" .. (BUFO[m.verb] or "compose"))
+	ui.text("mode/verb", m.verb)
+	ui.text("typed", string.upper(m.typed))
+	ui.text("say", if m.typed == "" then m.hint else "Type the second letter")
 end
 
 local function mount(ui: PaneUI, m: Model)
 	ui.el("strip", "", "button")
-	ui.classes("strip", "ps")
-	ui.attr("strip", "aria-label", "Block picker")
-	ui.el("verb", "strip", "span")
-	ui.classes("verb", "ps-verb")
+	ui.classes("strip", "wp-strip")
+	ui.attr("strip", "aria-label", "Pick a block")
+	ui.el("mode", "strip", "span")
+	ui.classes("mode", "wp-mode")
+	ui.el("mode/bufo", "mode", "span")
+	ui.attr("mode/bufo", "aria-hidden", "true")
+	ui.el("mode/verb", "mode", "span")
 	ui.el("typed", "strip", "span")
-	ui.el("hint", "strip", "span")
-	ui.classes("hint", "ps-hint")
-	ui.el("keys", "strip", "span")
-	ui.classes("keys", "ps-keys")
+	ui.classes("typed", "wp-typed")
+	ui.el("say", "strip", "span")
+	ui.classes("say", "wp-say")
 	for _, entry in LEGEND do
-		local group = "keys/" .. entry.key
-		ui.el(group, "keys", "span")
-		ui.classes(group, "ps-k")
+		ui.el(entry.key, "strip", "span")
+		ui.classes(entry.key, "wp-hint")
+		local caps = entry.key .. "/caps"
+		ui.el(caps, entry.key, "span")
+		ui.classes(caps, "wp-caps")
 		for at, cap in entry.caps do
-			local id = group .. "/" .. at
-			ui.el(id, group, "kbd")
-			ui.classes(id, "ps-cap")
+			local id = caps .. "/" .. at
+			ui.el(id, caps, "kbd")
+			ui.classes(id, "wp-cap")
 			ui.text(id, cap)
 		end
-		local label = entry.label
-		if label then
-			local id = group .. "/l"
-			ui.el(id, group, "span")
-			ui.text(id, label)
-		end
+		ui.el(entry.key .. "/label", entry.key, "span")
+		ui.text(entry.key .. "/label", entry.label)
 	end
 	ui.bind("strip", "blur")
 	for at = 1, #LETTERS do

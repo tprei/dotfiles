@@ -1,5 +1,5 @@
 --!strict
-local notes = require("./notes")
+local comments = require("./comments")
 local prs = require("./prs")
 local store = require("./store")
 
@@ -41,7 +41,7 @@ end
 
 local function push_marks(cx: WindowCx, again: number?)
 	local keys: { [number]: { string } } = {}
-	for _, comment in notes.pending() do
+	for _, comment in comments.pending() do
 		local ref = comment.ref
 		if ref ~= nil then
 			local pane, path, line = string.match(ref, REF)
@@ -79,7 +79,7 @@ function review.open(cx: WindowCx, pane: number)
 	if info == nil then
 		return
 	end
-	notes.leave(cx)
+	comments.leave(cx)
 	cx.layout:focus(pane)
 	local host = cx.hosts:current()
 	local cwd = info.cwd or ""
@@ -105,7 +105,7 @@ function review.open(cx: WindowCx, pane: number)
 		end
 		return
 	end
-	notes.link(cx, block, pane)
+	comments.link(cx, block, pane)
 end
 
 tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
@@ -121,8 +121,8 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 		cx:toast("error", "That comment has no chat to go to", "Open the review from an agent's row")
 		return { handled = true }
 	end
-	notes.link(cx, link.pane, origin)
-	notes.comment_on(cx, {
+	comments.link(cx, link.pane, origin)
+	comments.comment_on(cx, {
 		origin = origin,
 		text = text,
 		ranges = {},
@@ -132,7 +132,7 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 	return { handled = true }
 end)
 
-notes.changed(function(cx: WindowCx)
+comments.changed(function(cx: WindowCx)
 	push_marks(cx, nil)
 end)
 

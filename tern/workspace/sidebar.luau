@@ -1,4 +1,5 @@
 --!strict
+local chords = require("keys")
 
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
@@ -139,23 +140,6 @@ type Pass = {
 	timers: { [string]: Timer },
 }
 
-local GLYPH: { [string]: string } = {
-	alt = "⌥",
-	shift = "⇧",
-	ctrl = "⌃",
-	cmd = "⌘",
-	super = "⌘",
-	enter = "⏎",
-	escape = "esc",
-	tab = "⇥",
-	space = "␣",
-	up = "↑",
-	down = "↓",
-	left = "←",
-	right = "→",
-	backspace = "⌫",
-}
-
 local BUFO: { [string]: string } = {
 	working = "work",
 	waiting = "wait",
@@ -265,25 +249,6 @@ local keys: { [string]: string } = {}
 local clock = 0
 local last: Rail? = nil
 local recentOpen = false
-
-local function chord(text: string): string
-	local steps = {}
-	for _, step in string.split(text, ">") do
-		local out = ""
-		for _, part in string.split(step, "+") do
-			local glyph = GLYPH[part]
-			if glyph then
-				out ..= glyph
-			elseif string.sub(part, 1, 6) == "digit_" then
-				out ..= string.sub(part, 7)
-			else
-				out ..= string.upper(part)
-			end
-		end
-		table.insert(steps, out)
-	end
-	return table.concat(steps, " ")
-end
 
 local function elapsed(ms: number): string
 	local s = math.max(0, math.floor(ms / 1000))
@@ -471,7 +436,10 @@ end
 local function keycap(p: Pass, key: string, parent: string, id: string)
 	local bound = p.model.keys[id]
 	if bound then
-		label(p, key, parent, "kc", chord(bound))
+		el(p, key, parent, "span", { class = "kcs" })
+		for at, cap in string.split(chords.caps(bound), " ") do
+			label(p, `{key}/{at}`, key, "kc", cap)
+		end
 	end
 end
 

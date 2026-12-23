@@ -1,8 +1,8 @@
 --!strict
 
-export type Kind = "url" | "path" | "quote" | "word" | "line"
+export type Kind = "url" | "path" | "hash" | "quote" | "word" | "line"
 export type Token = { kind: Kind, text: string, from: number, to: number }
-export type Want = { [Kind]: boolean }
+export type Want = { url: boolean?, path: boolean?, hash: boolean?, quote: boolean?, word: boolean?, line: boolean? }
 
 local MIN_CHARS = 5
 local QUOTE_MIN_CHARS = 3
@@ -13,7 +13,6 @@ local DOUBLE_QUOTE = 34
 local SINGLE_QUOTE = 39
 local HASH_MIN = 7
 local HASH_MAX = 40
-local EMOJI_SELECTOR = 0xFE0F
 
 local function set(members: string): { [number]: boolean }
 	local out: { [number]: boolean } = {}
@@ -32,21 +31,6 @@ local TAIL = set('",):')
 local URL_BODY = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789?=%/_.:,;~@!#$&()*+-")
 local SCHEME_START = set("hgsf")
 local SCHEMES = { "https://", "http://", "git@", "git://", "ssh://", "file:///" }
-local WIDE: { { number } } = {
-	{ 0x1100, 0x115F },
-	{ 0x2E80, 0x303E },
-	{ 0x3041, 0x33FF },
-	{ 0x3400, 0x4DBF },
-	{ 0x4E00, 0x9FFF },
-	{ 0xA000, 0xA4CF },
-	{ 0xAC00, 0xD7A3 },
-	{ 0xF900, 0xFAFF },
-	{ 0xFE30, 0xFE4F },
-	{ 0xFF00, 0xFF60 },
-	{ 0xFFE0, 0xFFE6 },
-	{ 0x1F300, 0x1FAFF },
-	{ 0x20000, 0x3FFFD },
-}
 
 local scan = {}
 
@@ -164,15 +148,27 @@ local function paths(line: string, tokens: { Token })
 	end
 end
 
+local function alnum(line: string, at: number): boolean
+	return string.find(line, "^[%w\128-\255]", at) ~= nil
+end
+
+local function quote_edge(line: string, glyph: string, from: number, side: number): number?
+	local at = string.find(line, glyph, from, true)
+	while at ~= nil and glyph == "'" and at + side >= 1 and alnum(line, at + side) do
+		at = string.find(line, glyph, at + 1, true)
+	end
+	return at
+end
+
 local function quotes(line: string, mark: number, tokens: { Token })
 	local glyph = string.char(mark)
 	local at = 1
 	while true do
-		local open = string.find(line, glyph, at, true)
+		local open = quote_edge(line, glyph, at, -1)
 		if open == nil then
 			return
 		end
-		local close = string.find(line, glyph, open + 1, true)
+		local close = quote_edge(line, glyph, open + 1, 1)
 		if close == nil then
 			return
 		end
@@ -182,6 +178,25 @@ local function quotes(line: string, mark: number, tokens: { Token })
 			push(tokens, "quote", line, open + 1, close - 1, QUOTE_MIN_CHARS)
 			at = close + 1
 		end
+	end
+end
+
+function scan.is_hash(text: string): boolean
+	local size = #text
+	return size >= HASH_MIN and size <= HASH_MAX and string.find(text, "^%x+$") ~= nil and string.find(text, "%d") ~= nil
+end
+
+local function hashes(line: string, tokens: { Token })
+	local at = 1
+	while true do
+		local from, to = string.find(line, "%w+", at)
+		if from == nil or to == nil then
+			return
+		end
+		if scan.is_hash(string.sub(line, from, to)) then
+			push(tokens, "hash", line, from, to, HASH_MIN)
+		end
+		at = to + 1
 	end
 end
 
@@ -237,6 +252,9 @@ function scan.tokens(line: string, want: Want): { Token }
 	if want.path then
 		paths(line, tokens)
 	end
+	if want.hash then
+		hashes(line, tokens)
+	end
 	if want.quote then
 		quotes(line, DOUBLE_QUOTE, tokens)
 		quotes(line, SINGLE_QUOTE, tokens)
@@ -248,46 +266,6 @@ function scan.tokens(line: string, want: Want): { Token }
 		whole(line, tokens)
 	end
 	return tokens
-end
-
-function scan.is_hash(text: string): boolean
-	local size = #text
-	return size >= HASH_MIN and size <= HASH_MAX and string.find(text, "^%x+$") ~= nil and string.find(text, "%d") ~= nil
-end
-
-local function width(code: number): number
-	if code < 0x300 then
-		return 1
-	end
-	if (code <= 0x36F) or (code >= 0x200B and code <= 0x200F) or (code >= 0xFE00 and code <= 0xFE0F) then
-		return 0
-	end
-	for _, range in WIDE do
-		if code >= range[1] and code <= range[2] then
-			return 2
-		end
-	end
-	return 1
-end
-
-function scan.cells(line: string, bytes: number): number
-	local total = 0
-	local previous = 0
-	for position, code in utf8.codes(line) do
-		if position > bytes then
-			break
-		end
-		if code == EMOJI_SELECTOR then
-			if previous == 1 then
-				total += 1
-			end
-			previous = 2
-		else
-			previous = width(code)
-			total += previous
-		end
-	end
-	return total
 end
 
 return scan

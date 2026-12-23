@@ -1,20 +1,32 @@
 schema = 1
 id = "workspace"
 name = "Workspace"
-version = "0.2.0"
-description = "A custom sidebar of sessions and agents, with folders, attention, pins, annotations and fork."
+version = "0.3.0"
+description = "A sidebar of folders and agents, with floating panels for agent details, comments, copy mode and Extrakto."
 icon = "workspace-rail"
 window = "window.luau"
-styles = ["workspace.css", "keys.css", "tray.css", "prs.css"]
+styles = [
+	"workspace.css",
+	"keys.css",
+	"prs.css",
+	"panel/panel.css",
+	"agent/agent.css",
+	"comments/comments.css",
+	"copy/copy.css",
+	"extract/extract.css",
+	"extract/strip.css",
+]
 
 [icons]
 workspace-rail = "workspace-rail.svg"
 
 [ui.sidebar]
 entry = "sidebar.luau"
+modules = ["panel/keys.luau"]
 
 [ui.modal]
 entry = "modal.luau"
+modules = ["panel/keys.luau"]
 
 [ui.strip]
 entry = "strip.luau"
@@ -22,11 +34,28 @@ entry = "strip.luau"
 [ui.keys]
 entry = "keys_ui.luau"
 
-[ui.tray]
-entry = "tray.luau"
+[ui.agent]
+entry = "agent/ui.luau"
+modules = ["panel/frame.luau", "agent/types.luau"]
+
+[ui.comments]
+entry = "comments/list_ui.luau"
+modules = ["panel/frame.luau", "panel/keys.luau", "comments/types.luau"]
+
+[ui.compose]
+entry = "comments/compose_ui.luau"
+modules = ["panel/frame.luau", "panel/keys.luau", "comments/types.luau"]
 
 [ui.copy]
-entry = "copy_ui.luau"
+entry = "copy/ui.luau"
+modules = ["panel/frame.luau", "panel/keys.luau", "copy/types.luau"]
+
+[ui.extract]
+entry = "extract/ui.luau"
+modules = ["panel/frame.luau", "panel/keys.luau", "extract/types.luau"]
+
+[ui.hints]
+entry = "extract/strip.luau"
 
 [ui.checks]
 entry = "checks_ui.luau"

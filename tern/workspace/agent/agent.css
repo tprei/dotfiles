@@ -1,0 +1,760 @@
+.plugin-mount[data-plugin='workspace'][data-ui='agent'] {
+	--ag-gap: 12px;
+
+	& .wp-tabs {
+		margin-bottom: 8px;
+	}
+
+	& .ag-now {
+		--wp-scroll-pad: var(--wp-pad);
+		--wp-scroll-gap: var(--ag-gap);
+
+		display: flex;
+		flex-direction: column;
+		gap: var(--ag-gap);
+		padding: 2px var(--wp-pad) 14px;
+	}
+
+	& .wp:not(.sized) .wp-scroll {
+		max-height: 640px;
+	}
+
+	& .ag-now > * {
+		flex: none;
+	}
+
+	& .ag-dim,
+	& .ag-key,
+	& .ag-side,
+	& .ag-name,
+	& .ag-note {
+		color: var(--t3);
+		font-size: 12px;
+	}
+
+	& .ag-note {
+		line-height: 17px;
+	}
+
+	& .ag-num {
+		flex: none;
+		color: var(--t1);
+		font-size: 12px;
+	}
+
+	& .ag-clip,
+	& .ag-key {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .st-working {
+		color: var(--warn-ink);
+	}
+
+	& .st-waiting {
+		color: var(--bad-ink);
+	}
+
+	& .st-idle,
+	& .st-exited {
+		color: var(--t2);
+	}
+
+	& .ag-state {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		margin-bottom: -6px;
+		white-space: nowrap;
+	}
+
+	& .ag-word {
+		flex: none;
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	& .ag-state .ag-dim {
+		flex: none;
+	}
+
+	& .ag-model {
+		min-width: 0;
+		margin-left: auto;
+		overflow: hidden;
+		color: var(--t2);
+		font-size: 12px;
+		text-overflow: ellipsis;
+	}
+
+	& .ag-line {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
+		white-space: nowrap;
+	}
+
+	& .ag-figure {
+		flex: none;
+		font-size: 21px;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		line-height: 26px;
+	}
+
+	& .ag-side {
+		min-width: 0;
+		margin-left: auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .ag-gauge {
+		--ink: var(--t2);
+	}
+
+	& .warn {
+		--ink: var(--warn);
+	}
+
+	& .bad {
+		--ink: var(--bad);
+	}
+
+	& .ag-gauge.warn .ag-figure {
+		color: var(--warn-ink);
+	}
+
+	& .ag-gauge.bad .ag-figure {
+		color: var(--bad-ink);
+	}
+
+	& .ag-meter {
+		position: relative;
+		height: 8px;
+		margin-top: 6px;
+		overflow: hidden;
+		border-radius: 4px;
+		background: var(--fill-3);
+	}
+
+	& .ag-meter.thin {
+		height: 4px;
+		margin-top: 4px;
+		border-radius: 2px;
+	}
+
+	& .ag-fill,
+	& .ag-projected {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		width: var(--w);
+		min-width: 2px;
+		border-radius: inherit;
+		background: var(--ink);
+	}
+
+	& .ag-gauge .ag-fill {
+		overflow: hidden;
+		background: color-mix(in srgb, var(--ink) 55%, var(--wp-face));
+	}
+
+	& .ag-last {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: var(--w);
+		background: var(--ink);
+	}
+
+	& .ag-mark {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: var(--at);
+		width: 2px;
+		margin-left: -1px;
+		background: var(--wp-face);
+	}
+
+	& .ag-bars {
+		display: flex;
+		align-items: flex-end;
+		justify-content: flex-end;
+		gap: 1px;
+	}
+
+	& .ag-bar {
+		flex: 0 1 6px;
+		height: max(1px, var(--h));
+		border-radius: 1px 1px 0 0;
+		background: color-mix(in srgb, var(--t2) 45%, var(--wp-face));
+	}
+
+	& .ag-bar.last {
+		background: var(--t1);
+	}
+
+	& .ag-turns {
+		flex: 1 1 0;
+		align-self: stretch;
+		min-width: 40px;
+		max-width: 176px;
+		height: 24px;
+		margin-left: auto;
+	}
+
+	& .ag-split {
+		display: flex;
+		align-items: baseline;
+		gap: 4px;
+		margin-top: 1px;
+		white-space: nowrap;
+	}
+
+	& .ag-split .ag-dim + .ag-num {
+		margin-left: 10px;
+	}
+
+	& .ag-fact {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		min-width: 0;
+		line-height: 19px;
+	}
+
+	& .ag-fact .ag-key {
+		flex: 1 1 auto;
+	}
+
+	& .ag-models .ag-num {
+		min-width: 52px;
+		text-align: right;
+	}
+
+	& .ag-group,
+	& .ag-provider {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	& .ag-group {
+		padding-top: 10px;
+		border-top: 1px solid var(--l2);
+	}
+
+	& .ag-head {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	& .ag-title {
+		min-width: 0;
+		overflow: hidden;
+		font-size: 12.5px;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .ag-head .ag-side {
+		flex: none;
+	}
+
+	& .ag-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0 20px;
+		margin: 4px 0;
+	}
+
+	& .ag-steps {
+		display: flex;
+		gap: 2px;
+		margin: 6px 0;
+	}
+
+	& .ag-step {
+		position: relative;
+		flex: 1 1 0;
+		height: 4px;
+		border-radius: 1px;
+		background: var(--fill-4);
+	}
+
+	& .ag-step.done {
+		background: var(--ok);
+	}
+
+	& .ag-step.now {
+		background: var(--warn);
+	}
+
+	& .ag-step.whole {
+		overflow: hidden;
+	}
+
+	& .ag-step.whole .ag-step {
+		position: absolute;
+		inset: 0 auto 0 0;
+		width: var(--w);
+	}
+
+	& .ag-task {
+		display: -webkit-box;
+		overflow: hidden;
+		color: var(--t2);
+		font-size: 12.5px;
+		line-height: 17px;
+		overflow-wrap: anywhere;
+		-webkit-line-clamp: 2;
+	}
+
+	& .ag-sub {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		padding-top: 5px;
+	}
+
+	& .ag-subline {
+		display: flex;
+		align-items: baseline;
+		gap: 7px;
+		min-width: 0;
+		white-space: nowrap;
+	}
+
+	& .ag-dot {
+		align-self: center;
+		flex: none;
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		background: var(--l4);
+	}
+
+	& .ag-dot.st-working {
+		background: var(--warn);
+	}
+
+	& .ag-dot.st-waiting {
+		background: var(--bad);
+	}
+
+	& .ag-dot.st-exited {
+		background: none;
+		box-shadow: inset 0 0 0 1.5px var(--l4);
+	}
+
+	& .ag-subname {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--t2);
+		font-size: 12.5px;
+		text-overflow: ellipsis;
+	}
+
+	& .ag-sub.live .ag-subname {
+		color: var(--t1);
+		font-weight: 500;
+	}
+
+	& .ag-submodel,
+	& .ag-failed {
+		flex: 0 2 auto;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--t3);
+		font-size: 11.5px;
+		text-overflow: ellipsis;
+	}
+
+	& .ag-failed {
+		color: var(--bad-ink);
+	}
+
+	& .ag-subline .ag-num {
+		margin-left: auto;
+	}
+
+	& .ag-doing {
+		overflow: hidden;
+		padding-left: 14px;
+		color: var(--t2);
+		font-size: 12px;
+		line-height: 16px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .ag-more {
+		padding: 4px 0 0 14px;
+	}
+
+	& .ag-more .ag-num {
+		color: var(--t2);
+	}
+
+	& .ag-place,
+	& .ag-age {
+		padding-left: var(--wp-pad);
+	}
+
+	& .ag-place .wp-btn {
+		padding: 0 6px;
+		color: var(--t1);
+	}
+
+	& .ag-place .wp-ico {
+		color: var(--t3);
+	}
+
+	& .ag-branch {
+		display: flex;
+		flex: 1 1 auto;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	& .ag-row:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	& .ci-pass {
+		color: var(--ok-ink);
+	}
+
+	& .ci-fail {
+		color: var(--bad-ink);
+	}
+
+	& .ci-running {
+		color: var(--warn-ink);
+	}
+
+	& .ag-problem {
+		display: flex;
+		gap: 8px;
+		padding: 8px 6px 6px 10px;
+		border-radius: var(--r-ctl);
+		background: var(--bad-tint);
+	}
+
+	& .ag-problem .wp-cap {
+		color: var(--t1);
+	}
+
+	& .ag-problem .bufo {
+		width: 20px;
+		height: 20px;
+	}
+
+	& .ag-said {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	& .ag-recover {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		min-height: 26px;
+	}
+
+	& .ag-problem-text {
+		padding-right: 6px;
+		font-size: 12.5px;
+		line-height: 17px;
+		overflow-wrap: anywhere;
+	}
+
+	& .ag-command {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+	}
+
+	& .ag-command .ag-num {
+		margin-left: auto;
+	}
+
+	& .ag-code {
+		display: -webkit-box;
+		overflow: hidden;
+		color: var(--t2);
+		font: 400 12px/18px var(--mono);
+		overflow-wrap: anywhere;
+		-webkit-line-clamp: 3;
+	}
+
+	& .ag-command.live .ag-code {
+		color: var(--t1);
+	}
+
+	& .ag-exit {
+		flex: none;
+		font-size: 12px;
+	}
+
+	& .ag-exit.good {
+		color: var(--ok-ink);
+	}
+
+	& .ag-exit.bad {
+		color: var(--bad-ink);
+		font-weight: 600;
+	}
+
+	& .ag-where {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		color: var(--t2);
+		font-size: 12px;
+	}
+
+	& .ag-where .wp-ico {
+		color: var(--t3);
+	}
+
+	& .ag-path {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		-stencil-ellipsis-at: path;
+	}
+
+	& .ag-main {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	& .ag-rowcontext {
+		flex: none;
+		width: 46px;
+		color: var(--t2);
+		font-size: 12px;
+		text-align: right;
+	}
+
+	& .ag-rowcontext.warn {
+		color: var(--warn-ink);
+		font-weight: 600;
+	}
+
+	& .ag-rowcontext.bad {
+		color: var(--bad-ink);
+		font-weight: 600;
+	}
+
+	& .wp.on .ag-row.on :is(.st-working, .ag-rowcontext.warn) {
+		color: color-mix(in srgb, var(--warn-ink) 85%, var(--t1));
+	}
+
+	& .ag-rowcost {
+		flex: none;
+		width: 54px;
+		color: var(--t1);
+		font-size: 12px;
+		text-align: right;
+	}
+
+	& .ag-columns {
+		display: flex;
+		flex: none;
+		gap: 4px;
+		padding: 0 var(--wp-pad) 4px 38px;
+		color: var(--t3);
+		font-size: 11.5px;
+		line-height: 16px;
+	}
+
+	& .ag-columns > * {
+		color: inherit;
+		font-size: inherit;
+	}
+
+	& .ag-rows {
+		display: flex;
+		flex-direction: column;
+		padding: 0 6px 6px;
+	}
+
+	& .ag-row {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 4px;
+		box-sizing: border-box;
+		width: 100%;
+		min-height: 42px;
+		padding: 4px 8px;
+		border: 0;
+		background: none;
+		color: var(--t1);
+		font: inherit;
+		font-variant-numeric: tabular-nums;
+		text-align: left;
+	}
+
+	& .ag-lead {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		margin-right: 4px;
+	}
+
+	& .ag-rowtitle {
+		display: block;
+		overflow: hidden;
+		font-size: 12.5px;
+		font-weight: 500;
+		line-height: 17px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& .ag-meta {
+		display: flex;
+		gap: 8px;
+		min-width: 0;
+		color: var(--t3);
+		font-size: 11.5px;
+		line-height: 16px;
+		white-space: nowrap;
+	}
+
+	& .ag-rowstate {
+		flex: none;
+	}
+
+	& .ag-total {
+		padding-right: var(--wp-pad);
+	}
+
+	& .ag-total .ag-rowcost {
+		width: auto;
+		min-width: 54px;
+		font-weight: 600;
+	}
+
+	& .ag-provider {
+		gap: 8px;
+	}
+
+	& .ag-provider .ag-head {
+		align-items: center;
+		gap: 6px;
+	}
+
+	& .ag-provider .wp-ico,
+	& .ag-provider .wp-ico svg {
+		width: 14px !important;
+		height: 14px !important;
+	}
+
+	& .ag-limit {
+		--ink: var(--t2);
+	}
+
+	& .ag-limitname {
+		flex: none;
+		min-width: 24px;
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	& .ag-limitsaid {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--t2);
+		font-size: 12px;
+		text-overflow: ellipsis;
+	}
+
+	& .lm-exhausted,
+	& .lm-run_out {
+		--ink: var(--bad);
+	}
+
+	& .lm-exhausted .ag-limitsaid,
+	& .lm-run_out .ag-limitsaid {
+		color: var(--bad-ink);
+	}
+
+	& .lm-hot,
+	& .lm-near {
+		--ink: var(--warn);
+	}
+
+	& .lm-hot .ag-limitsaid,
+	& .lm-near .ag-limitsaid {
+		color: var(--warn-ink);
+	}
+
+	& .lm-spare {
+		--ink: var(--ok);
+	}
+
+	& .lm-spare .ag-limitsaid {
+		color: var(--ok-ink);
+	}
+
+	& .lm-gated {
+		--ink: var(--l4);
+	}
+
+	& .lm-gated .ag-line > *,
+	& .lm-unknown .ag-limitsaid {
+		color: var(--t3);
+	}
+
+	& .ag-projected {
+		background: color-mix(in srgb, var(--ink) 35%, var(--wp-face));
+	}
+
+	& .ag-hours {
+		gap: 2px;
+		height: 36px;
+		margin-top: 8px;
+		border-bottom: 1px solid var(--l3);
+	}
+
+	& .ag-hours .ag-bar {
+		flex: 1 1 0;
+	}
+
+	& .ag-axis {
+		display: flex;
+		justify-content: space-between;
+		padding-top: 3px;
+		color: var(--t3);
+		font-size: 11.5px;
+		line-height: 16px;
+	}
+}
