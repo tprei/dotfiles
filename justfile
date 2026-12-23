@@ -40,6 +40,11 @@ mac-hide-menu-bar:
     defaults write -g _HIHideMenuBar -bool true
     defaults write -g AppleMenuBarVisibleInFullscreen -bool false
 
+# Build the usage panel behind SketchyBar's usage item, install it in ~/Applications, and start it at login; `uninstall` removes it.
+[macos]
+usage-bar action="install":
+    macos/UsageBar/setup.sh {{ action }}
+
 # Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call, then reload Tern's plugins. Tern rewrites settings.json whole on every preference change, so it can't be stowed. From WSL it also installs tern/wsl-pane.cmd and makes it the shell Windows Tern starts panes with.
 tern-keys: tern-plugin
     #!/usr/bin/env bash

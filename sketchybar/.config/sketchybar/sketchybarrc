@@ -39,10 +39,14 @@ args+=(
   --set battery updates=on update_freq=120 "script=$battery_script"
     "${glyph_icon[@]}"
   --subscribe battery power_source_change system_woke
+  --add item usage right
+  --set usage drawing=on label.max_chars=40 "${glyph_icon[@]}"
+    "click_script=notifyutil -p dev.thiago.usagebar.toggle"
   --add item aerospace.refresh left
   --set aerospace.refresh drawing=off updates=on update_freq=2 "script=$refresh_script"
   --subscribe aerospace.refresh aerospace_focus_change display_change
   --update
 )
 
-exec sketchybar "${args[@]}"
+sketchybar "${args[@]}"
+exec notifyutil -p dev.thiago.usagebar.restore

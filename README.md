@@ -131,6 +131,9 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   and JetBrains Mono Nerd Font via Homebrew. Run `just stow sketchybar` and
   `brew services start sketchybar`. Enable **Displays have separate Spaces** for
   multiple displays. `just mac-hide-menu-bar` takes effect at the next login.
+- **Usage panel:** `just usage-bar` builds [the app](macos/UsageBar/) behind the
+  bar's usage item and starts it at login. Click the item for the limits of each
+  subscription. On each bar, the tick marks how much of the window has passed.
 - **Herdr app:** Run `just herdr-app` to link the [keys](herdr-app/keys.json),
   settings, theme, layout, bufos, and [mods](herdr-app/mods/) into
   `~/.config/herdr-app`. Edited files don't hot-reload, so run
