@@ -437,13 +437,15 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", "no daemon is running\n"))
 
     def test_a_chat_can_read_its_own_epic(self):
-        self.add(1, "codes", log=[user()])
+        self.add(1, "codes", log=[skill("lead"), todo(("Now", "Expire codes", "pending"))])
+        self.add(3, "idle", log=[user()])
         self.add(2, "rooms", working=False, log=[user(), says("Pronto, é isso.")])
         self.data = self.root / ".local/state/tern/plugin-data/agentboard"
         self.cache([(7, "main")], {"/repo": {"repo": "o/r", "branch": "main"}})
         done = self.run_command("epic", TERN_PANE="2")
         found = json.loads(done.stdout)
         self.assertEqual((done.returncode, found["name"], [chat["text"] for chat in found["chats"]]), (0, "rooms", ["Pronto, é isso."]))
+        self.assertEqual(found["other_epics"], [{"name": "codes", "tasks": ["Expire codes"]}])
 
     def test_a_chat_outside_tern_has_no_epic(self):
         self.add(1, "codes", log=[user()])

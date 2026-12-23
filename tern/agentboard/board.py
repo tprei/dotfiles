@@ -535,7 +535,11 @@ def snapshot(data: Path, now: float) -> Json:
 
 def epic_of(data: Path, pane: str, now: float) -> Json | None:
     epics: list[Json] = snapshot(data, now)["epics"]
-    return next((epic for epic in epics if any(chat["key"] == f"chat-{pane}" for chat in epic["chats"])), None)
+    own = next((epic for epic in epics if any(chat["key"] == f"chat-{pane}" for chat in epic["chats"])), None)
+    if own is None:
+        return None
+    others = [{"name": epic["name"], "tasks": epic["tasks"]} for epic in epics if epic is not own and epic["tasks"]]
+    return {**own, "other_epics": others}
 
 
 def assign_prs(epics: dict[str, Json], claims: dict[str, set[tuple[str, int]]], repos: Json) -> list[Json]:

@@ -11,7 +11,7 @@ They run several epics at once, read on a phone, and answer by tapping. Their at
 
 ## Start
 
-1. Read the epic: `python3 "$(readlink -f ~/.omp/agent/skills/lead)/../../../tern/agentboard/board.py" epic`. It prints the folder's name, its chats (state, last text, directory, session log), its running subagents, and its open pull requests. Run it again whenever you need the current state.
+1. Read the epic: `python3 "$(readlink -f ~/.omp/agent/skills/lead)/../../../tern/agentboard/board.py" epic`. It prints the folder's name, its chats (state, last text, directory, session log), its running subagents, its open pull requests, and the open tasks of other epics. Run it again whenever you need the current state.
 2. Learn where the epic stands from the open pull requests, the end of each chat's session log, and the repo. Never ask for something you can look up.
 3. Set the list, start what is already clear, and ask the first topic.
 
@@ -39,6 +39,7 @@ Your `todo` list is the epic's list, and the board shows its open tasks to the u
 
 - At most five open tasks, counting the ones being built. If a sixth matters more, drop the weakest one.
 - One task is one result the user would notice, about the size of one pull request, in at most eight of their words: "Expire room codes after a day". Leave out your own steps, such as reading, reviewing, or fixing CI.
+- Stay inside what the folder's name and chats are about. Run the `epic` command again before you add a task, and leave out anything another epic already has.
 - Mark a task done when its pull request is merged. Remove tasks that no longer matter.
 - Do not write tasks, status, or plans anywhere else: no GitHub or Linear issues, no `TODO` files. What is not on the list is forgotten on purpose.
 
