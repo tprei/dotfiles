@@ -35,6 +35,9 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 ## Git and PRs
 
 - Commit through `git-commit-specialist`. Commit messages are concise and explain why. No agent attribution.
+- Let commit and push hooks run on every commit, merge commits included. Never use `--no-verify` or `git commit -n`; if a hook fails, fix the cause or stop and report it. Force-push only with `--force-with-lease`, on a branch you own.
+- Merge PRs without asking when the user told you to work independently or to merge them, once CI is green. Otherwise leave merging to the user. Run each merge as its own command, separate from commits and pushes.
+- Never discard changes with `git stash`, `git clean`, `git reset --hard`, `git restore`, or `git checkout -- <files>`. Stashes are shared between worktrees. Copy files to `/tmp` before a risky script and copy them back to undo it.
 - PR body: at most 40 lines, `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast radius`, `Verification`. Long logs go in a PR comment.
 
 ## Output
