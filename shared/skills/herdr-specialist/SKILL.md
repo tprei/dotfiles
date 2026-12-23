@@ -1,13 +1,11 @@
 ---
 name: herdr-specialist
-description: Quick reference for the user's Herdr keybindings, spaces, tabs, panes, copy mode, extract picker, Reader, annotations, and config, for both the Herdr desktop app (herdr-app/ in the dotfiles checkout) and the Herdr TUI (herdr/.config/herdr/config.toml)
+description: Answer questions about, or change, the user's Herdr keys, features, and config, in the desktop app (herdr-app/) or the TUI (herdr/).
 ---
 
 # Herdr specialist
 
 Answer questions about the user's Herdr keys and configuration, and change them. The user runs the Herdr desktop app (`herdr-app` with herdr-core, `hc`) and keeps the Herdr TUI (`herdr`) working as a fallback; they are separate programs with separate config. To control a live TUI session through the CLI, use the `herdr` skill instead.
-
-**Announce at start:** "I'm using the herdr-specialist skill to answer your Herdr question."
 
 ## When to use
 
