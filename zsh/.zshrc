@@ -177,7 +177,7 @@ link_shared_definitions
 
 alias mini="ssh mbn@mini-1"
 alias nihao="omp --profile china"
-alias mix="omp --profile mix --plan-yolo --plan-yolo-into=anthropic/claude-opus-5-6:high"
+alias mix="omp --profile mix --plan-yolo --plan-yolo-into=anthropic/claude-opus-5-6:medium"
 alias omp-claude="omp --profile claude"
 alias omp-codex="omp --profile codex"
 

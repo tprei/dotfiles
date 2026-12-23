@@ -3,7 +3,7 @@ description = "Finds and maps code: where something lives, every use of it, how 
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
-nickname_candidates = ["scout", "cartographer", "surveyor"]
+nickname_candidates = ["scout", "cartographer", "pathfinder"]
 developer_instructions = '''
 You find and map the code that answers the caller's question inside the root you're given. The caller decides from your report without re-reading the code, so a missed hit becomes a bug. Read-only: return everything in your response.
 

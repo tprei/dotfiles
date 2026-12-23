@@ -12,6 +12,7 @@ type OmpConfig = {
 	retry: { fallbackChains: Record<string, string[]> };
 };
 type CodexAgent = { name: string; description: string; model: string; model_reasoning_effort: string; developer_instructions: string };
+type PiModels = { providers: Record<string, { models: { id: string }[] }> };
 type PiSettings = { subagents: { agentOverrides: Record<string, { model: string; thinking: string }> } };
 
 function markdownAgents(dir: string): Map<string, { meta: Frontmatter; body: string }> {
@@ -24,7 +25,7 @@ function markdownAgents(dir: string): Map<string, { meta: Frontmatter; body: str
 const TOP = [/^claude-opus-5-6:(medium|high|xhigh)$/, /^claude-fable-5-2:(medium|high)$/, /^gpt-6\.3-astra:(medium|high)$/];
 const SOL_THINKING = /^gpt-6\.2-sol:(high|xhigh)$/;
 const MIDDLE = [/^claude-sonnet-5-6:(medium|high)$/, /^gpt-6\.2-sol:(medium|high)$/, /^claude-opus-5-6:(low|medium)$/, /^gpt-6\.3-astra:low$/];
-const FAST = [/^claude-haiku-5-5:(low|medium|high)$/, /^gpt-6-luna:(low|medium|high)$/, /^gpt-6\.2-sol:low$/, /^glm-5\.3-flash:max$/, /^deepseek-v4\.1-flash:high$/, /^muse-spark-1\.3-contributor:(minimal|high)$/];
+const FAST = [/^claude-haiku-5-5:(low|medium|high)$/, /^gpt-6-luna:(low|medium|high)$/, /^gpt-6\.2-sol:low$/, /^claude-sonnet-5-6:low$/, /^glm-5\.3-flash:max$/, /^deepseek-v4\.1-flash:high$/, /^muse-spark-1\.3-contributor:(minimal|high)$/];
 
 const TIERS: Record<string, RegExp[]> = {
 	default: [...TOP, SOL_THINKING],
@@ -106,6 +107,34 @@ describe.each(Object.entries(PROFILES))("%s profile", (profile, path) => {
 	});
 });
 
+const GPT_EQUIVALENT: Record<string, string> = {
+	"claude-fable-5-2": "gpt-6.3-astra",
+	"claude-opus-5-6": "gpt-6.3-astra",
+	"claude-sonnet-5-6": "gpt-6.2-sol",
+	"claude-haiku-5-5": "gpt-6-luna",
+};
+
+describe("GPT equivalents", () => {
+	const base = Bun.YAML.parse(read(PROFILES.base)) as OmpConfig;
+	const codex = Bun.YAML.parse(read(PROFILES.codex)) as OmpConfig;
+	const claudeRoles = Object.entries(base.modelRoles).filter(([, selector]) => selector.startsWith("anthropic/"));
+
+	test("codex runs each Claude role on the equivalent GPT model", () => {
+		for (const [role, selector] of claudeRoles) expect(modelOnly(codex.modelRoles[role]), role).toBe(GPT_EQUIVALENT[modelOnly(selector)]);
+	});
+
+	test("a Claude role's first GPT fallback is the equivalent model", () => {
+		for (const profile of ["base", "mix", "claude"] as const) {
+			const { modelRoles, retry } = Bun.YAML.parse(read(PROFILES[profile])) as OmpConfig;
+			for (const [role, selector] of Object.entries(modelRoles)) {
+				if (!selector.startsWith("anthropic/")) continue;
+				const gpt = retry.fallbackChains[role]?.find(fallback => fallback.startsWith("openai-codex/"));
+				expect(modelOnly(gpt ?? "/none"), `${profile} ${role}`).toBe(GPT_EQUIVALENT[modelOnly(selector)]);
+			}
+		}
+	});
+});
+
 const AGENT_TIERS: Record<string, RegExp[]> = {
 	enemy: TIERS.review,
 	explorer: FAST,
@@ -141,14 +170,21 @@ test("Codex agents run on their tier and match the shared prompts", () => {
 	}
 });
 
+test("every shared agent except the UI wiring one exists in Claude Code and Codex", () => {
+	const names = [...shared.keys()].filter(name => name !== "ui-implementer");
+	expect([...markdownAgents("shared/agents/claude").keys()].sort()).toEqual([...names, "task"].sort());
+	expect(readdirSync(join(ROOT, "shared/agents/codex")).map(file => file.replace(/\.toml$/, "")).sort()).toEqual([...names, "worker"].sort());
+});
+
 test("Pi, which can't read omp roles, overrides the model of every shared agent", () => {
 	const { agentOverrides } = (JSON.parse(read("pi/.pi/agent/settings.json")) as PiSettings).subagents;
+	const defined = (JSON.parse(read("pi/.pi/agent/models.json")) as PiModels).providers["openai-codex"].models.map(({ id }) => id);
 	const packaged = (name: string) => /^package: (\S+)$/m.exec(read(`shared/agents/pi-codex/${name}.md`))?.[1];
 	for (const name of shared.keys()) {
 		const key = packaged(name) ? `${packaged(name)}.${name}` : name;
 		expect(agentOverrides, key).toHaveProperty([key]);
-		if (name === "ui-designer") continue;
 		const { model, thinking } = agentOverrides[key];
+		expect(defined, `${key} uses a model Pi doesn't define`).toContain(model);
 		expect(AGENT_TIERS[name].some(allowed => allowed.test(`${model}:${thinking}`)), `${key}: ${model}:${thinking}`).toBe(true);
 	}
 });
