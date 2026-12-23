@@ -3,6 +3,23 @@
     "openai-codex": {
       "models": [
         {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "api": "openai-codex-responses",
+          "baseUrl": "https://chatgpt.com/backend-api",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "minimal": null,
+            "xhigh": "xhigh"
+          },
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 272000,
+          "maxTokens": 128000
+        },
+        {
           "id": "gpt-6.2-sol",
           "name": "GPT-6.2 Sol",
           "api": "openai-codex-responses",

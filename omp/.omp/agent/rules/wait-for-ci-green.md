@@ -1,7 +1,9 @@
 ---
 name: wait-for-ci-green
 description: "Do not stop while CI is pending or failing; continue until all checks pass or no actionable work remains"
-condition: "GitHub has queued fresh CI runs[\\s\\S]*current status is pending"
+condition:
+  - "GitHub has queued fresh CI runs[\\s\\S]*current status is pending"
+  - "Initial CI on #\\d+:.*\\b(?:pending|failed|red)\\b"
 scope: "text"
 ---
 

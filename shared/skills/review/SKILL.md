@@ -16,7 +16,7 @@ gh pr diff <PR>
 
 ## 2. Delegate to `reviewer`
 
-Every review runs through the `reviewer` task agent (`task`, `agent: "reviewer"`), never inline. The omp config pins `reviewer` to `openai-codex/gpt-6.2-sol:xhigh` (root and `mix`) or `zai/glm-5.3:max` (`china`); delegating guarantees a reasoning-tier model reviews. Pass one self-contained prompt with the PR metadata and diff (or the `gh` commands), plus sections 3 to 5 below. Relay its output as the review; don't re-review.
+Run the review in a fresh subagent on a strong model: `reviewer` in omp, `enemy` elsewhere. Pass one self-contained prompt with the PR metadata and diff (or the `gh` commands), plus sections 3 to 5 below. Relay its output as the review; don't re-review.
 
 ## 3. Context the reviewer builds
 
@@ -26,7 +26,7 @@ Every review runs through the `reviewer` task agent (`task`, `agent: "reviewer"`
 
 ## 4. Dimensions
 
-Mark each finding praise, concern, or question. Skip dimensions that don't apply.
+Report a concern only with a concrete failure: the input or state, and what goes wrong. Check it against the code first; if you can't settle it, make it a question. Skip dimensions that don't apply.
 - Correctness: matches the description; logic errors, off-by-one, uncovered branches and edge cases.
 - Design: fits existing patterns and module boundaries; missing or needless abstractions; domain logic in the domain layer, not handlers, UI, or infra; names in the domain language; no crossed bounded contexts; scales with expected growth.
 - Product: user impact, UX regressions, accessibility, useful error messages.
@@ -40,7 +40,7 @@ Mark each finding praise, concern, or question. Skip dimensions that don't apply
 
 ## 5. Output
 
-Cite files and lines; quote code when it helps. Omit empty sections.
+Cite files and lines; quote code when it helps. Omit empty sections. No findings is a valid result; say what you checked.
 
 ```markdown
 ## Summary
@@ -53,7 +53,6 @@ Cite files and lines; quote code when it helps. Omit empty sections.
 ### Critical (must fix before merge)
 ### Suggestions
 ### Nits
-### Praise
 
 ## Questions
 ```

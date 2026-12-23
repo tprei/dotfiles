@@ -7,7 +7,7 @@ description: Write a detailed implementation brief from the current discussion f
 
 Return the brief in chat. Don't write files, narrate process, or mention which agent or model produced it. Separate confirmed facts from assumptions and open questions.
 
-The reader is a smaller model that must not choose architecture, interfaces, or file placement. Include:
+The reader is a mid-tier model that hasn't seen this conversation and must not choose architecture, interfaces, or file placement. Include:
 - goal and exact end state
 - the domain concepts and bounded contexts involved, in the domain's language
 - exact paths to create, modify, or remove
@@ -20,5 +20,3 @@ The reader is a smaller model that must not choose architecture, interfaces, or 
 - ordered, testable slices
 - verification commands with expected output
 - real blockers and open questions
-
-Write prescriptive instructions an implementer can execute directly.

@@ -1,0 +1,1 @@
+../../../../agent/rules/no-branch-deletion-during-pr-merge.md

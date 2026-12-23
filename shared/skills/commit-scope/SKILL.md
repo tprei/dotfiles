@@ -5,11 +5,11 @@ description: Isolate and commit a safe logical change, staging only in-scope fil
 
 # Commit scope
 
-User guidance is the primary scope filter.
+Give `git-commit-specialist` the scope the user named and what this session changed. It reads the diff, so don't read it first yourself. Relay its commit hashes and what it left uncommitted.
 
-1. Inspect `git status --short`, the staged diff, and the unstaged diff.
-2. Stage only changes in scope; keep unrelated or risky changes out.
-3. If the scope is tangled with partial or ambiguous work, don't force a commit.
-4. Delegate to `git-commit-specialist` when available; otherwise commit with a concise why-focused message.
+Without that agent, do it directly:
 
-Output: the commit hash and a one-line summary, or why nothing was committed and what must be separated first.
+1. Read `git status --short` and `git diff HEAD`.
+2. Stage only in-scope changes, by hunk when a file mixes two.
+3. Commit with a subject that says what changed and a short body that says why.
+4. If in-scope work can't be separated safely, commit nothing and say what blocks it.

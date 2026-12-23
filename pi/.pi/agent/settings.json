@@ -1,8 +1,8 @@
 {
   "lastChangelogVersion": "0.79.0",
   "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6.2-sol",
-  "defaultThinkingLevel": "xhigh",
+  "defaultModel": "gpt-6.3-astra",
+  "defaultThinkingLevel": "medium",
   "terminal": {
     "showTerminalProgress": true
   },
@@ -16,8 +16,44 @@
     "disableBuiltins": true,
     "agentOverrides": {
       "worker": {
+        "model": "gpt-6.2-sol",
+        "thinking": "high"
+      },
+      "codex.enemy": {
+        "model": "gpt-6.3-astra",
+        "thinking": "high"
+      },
+      "codex.explorer": {
         "model": "gpt-6-luna",
+        "thinking": "high"
+      },
+      "surveyor": {
+        "model": "gpt-6.2-sol",
+        "thinking": "low"
+      },
+      "reader": {
+        "model": "gpt-6-luna",
+        "thinking": "high"
+      },
+      "codex.git-commit-specialist": {
+        "model": "gpt-6-luna",
+        "thinking": "medium"
+      },
+      "codex.technical-architect": {
+        "model": "gpt-6.3-astra",
+        "thinking": "high"
+      },
+      "strategist": {
+        "model": "gpt-6.2-sol",
         "thinking": "xhigh"
+      },
+      "ui-designer": {
+        "model": "gpt-6.3-astra",
+        "thinking": "medium"
+      },
+      "ui-implementer": {
+        "model": "gpt-6.2-sol",
+        "thinking": "high"
       }
     }
   },

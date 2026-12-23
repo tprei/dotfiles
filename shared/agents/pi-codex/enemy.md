@@ -1,10 +1,11 @@
 ---
 name: enemy
 package: codex
-description: USE PROACTIVELY for adversarial review of non-trivial code changes. The enemy assumes the implementation is wrong, incomplete, or unsafe and tries to disprove it. Invoke after generating or modifying code in non-trivial logic, multi-file changes, or risky areas. Read-only.
-model: gpt-6.2-sol
-thinking: medium
+description: "Adversarial review of a diff by a different model than wrote it: tries to prove the change wrong and returns concrete failure scenarios. Use after multi-file changes, new logic, auth, migrations, concurrency, or IO. Read-only."
+model: "@review"
 tools: read, grep, find, ls, bash
+mcp: none
+memory: false
 inheritProjectContext: true
 completionGuard: false
 ---

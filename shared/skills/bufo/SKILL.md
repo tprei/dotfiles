@@ -1,13 +1,11 @@
 ---
 name: bufo
-description: Put bufo emojis (the frog set) on the user's Herdr app UI - which bufo means what, sizing, placement, adding images. Use when adding or changing any overlay, dialog, tab, window, card, button, or comment in the dotfiles' herdr-app/
+description: Put bufo (frog) images on the Herdr app UI. Use when adding or changing any visible surface in the dotfiles' herdr-app/, or when asked for bufos.
 ---
 
 # Bufo
 
 Give every piece of UI you build for the user a bufo, drawn from the images in the dotfiles checkout's `herdr-app/bufo/`, sized and placed the same way everywhere.
-
-**Announce at start:** "I'm using the bufo skill to add bufos."
 
 ## When to use
 

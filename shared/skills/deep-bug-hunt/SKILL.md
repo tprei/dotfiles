@@ -5,48 +5,51 @@ description: Read-only parallel bug hunt across a codebase. Use to hunt bugs, fi
 
 # Deep bug hunt
 
-A read-only adversarial sweep: slice the codebase, fan out parallel agents, aggregate a severity-ranked report. Never change code. The parent dispatches and aggregates; children read and report.
+Slice the codebase, send one adversarial agent per slice, confirm what they find, and report by severity. Never change code. You dispatch, confirm, and aggregate; the agents read.
 
-## 0. Map
+## 1. Map
 
-`git ls-files` and `git log --oneline -20`. Group files by bounded context and layer (domain logic, persistence, transport, integrations, UI, middleware, workers, scripts and infra, tests, shared). Don't read contents yet.
+`git ls-files` and `git log --oneline -20`. On a large repo, send `explorer` agents to list each area's entry points, state, and external calls, so the strong models start from a map instead of searching.
 
-## 1. Slice into 10 to 20 non-overlapping domains
+## 2. Slice
 
-Cut along whichever axes yield most:
+Cut into non-overlapping slices, each small enough for one agent to read end to end (usually 10 to 20 for a mid-size repo). Pick the axes that suit the code:
 - bounded context and layer
-- concern: concurrency, error handling, security, leaks, contract drift, state machines, domain invariants and boundary leaks
-- recent commits (last week yields the most bugs)
+- concern: concurrency, error handling, security, leaks, contract drift, state machines, domain invariants
+- recent commits, where most new bugs are
 - user flow × edge condition (create × disconnect, retry × quota, switch × in-flight)
-- test audit: buggy tests and coverage gaps
-
-## 2. Wave 1
-
-One read-only adversarial agent per slice, in parallel. Prefer `enemy`; otherwise the strongest reviewer or explorer with an adversarial prompt. Keep agent model defaults unless the product requires a choice. Each prompt:
-- names exact files to read end to end
-- lists categories: races, leaks, off-by-one, inversions, validator gaps, state machine violations, broken contracts and invariants, security gaps, missing failure handling
-- requires `file:line`, snippet, scenario, and severity per finding
-- asks for 6 to 15 concrete issues
-- forbids code changes
+- tests: ones that can't fail, and untested behavior
 
 Track slices in the task tracker if there is one, otherwise in chat.
 
-## 3. Wait, never poll
+## 3. Hunt
 
-On each completion, record high-severity findings, unverified items, and follow-ups worth digging into.
+One `enemy` per slice, in parallel. Each prompt:
+- names the exact files to read end to end
+- names the categories that fit the slice: races, leaks, off-by-one, inverted conditions, validator gaps, state machine violations, broken contracts and invariants, security gaps, missing failure handling
+- asks for every bug it can support with `file:line`, a snippet, the triggering scenario, and a severity; finding none is a valid result
+- forbids code changes
 
-## 4. Later waves
+Wait for completions instead of polling.
 
-Cross-cutting concerns (contract drift, state consistency), the last 3 to 5 commits, deep dives on the worst wave-1 findings, and untouched domains. Keep dispatching until time runs out or coverage saturates; run for hours if needed.
+## 4. Confirm
 
-## 5. Report
+Merge duplicates. For each critical or high finding, open the cited code and trace the scenario yourself, or give it to a fresh `enemy` told to disprove it. Drop what fails. Mark what you couldn't settle as unconfirmed.
 
-Use each agent's final summary, never raw transcripts. Group by domain, sort by severity, and end with a coverage map (domains swept, agents per wave).
+## 5. Go again where it pays
+
+Send another round for cross-cutting concerns, the areas around confirmed high-severity bugs, and slices nobody covered. Stop when a round confirms nothing new at medium or above, or at the budget the user gave.
+
+## 6. Report
+
+Group by severity, then domain. End with coverage: slices swept, slices skipped and why, and how many findings you dropped in step 4.
 
 ```
 ## Critical
 - [file:line] Description, scenario, impact
 ## High
 ## Medium
-## Low / Informational
+## Low
+## Unconfirmed
+## Coverage
 ```
