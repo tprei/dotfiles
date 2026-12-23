@@ -3,8 +3,7 @@ local types = require("./types")
 local ui = tern.ui
 
 local MAX_HELPERS = 4
-local COLUMN_CELLS = 46
-local MAX_COLUMNS = 4
+local FILLERS = 5
 
 local NEEDS: { [string]: boolean } = { question = true, approval = true, failed = true }
 local NEEDS_TONE: { [string]: string } = { question = "pending", approval = "pending", failed = "error" }
@@ -21,8 +20,11 @@ local function role(name: string): string
 	return "agentboard." .. name
 end
 
-local function grid(key: string, columns: number, children: { Node }): Node
-	return ui.node("col", { key = key, role = role("grid-" .. columns) }, children)
+local function columns(key: string, children: { Node }): Node
+	for index = 1, FILLERS do
+		table.insert(children, ui.node("el", { key = "fill-" .. index, role = role("fill") }))
+	end
+	return ui.node("col", { key = key, role = role(key) }, children)
 end
 
 local function line(key: string, spans: { Span | string }, props: { [string]: any }?): Node
@@ -205,7 +207,7 @@ local function epic_block(epic: types.Epic, now: number): Node
 	return ui.node("col", { key = epic.key, role = role("epic") }, rows)
 end
 
-local function needs_section(board: types.Board, columns: number): Node?
+local function needs_section(board: types.Board): Node?
 	local waiting: { { epic: types.Epic, chat: types.Chat } } = {}
 	for _, epic in board.epics do
 		for _, chat in epic.chats do
@@ -230,7 +232,7 @@ local function needs_section(board: types.Board, columns: number): Node?
 	end
 	return ui.node("col", { key = "needs", gap = "md" }, {
 		ui.node("text", { key = "title", role = role("name"), text = "Needs you" }),
-		ui.node("col", { key = "cards", role = role("cards") }, { grid("grid", columns, cards) }),
+		columns("cards", cards),
 	})
 end
 
@@ -259,7 +261,7 @@ local function notice(key: string, title: string, detail: string?): Node
 	})
 end
 
-local function page(state: types.State, board: types.Board, columns: number): { Node }
+local function page(state: types.State, board: types.Board): { Node }
 	local blocks: { Node } = {}
 	if state.error ~= nil then
 		table.insert(blocks, notice("stale", "This board stopped updating", state.error))
@@ -267,7 +269,7 @@ local function page(state: types.State, board: types.Board, columns: number): { 
 	if #board.epics == 0 and #board.other_prs == 0 then
 		table.insert(blocks, ui.node("empty", { key = "none", icon = "agent", title = "No chats running" }))
 	end
-	local needs = needs_section(board, columns)
+	local needs = needs_section(board)
 	if needs ~= nil then
 		table.insert(blocks, needs)
 	end
@@ -278,17 +280,17 @@ local function page(state: types.State, board: types.Board, columns: number): { 
 	for _, block in other_prs(board) do
 		table.insert(groups, block)
 	end
-	table.insert(blocks, ui.node("col", { key = "epics", role = role("epics") }, { grid("grid", columns, groups) }))
+	table.insert(blocks, columns("epics", groups))
 	if board.prs_error ~= nil then
 		table.insert(blocks, notice("prs", board.prs_error))
 	end
 	return blocks
 end
 
-return function(state: types.State, cx: BlockCx): BlockView
+return function(state: types.State): BlockView
 	local blocks: { Node }
 	if state.board ~= nil then
-		blocks = page(state, state.board, math.clamp(cx.cols // COLUMN_CELLS, 1, MAX_COLUMNS))
+		blocks = page(state, state.board)
 	elseif state.error ~= nil then
 		blocks = { ui.node("empty", { key = "error", tone = "error", title = "Can't read your chats", text = state.error }) }
 	else
