@@ -65,6 +65,13 @@ rest are under **Other pull requests**. Tap a chat to open it or a pull request
 to see it on GitHub. A chat opens through a `tern://omp` link that names the
 machine by its hostname, so connect to it in Tern under that name.
 
+**Start lead** opens a chat in that folder with the [lead skill](shared/skills/lead/SKILL.md).
+A lead reads the epic, asks you one decision at a time in a form with its
+recommendation already picked, and builds through its own subagents. The board
+shows it as **Lead** with its open tasks, five at most, read from its todo list.
+Pick **Not now** in a form to skip a question. **Cancel** stops the lead until
+you write to it again. Close the chat to end the lead and drop its list.
+
 Nothing on the board is written by hand or by an agent. It reads the omp logs
 every 5 seconds and GitHub every minute, so a closed chat or a merged pull
 request disappears by itself.
