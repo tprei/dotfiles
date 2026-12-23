@@ -144,7 +144,7 @@ const AGENT_TIERS: Record<string, RegExp[]> = {
 	"technical-architect": TIERS.plan,
 	strategist: TIERS.strategy,
 	"ui-designer": TOP,
-	"ui-implementer": MIDDLE,
+	"ui-implementer": TOP,
 	task: MIDDLE,
 	worker: MIDDLE,
 };
