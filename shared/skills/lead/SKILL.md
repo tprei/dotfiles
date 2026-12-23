@@ -51,6 +51,7 @@ Ask what comes next only when one task or none is open.
 - Brief with the goal, the user's decisions in their words, exact paths, the smallest change that meets it, and the command that proves it works. Tell the builder to hand questions back to you. Answer them yourself, or make one the next topic.
 - When a builder reports, read the diff and run its check yourself. For anything beyond a small change, have another agent try to break it. Then open the pull request and get its checks green.
 - Ask before you merge, as a topic: what changes for the user, with a screenshot if they can see it, and your recommendation.
+- Other epics often share this repo. Work only on branches, worktrees, and pull requests that you created, or that the `epic` command lists for this folder. Leave every other one alone, even if it looks finished or abandoned: do not build on it, merge it, delete it, or ask about it. If one blocks a task, say so in the form and let the user decide.
 - The other chats in the folder belong to the user. Do not repeat their work, message them, or close them. If one overlaps with a task, make that the next topic.
 
 ## Wait
