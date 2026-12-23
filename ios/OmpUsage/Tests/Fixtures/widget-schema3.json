@@ -1,0 +1,844 @@
+{
+  "schema": 3,
+  "generated_at_ms": 1797699165261,
+  "lock": {
+    "updated_ms": 1797699160897,
+    "issue": null,
+    "focus": {
+      "provider": "Codex",
+      "window": "7d",
+      "used": 100.0,
+      "state": "exhausted",
+      "heat": 2,
+      "projected": 100.0,
+      "out_ms": null,
+      "reset_ms": 1798141751000
+    },
+    "next": [
+      {
+        "provider": "ZAI",
+        "window": "7d",
+        "used": 100.0,
+        "state": "exhausted",
+        "heat": 2,
+        "projected": 100.0,
+        "out_ms": null,
+        "reset_ms": 1797711277984
+      },
+      {
+        "provider": "Claude",
+        "window": "5h",
+        "used": 66.0,
+        "state": "run_out",
+        "heat": 1,
+        "projected": 100.0,
+        "out_ms": 1797704208548,
+        "reset_ms": 1797707400000
+      }
+    ]
+  },
+  "windows": [
+    {
+      "provider": "openai-codex",
+      "account": "",
+      "label": "7 days",
+      "short": "7d",
+      "used": 100.0,
+      "reset_ms": 1798141751000,
+      "cutoff_ms": null,
+      "window_ms": 604800000,
+      "signal": "hot",
+      "state": "exhausted",
+      "projected": 100.0
+    },
+    {
+      "provider": "zai",
+      "account": "",
+      "label": "Weekly Token Quota",
+      "short": "7d",
+      "used": 100.0,
+      "reset_ms": 1797711277984,
+      "cutoff_ms": null,
+      "window_ms": 604800000,
+      "signal": "hot",
+      "state": "exhausted",
+      "projected": 100.0
+    },
+    {
+      "provider": "anthropic",
+      "account": "",
+      "label": "Claude 5 Hour",
+      "short": "5h",
+      "used": 66.0,
+      "reset_ms": 1797707400000,
+      "cutoff_ms": 1797704208548,
+      "window_ms": 18000000,
+      "signal": "hot",
+      "state": "run_out",
+      "projected": 100.0
+    },
+    {
+      "provider": "anthropic",
+      "account": "",
+      "label": "Claude 7 Day",
+      "short": "7d",
+      "used": 36.0,
+      "reset_ms": 1797987600000,
+      "cutoff_ms": 1797771042701,
+      "window_ms": 604800000,
+      "signal": "hot",
+      "state": "run_out",
+      "projected": 100.0
+    },
+    {
+      "provider": "anthropic",
+      "account": "",
+      "label": "Claude 7 Day (Fable)",
+      "short": "Fable 7d",
+      "used": 10.0,
+      "reset_ms": 1797987600000,
+      "cutoff_ms": 1797800242911,
+      "window_ms": 604800000,
+      "signal": "hot",
+      "state": "run_out",
+      "projected": 100.0
+    },
+    {
+      "provider": "openai-codex",
+      "account": "",
+      "label": "5 hours",
+      "short": "5h",
+      "used": 0.0,
+      "reset_ms": 1797717160000,
+      "cutoff_ms": null,
+      "window_ms": 18000000,
+      "signal": "hot",
+      "state": "gated",
+      "projected": 0.0
+    },
+    {
+      "provider": "zai",
+      "account": "",
+      "label": "Zread Quota (Monthly)",
+      "short": "Zread 1mo",
+      "used": 1.0,
+      "reset_ms": 1798488877999,
+      "cutoff_ms": null,
+      "window_ms": 2592000000,
+      "signal": "opportunity",
+      "state": "spare",
+      "projected": 1.0
+    },
+    {
+      "provider": "zai",
+      "account": "",
+      "label": "5 Hours Token Quota",
+      "short": "5h",
+      "used": 0.0,
+      "reset_ms": null,
+      "cutoff_ms": null,
+      "window_ms": 18000000,
+      "signal": "normal",
+      "state": "unknown",
+      "projected": null
+    },
+    {
+      "provider": "google-antigravity",
+      "account": "",
+      "label": "Tokens",
+      "short": "tokens",
+      "used": null,
+      "reset_ms": null,
+      "cutoff_ms": null,
+      "window_ms": null,
+      "signal": "normal",
+      "state": "unknown",
+      "projected": null
+    },
+    {
+      "provider": "opencode-go",
+      "account": "",
+      "label": "Tokens",
+      "short": "tokens",
+      "used": null,
+      "reset_ms": null,
+      "cutoff_ms": null,
+      "window_ms": null,
+      "signal": "normal",
+      "state": "unknown",
+      "projected": null
+    },
+    {
+      "provider": "codex",
+      "account": "",
+      "label": "Tokens",
+      "short": "tokens",
+      "used": null,
+      "reset_ms": null,
+      "cutoff_ms": null,
+      "window_ms": null,
+      "signal": "normal",
+      "state": "unknown",
+      "projected": null
+    }
+  ],
+  "recent": [
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797697733445,
+      "tokens": 5604541
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797697518720,
+      "tokens": 2546279
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797697469176,
+      "tokens": 677
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797697468232,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797697359555,
+      "tokens": 1352433
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797697027896,
+      "tokens": 1028525
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797696544289,
+      "tokens": 2610270
+    },
+    {
+      "provider": "opencode-go",
+      "model": "jev-1.13-free",
+      "project": "dotfiles",
+      "at_ms": 1797696340354,
+      "tokens": 16588
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797696322476,
+      "tokens": 2506087
+    },
+    {
+      "provider": "opencode-go",
+      "model": "jev-1.13-free",
+      "project": "dotfiles",
+      "at_ms": 1797696236004,
+      "tokens": 16012
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "dotfiles",
+      "at_ms": 1797696210120,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797695303721,
+      "tokens": 2027047
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "dotfiles",
+      "at_ms": 1797695200386,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797695135026,
+      "tokens": 9844438
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797695079129,
+      "tokens": 741000
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "dotfiles",
+      "at_ms": 1797695063423,
+      "tokens": 0
+    },
+    {
+      "provider": "opencode-go",
+      "model": "jev-1.13-free",
+      "project": "dotfiles",
+      "at_ms": 1797695059145,
+      "tokens": 3348
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797694246499,
+      "tokens": 7520136
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797694072923,
+      "tokens": 6153057
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "tmp",
+      "at_ms": 1797693521151,
+      "tokens": 14017933
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "tmp",
+      "at_ms": 1797693298075,
+      "tokens": 6218600
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797693295615,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797693295615,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797693292359,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797693292353,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797693292280,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797693278324,
+      "tokens": 2353030
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797693065843,
+      "tokens": 981523
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797693049335,
+      "tokens": 2281754
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692951479,
+      "tokens": 3231346
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692832011,
+      "tokens": 1378163
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692825807,
+      "tokens": 1232045
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "tmp",
+      "at_ms": 1797692776150,
+      "tokens": 57666
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "tmp",
+      "at_ms": 1797692774807,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692752672,
+      "tokens": 1668676
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692729292,
+      "tokens": 1468234
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692721601,
+      "tokens": 2067379
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692720902,
+      "tokens": 1228089
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692657866,
+      "tokens": 3046671
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692557307,
+      "tokens": 378451
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692511273,
+      "tokens": 891920
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692472532,
+      "tokens": 783778
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692470141,
+      "tokens": 900172
+    },
+    {
+      "provider": "opencode-go",
+      "model": "jev-1.13-free",
+      "project": "dotfiles",
+      "at_ms": 1797692451461,
+      "tokens": 2832
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692434115,
+      "tokens": 1525723
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "dotfiles",
+      "at_ms": 1797692434103,
+      "tokens": 1307389
+    },
+    {
+      "provider": "opencode-go",
+      "model": "jev-1.13-free",
+      "project": "dotfiles",
+      "at_ms": 1797692366453,
+      "tokens": 1321
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "dotfiles",
+      "at_ms": 1797692309373,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "tmp",
+      "at_ms": 1797692281704,
+      "tokens": 8885845
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "dotfiles",
+      "at_ms": 1797692272030,
+      "tokens": 0
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "project": "tmp",
+      "at_ms": 1797692211618,
+      "tokens": 8034180
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "project": "tmp",
+      "at_ms": 1797692158670,
+      "tokens": 167726
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797692076993,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797692074753,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797692074744,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797692067368,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797692065065,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3-flash",
+      "project": "dotfiles",
+      "at_ms": 1797692065058,
+      "tokens": 0
+    },
+    {
+      "provider": "zai",
+      "model": "glm-5.3",
+      "project": "dotfiles",
+      "at_ms": 1797692054062,
+      "tokens": 0
+    },
+    {
+      "provider": "openai-codex",
+      "model": "gpt-6.2-sol",
+      "project": "tmp",
+      "at_ms": 1797692052420,
+      "tokens": 0
+    }
+  ],
+  "usage": {
+    "end_ms": 1797699600000,
+    "hour_ms": 3600000,
+    "hours": 24,
+    "total": {
+      "tokens": 572178485,
+      "estimated_usd": 291.1844,
+      "tokens_by_hour": [
+        33311296,
+        0,
+        1156918,
+        12637795,
+        99137682,
+        46920407,
+        57116791,
+        0,
+        76590240,
+        15905745,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        21664624,
+        55253738,
+        20837370,
+        14363575,
+        19254932,
+        61928588,
+        28732593,
+        7366191
+      ],
+      "usd_by_hour": [
+        11.2973,
+        0.0,
+        1.3099,
+        5.1544,
+        44.7141,
+        25.3566,
+        32.3351,
+        0.0,
+        50.4082,
+        6.0075,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        16.8006,
+        23.7985,
+        7.8421,
+        3.7131,
+        8.3267,
+        39.1054,
+        11.6103,
+        3.4045
+      ]
+    },
+    "providers": [
+      {
+        "provider": "anthropic",
+        "tokens": 525699765,
+        "estimated_usd": 282.9658,
+        "unpriced_tokens": 0,
+        "tokens_by_hour": [
+          26230779,
+          0,
+          1156918,
+          12627861,
+          72176557,
+          35408618,
+          57115699,
+          0,
+          76590240,
+          15114136,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          21565931,
+          55253738,
+          20837370,
+          14363575,
+          19254932,
+          61925206,
+          28713756,
+          7364449
+        ],
+        "usd_by_hour": [
+          9.6756,
+          0.0,
+          1.3099,
+          5.1544,
+          40.5329,
+          23.5122,
+          32.3351,
+          0.0,
+          50.4082,
+          5.5193,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          16.7175,
+          23.7985,
+          7.8421,
+          3.7131,
+          8.3267,
+          39.1054,
+          11.6103,
+          3.4045
+        ]
+      },
+      {
+        "provider": "openai-codex",
+        "tokens": 46441058,
+        "estimated_usd": 8.2186,
+        "unpriced_tokens": 2091241,
+        "tokens_by_hour": [
+          7080517,
+          0,
+          0,
+          0,
+          26961125,
+          11509114,
+          0,
+          0,
+          0,
+          791609,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          98693,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "usd_by_hour": [
+          1.6217,
+          0.0,
+          0.0,
+          0.0,
+          4.1813,
+          1.8443,
+          0.0,
+          0.0,
+          0.0,
+          0.4882,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0831,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "provider": "opencode-go",
+        "tokens": 37662,
+        "estimated_usd": 0.0,
+        "unpriced_tokens": 37662,
+        "tokens_by_hour": [
+          0,
+          0,
+          0,
+          9934,
+          0,
+          2675,
+          1092,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3382,
+          18837,
+          1742
+        ],
+        "usd_by_hour": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    ]
+  }
+}

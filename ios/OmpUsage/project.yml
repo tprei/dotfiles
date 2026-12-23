@@ -1,0 +1,94 @@
+name: OmpUsage
+options:
+  bundleIdPrefix: dev.thiago
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 8US7VM64V3
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  Feed:
+    path: Feed
+targets:
+  OmpUsage:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: Feed
+        product: Feed
+      - target: OmpUsageWidgets
+        embed: true
+    info:
+      path: Config/OmpUsage-Info.plist
+      properties:
+        CFBundleDisplayName: OMP Usage
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+    entitlements:
+      path: Config/OmpUsage.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.thiago.ompusage
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.thiago.ompusage
+        GENERATE_INFOPLIST_FILE: NO
+  OmpUsageWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+    dependencies:
+      - package: Feed
+        product: Feed
+    info:
+      path: Config/OmpUsageWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: OMP Usage
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/OmpUsageWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.thiago.ompusage
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.thiago.ompusage.widgets
+        GENERATE_INFOPLIST_FILE: NO
+  OmpUsageTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+        excludes:
+          - Fixtures/**
+      - path: Tests/Fixtures
+        buildPhase: resources
+    dependencies:
+      - package: Feed
+        product: Feed
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.thiago.ompusage.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OmpUsage:
+    build:
+      targets:
+        OmpUsage: all
+        OmpUsageWidgets: all
+        OmpUsageTests: [test]
+    test:
+      targets:
+        - OmpUsageTests
