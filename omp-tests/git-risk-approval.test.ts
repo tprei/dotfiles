@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import type { ExtensionApprovalAnswer, ExtensionApprovalPrompt } from "@oh-my-pi/pi-coding-agent";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { ExtensionAPI, ExtensionApprovalAnswer, ExtensionApprovalPrompt } from "@oh-my-pi/pi-coding-agent";
 import * as parser from "@oh-my-pi/pi-natives";
-import { approveGitRisk, bashGitRisk, gitRisk } from "../omp/.omp/agent/extensions/git-risk-approval";
+import { approveGitRisk, bashGitRisk, gitRisk, registerGitRiskApproval } from "../omp/.omp/agent/extensions/git-risk-approval";
 
 type Risk = Parameters<typeof approveGitRisk>[0];
+type Approve = NonNullable<Parameters<typeof approveGitRisk>[3]>;
 
 const skipHooksOnly: Risk = { skipHooks: true, forcePush: false };
 const forcePushOnly: Risk = { skipHooks: false, forcePush: true };
@@ -21,6 +22,33 @@ function approver(...answers: ExtensionApprovalAnswer[]) {
 		return answer;
 	};
 	return { approve, prompts };
+}
+
+type Entry = { customType: string; data: unknown };
+type ToolCallHandler = (
+	event: { toolName: string; toolCallId: string; input: { command: string } },
+	ctx: { cwd: string; hasUI: boolean; ui: { approve?: Approve } },
+) => Promise<unknown>;
+
+async function toolCall(ui: { approve?: Approve }, hasUI = true, failing = false) {
+	const entries: Entry[] = [];
+	const warnings: string[] = [];
+	const handlers: ToolCallHandler[] = [];
+	const pi = {
+		on: (_event: string, handler: ToolCallHandler) => {
+			handlers.push(handler);
+		},
+		appendEntry: (customType: string, data: unknown) => {
+			if (failing) throw new Error("writer is frozen");
+			entries.push({ customType, data });
+		},
+		logger: { warn: (text: string) => warnings.push(text) },
+	};
+	registerGitRiskApproval(pi as unknown as ExtensionAPI, parser);
+	const [handler] = handlers;
+	if (handler === undefined) throw new Error("no tool_call handler registered");
+	const result = await handler({ toolName: "bash", toolCallId: "call-1", input: { command } }, { cwd, hasUI, ui });
+	return { result, entries, warnings };
 }
 
 test("flags hook skips on commit and push", () => {
@@ -158,4 +186,69 @@ test("shows the full command and cwd and offers only once and deny", async () =>
 	await approveGitRisk(forcePushOnly, command, cwd, asked.approve);
 	expect(asked.prompts).toEqual([{ full: expect.stringContaining(command), compact: expect.any(String) }]);
 	expect(asked.prompts[0]?.full).toContain(cwd);
+});
+
+describe("approval journal", () => {
+	const action = "Force-push without a lease";
+	const requested = {
+		customType: "tool_approval_requested",
+		data: { toolCallId: "call-1", toolName: "bash", approvalMode: "always-ask", reason: action, requestedAt: "2026-06-01T12:00:00.000Z" },
+	};
+
+	beforeEach(() => setSystemTime(new Date("2026-06-01T12:00:00.000Z")));
+	afterEach(() => setSystemTime());
+
+	test("requests before the dialog opens and resolves after it answers", async () => {
+		const { result, entries } = await toolCall({
+			approve: async () => {
+				setSystemTime(new Date("2026-06-01T12:00:05.000Z"));
+				return "once";
+			},
+		});
+		expect(result).toBeUndefined();
+		expect(entries).toEqual([
+			requested,
+			{ customType: "tool_approval_resolved", data: { toolCallId: "call-1", toolName: "bash", approved: true, reason: action, by: "local", resolvedAt: "2026-06-01T12:00:05.000Z" } },
+		]);
+	});
+
+	test("records a denial as not approved", async () => {
+		const { result, entries } = await toolCall(approver("deny"));
+		expect(result).toEqual(blocked);
+		expect(entries).toEqual([
+			requested,
+			{ customType: "tool_approval_resolved", data: { toolCallId: "call-1", toolName: "bash", approved: false, reason: action, by: "local", resolvedAt: "2026-06-01T12:00:00.000Z" } },
+		]);
+	});
+
+	test("records a dialog that throws as not approved", async () => {
+		const { result, entries } = await toolCall({
+			approve: async () => {
+				throw new Error("dialog failed");
+			},
+		});
+		expect(result).toEqual(blocked);
+		expect(entries).toEqual([
+			requested,
+			{ customType: "tool_approval_resolved", data: { toolCallId: "call-1", toolName: "bash", approved: false, reason: action, by: "local", resolvedAt: "2026-06-01T12:00:00.000Z" } },
+		]);
+	});
+
+	test("a journal that cannot be written changes no answer", async () => {
+		const allowed = await toolCall(approver("once"), true, true);
+		expect(allowed.result).toBeUndefined();
+		expect(allowed.warnings).toEqual([
+			"git-risk-approval: could not write tool_approval_requested",
+			"git-risk-approval: could not write tool_approval_resolved",
+		]);
+		expect((await toolCall(approver("deny"), true, true)).result).toEqual(blocked);
+	});
+
+	test("records nothing when no dialog is available", async () => {
+		const asked = approver("once");
+		const { result, entries } = await toolCall(asked, false);
+		expect(result).toEqual(blocked);
+		expect(asked.prompts).toEqual([]);
+		expect(entries).toEqual([]);
+	});
 });

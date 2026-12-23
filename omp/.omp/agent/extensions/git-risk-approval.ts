@@ -93,7 +93,7 @@ export function gitRisk(argv: readonly string[]): GitRisk | undefined {
 	if (skipHooks || forcePush) return { skipHooks, forcePush };
 }
 
-export async function approveGitRisk(risk: GitRisk, command: string, cwd: string, approve: Approve | undefined): Promise<Block | undefined> {
+function describeRisk(risk: GitRisk): { action: string; alternative: string } {
 	let action = "Force-push without a lease";
 	let alternative = "Use --force-with-lease for a branch you own.";
 	if (risk.skipHooks) {
@@ -104,6 +104,11 @@ export async function approveGitRisk(risk: GitRisk, command: string, cwd: string
 			alternative += " Use --force-with-lease for a branch you own.";
 		}
 	}
+	return { action, alternative };
+}
+
+export async function approveGitRisk(risk: GitRisk, command: string, cwd: string, approve: Approve | undefined): Promise<Block | undefined> {
+	const { action, alternative } = describeRisk(risk);
 	const reason = `Git approval required: ${action}. ${alternative}`;
 	if (approve === undefined) return { block: true, reason: `${reason} This session has no approval dialog.` };
 	try {
@@ -114,6 +119,27 @@ export async function approveGitRisk(risk: GitRisk, command: string, cwd: string
 		return { block: true, reason: `${reason} The approval dialog did not complete.` };
 	}
 	return { block: true, reason };
+}
+
+function recordApproval(pi: ExtensionAPI, toolCallId: string, reason: string, approve: Approve): Approve {
+	const append = (customType: string, data: Record<string, unknown>): void => {
+		try {
+			pi.appendEntry(customType, { toolCallId, toolName: "bash", reason, ...data });
+		} catch (error) {
+			pi.logger.warn(`git-risk-approval: could not write ${customType}`, { error });
+		}
+	};
+	return async (prompt) => {
+		append("tool_approval_requested", { approvalMode: "always-ask", requestedAt: new Date().toISOString() });
+		let approved = false;
+		try {
+			const answer = await approve(prompt);
+			approved = answer === "once";
+			return answer;
+		} finally {
+			append("tool_approval_resolved", { approved, by: "local", resolvedAt: new Date().toISOString() });
+		}
+	};
 }
 
 export async function bashGitRisk(command: string, parser: BashParser): Promise<GitRisk | "unparsed" | undefined> {
@@ -153,8 +179,7 @@ export async function bashGitRisk(command: string, parser: BashParser): Promise<
 	if (skipHooks || forcePush) return { skipHooks, forcePush };
 }
 
-export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
-	const parser = await import("@oh-my-pi/pi-natives");
+export function registerGitRiskApproval(pi: ExtensionAPI, parser: BashParser): void {
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash" || typeof event.input.command !== "string") return;
 		const command = event.input.command;
@@ -162,6 +187,11 @@ export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
 		if (risk === "unparsed") return PARSE_BLOCK;
 		if (!risk) return;
 		const approve = ctx.hasUI ? ctx.ui.approve?.bind(ctx.ui) : undefined;
-		return approveGitRisk(risk, command, ctx.cwd, approve);
+		const recorded = approve && recordApproval(pi, event.toolCallId, describeRisk(risk).action, approve);
+		return approveGitRisk(risk, command, ctx.cwd, recorded);
 	});
+}
+
+export default async function gitRiskApproval(pi: ExtensionAPI): Promise<void> {
+	registerGitRiskApproval(pi, await import("@oh-my-pi/pi-natives"));
 }
