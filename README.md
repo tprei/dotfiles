@@ -27,6 +27,10 @@ update omp. Restart running sessions to pick up the new version.
   [rules](omp/.omp/agent/rules/), and [shared skills](shared/skills/) in this
   checkout. Run `just omp-config-check` after changing the setup, and `just ci`
   or `off run <task>` before opening a pull request.
+- **Models:** Shared agents name a role (`@task`, `@explore`, `@review`), and each
+  profile's `modelRoles` picks the model. Claude Code, Codex, and Pi pin models in
+  their own agent files or settings. `tools/tests/model-routing.test.ts` holds the
+  models each kind of work may use; change it together with a pin.
 - **Tern:** Run `just tern-keys` on the window machine. It links the
   [plugins](tern/), replaces the [keybindings](tern/keys.json), selects Gruvbox
   and sets vertical tabs, which the sidebar takes over, in a 272px column whose

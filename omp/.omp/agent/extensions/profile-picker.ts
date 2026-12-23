@@ -1,31 +1,96 @@
 /**
  * Model-role profile switcher (`/use`, Alt+U).
  *
- * Switches the entire model-role lineup between four provider profiles in one
- * shot. /use or Alt+U lists the profiles (current one marked); `/use <key>` (or
- * a unique prefix) applies it directly; Tab completes keys.
+ * Switches every model role to one provider in one shot, for when another
+ * provider is down or out of quota. /use or Alt+U lists the profiles (current
+ * one marked); `/use <key>` (or a unique prefix) applies it directly; Tab
+ * completes keys.
  *
- * A profile assigns the `plan` role one model and every other built-in role the
- * same "all others" model. The live session model flips to the all-others model.
+ * A profile names one model per kind of work, so coding and exploration stay on
+ * cheap models after a switch. The live session model flips to `think`.
  */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
-const REST_ROLES = ["default", "smol", "slow", "vision", "designer", "commit", "tiny", "task", "advisor"] as const;
+type Work = "think" | "plan" | "design" | "build" | "check" | "explore" | "quick";
+
+const WORK_BY_ROLE = {
+	default: "think",
+	slow: "plan",
+	plan: "plan",
+	strategy: "plan",
+	design: "design",
+	task: "build",
+	advisor: "check",
+	review: "check",
+	explore: "explore",
+	survey: "explore",
+	vision: "quick",
+	commit: "quick",
+	smol: "quick",
+	tiny: "quick",
+} as const satisfies Record<string, Work>;
 
 interface Profile {
 	name: string;
-	plan: string;
-	rest: string;
+	models: Record<Work, string>;
 }
 
 type ProfileKey = "cld" | "glm" | "oc" | "gpt";
 
 const PROFILES: Record<ProfileKey, Profile> = {
-	cld: { name: "Claude (Anthropic)", plan: "anthropic/claude-opus-5-6:xhigh", rest: "anthropic/claude-sonnet-5-6:medium" },
-	glm: { name: "GLM (Z.AI)",        plan: "zai/glm-5.3:max",          rest: "zai/glm-5.3:max"            },
-	oc:  { name: "OpenCode",          plan: "opencode-go/glm-5.3:high", rest: "opencode-go/deepseek-v4-pro:high" },
-	gpt: { name: "Codex (OpenAI)",    plan: "openai-codex/gpt-6.2-sol:high", rest: "openai-codex/gpt-6-luna:medium" },
+	cld: {
+		name: "Claude (Anthropic)",
+		models: {
+			think: "anthropic/claude-opus-5-6:medium",
+			plan: "anthropic/claude-opus-5-6:high",
+			design: "anthropic/claude-opus-5-6:xhigh",
+			build: "anthropic/claude-sonnet-5-6:medium",
+			check: "anthropic/claude-opus-5-6:high",
+			explore: "anthropic/claude-haiku-5-5:high",
+			quick: "anthropic/claude-haiku-5-5:low",
+		},
+	},
+	glm: {
+		name: "GLM (Z.AI)",
+		models: {
+			think: "zai/glm-5.3:max",
+			plan: "zai/glm-5.3:max",
+			design: "zai/glm-5.3:max",
+			build: "zai/glm-5.3-flash:max",
+			check: "zai/glm-5.3:max",
+			explore: "zai/glm-5.3-flash:max",
+			quick: "zai/glm-5.3-flash:max",
+		},
+	},
+	oc: {
+		name: "OpenCode",
+		models: {
+			think: "opencode-go/glm-5.3:high",
+			plan: "opencode-go/glm-5.3:high",
+			design: "opencode-go/glm-5.3:high",
+			build: "opencode-go/deepseek-v4.1-flash:high",
+			check: "opencode-go/glm-5.3:high",
+			explore: "opencode-go/deepseek-v4.1-flash:high",
+			quick: "opencode-go/muse-spark-1.3-contributor:minimal",
+		},
+	},
+	gpt: {
+		name: "Codex (OpenAI)",
+		models: {
+			think: "openai-codex/gpt-6.3-astra:medium",
+			plan: "openai-codex/gpt-6.3-astra:high",
+			design: "openai-codex/gpt-6.3-astra:medium",
+			build: "openai-codex/gpt-6.2-sol:high",
+			check: "openai-codex/gpt-6.3-astra:high",
+			explore: "openai-codex/gpt-6-luna:high",
+			quick: "openai-codex/gpt-6-luna:low",
+		},
+	},
 };
+
+function rolesFor(p: Profile): Record<string, string> {
+	return Object.fromEntries(Object.entries(WORK_BY_ROLE).map(([role, work]) => [role, p.models[work]]));
+}
 
 function isProfileKey(key: string): key is ProfileKey {
 	return Object.hasOwn(PROFILES, key);
@@ -33,45 +98,33 @@ function isProfileKey(key: string): key is ProfileKey {
 
 const PROFILE_KEYS = Object.keys(PROFILES).filter(isProfileKey);
 
-/** One-line model summary — provider prefix stripped so it fits the picker column. */
+/** One-line model summary, provider prefix stripped so it fits the picker column. */
 function summary(p: Profile): string {
-	const planId = p.plan.includes("/") ? p.plan.slice(p.plan.indexOf("/") + 1) : p.plan;
-	const restId = p.rest.includes("/") ? p.rest.slice(p.rest.indexOf("/") + 1) : p.rest;
-	return `plan ${planId} \u00b7 rest ${restId}`;
+	const id = (work: Work) => p.models[work].slice(p.models[work].indexOf("/") + 1);
+	return `think ${id("think")} \u00b7 build ${id("build")} \u00b7 explore ${id("explore")}`;
 }
 
 function currentKey(pi: ExtensionAPI): string | undefined {
 	const s = pi.pi.settings;
-	const planSel = s.getModelRole("plan");
-	if (!planSel) return undefined;
-	for (const [key, p] of Object.entries(PROFILES)) {
-		if (planSel !== p.plan) continue;
-		if (REST_ROLES.some(role => s.getModelRole(role) !== p.rest)) continue;
-		return key;
-	}
-	return undefined;
+	return PROFILE_KEYS.find(key =>
+		Object.entries(rolesFor(PROFILES[key])).every(([role, model]) => s.getModelRole(role) === model),
+	);
 }
 
 async function apply(pi: ExtensionAPI, ctx: ExtensionContext, key: ProfileKey): Promise<void> {
 	const p = PROFILES[key];
-
-	const planModel = ctx.models.resolve(p.plan);
-	const restModel = ctx.models.resolve(p.rest);
-	if (!planModel || !restModel) {
-		ctx.ui.notify(`Profile "${key}" not available — run /setup providers.`, "warning");
+	const missing = [...new Set(Object.values(p.models))].filter(model => !ctx.models.resolve(model));
+	const live = ctx.models.resolve(p.models.think);
+	if (missing.length > 0 || !live) {
+		ctx.ui.notify(`Profile "${key}" can't resolve ${missing.join(", ")}. Run /setup providers.`, "warning");
 		return;
 	}
 
-	const s = pi.pi.settings;
-	const roles: Record<string, string> = { plan: p.plan };
-	for (const role of REST_ROLES) {
-		roles[role] = p.rest;
-	}
-	s.overrideModelRoles(roles);
+	pi.pi.settings.overrideModelRoles(rolesFor(p));
 
-	const ok = await pi.setModel(restModel);
+	const ok = await pi.setModel(live);
 	if (!ok) {
-		ctx.ui.notify(`Switched ${p.name}, but no API key for live default ${p.rest}.`, "warning");
+		ctx.ui.notify(`Switched ${p.name}, but no API key for live default ${p.models.think}.`, "warning");
 		return;
 	}
 	ctx.ui.notify(`Profile: ${key} \u00b7 ${p.name}`);

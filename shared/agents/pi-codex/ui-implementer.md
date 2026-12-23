@@ -2,7 +2,7 @@
 name: ui-implementer
 description: >-
   Mechanical wiring around finished ui-designer components: data fetching,
-  state, routes, forms, prop wiring, types, tests. Cheap model; batch freely,
+  state, routes, forms, prop wiring, types, tests. Batch freely,
   but only after ui-designer delivers, never in the same batch. Never creates,
   restyles, or restructures components or picks colors, spacing, type, or
   layout; reports visual gaps instead.

@@ -8,12 +8,18 @@ theme:
 setupVersion: 2
 modelRoles:
   default: anthropic/claude-opus-5-6:medium
-  task: anthropic/claude-haiku-5-5:max
   slow: anthropic/claude-opus-5-6:xhigh
-  plan: anthropic/claude-opus-5-6:xhigh
-  advisor: openai-codex/gpt-6.2-sol:max
-  commit: anthropic/claude-haiku-5-5:max
-  smol: anthropic/claude-haiku-5-5:max
+  plan: anthropic/claude-opus-5-6:high
+  strategy: openai-codex/gpt-6.3-astra:high
+  design: anthropic/claude-opus-5-6:xhigh
+  advisor: openai-codex/gpt-6.2-sol:high
+  review: openai-codex/gpt-6.2-sol:xhigh
+  task: anthropic/claude-sonnet-5-6:medium
+  explore: anthropic/claude-haiku-5-5:high
+  survey: openai-codex/gpt-6-luna:high
+  vision: anthropic/claude-haiku-5-5:medium
+  commit: anthropic/claude-haiku-5-5:medium
+  smol: anthropic/claude-haiku-5-5:low
   tiny: anthropic/claude-haiku-5-5:low
 defaultThinkingLevel: auto
 task:
@@ -25,16 +31,9 @@ task:
     - scout
     - sonic
   agentModelOverrides:
-    task: anthropic/claude-haiku-5-5:max
-    explorer: anthropic/claude-opus-5-6:medium
-    reader: anthropic/claude-haiku-5-5:max
-    technical-architect: anthropic/claude-opus-5-6:xhigh
-    reviewer: openai-codex/gpt-6.2-sol:max
-    enemy: openai-codex/gpt-6.2-sol:max
-    adversary: openai-codex/gpt-6.2-sol:max
-    surveyor: openai-codex/gpt-6.2-sol:xhigh
-    strategist: openai-codex/gpt-6.2-sol:xhigh
-    git-commit-specialist: anthropic/claude-haiku-5-5:max
+    reviewer: "@review"
+    security-reviewer: "@review"
+  capEffortAtParent: false
 dev:
   autoqa: false
 checkpoint:
@@ -44,17 +43,39 @@ tui:
 retry:
   modelFallback: true
   fallbackChains:
-    anthropic/claude-opus-5-6:
+    default:
+      - openai-codex/gpt-6.3-astra:medium
       - openai-codex/gpt-6.2-sol:xhigh
-      - anthropic/claude-sonnet-5-6:xhigh
-    anthropic/claude-sonnet-5-6:
+    slow:
+      - openai-codex/gpt-6.3-astra:high
       - openai-codex/gpt-6.2-sol:xhigh
-    anthropic/claude-haiku-5-5:
-      - zai/glm-5.3-flash:max
-    openai-codex/gpt-6.2-sol:
+    plan:
+      - openai-codex/gpt-6.3-astra:high
+      - openai-codex/gpt-6.2-sol:xhigh
+    strategy:
       - anthropic/claude-opus-5-6:high
-    zai/glm-5.3:
-      - anthropic/claude-haiku-5-5:max
+    design:
+      - anthropic/claude-fable-5-2:high
+      - openai-codex/gpt-6.3-astra:medium
+    advisor:
+      - anthropic/claude-opus-5-6:medium
+    review:
+      - anthropic/claude-opus-5-6:high
+    task:
+      - openai-codex/gpt-6.2-sol:high
+      - anthropic/claude-opus-5-6:low
+    explore:
+      - openai-codex/gpt-6-luna:high
+    survey:
+      - anthropic/claude-haiku-5-5:high
+    vision:
+      - openai-codex/gpt-6-luna:medium
+    commit:
+      - openai-codex/gpt-6-luna:medium
+    smol:
+      - openai-codex/gpt-6-luna:low
+    tiny:
+      - openai-codex/gpt-6-luna:low
   maxDelayMs: 0
 composer:
   shape: band

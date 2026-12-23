@@ -142,8 +142,8 @@ link_shared_definitions() {
   local agents_source="$dotfiles_dir/shared/agents/pi-codex"
   local skills_source="$dotfiles_dir/shared/skills"
   local agent_name base agent_dir
-  local -a omp_agent_names=(enemy explorer git-commit-specialist strategist surveyor technical-architect)
-  local -a pi_agent_names=(enemy explorer git-commit-specialist technical-architect)
+  local -a omp_agent_names=(enemy explorer git-commit-specialist reader strategist surveyor technical-architect ui-designer ui-implementer)
+  local -a pi_agent_names=(enemy explorer git-commit-specialist reader strategist surveyor technical-architect ui-designer ui-implementer)
   local -a omp_bases=("$HOME/.omp/agent")
 
   [[ -d "$agents_source" ]] || return 0
