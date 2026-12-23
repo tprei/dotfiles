@@ -85,6 +85,7 @@ retry:
     tiny:
       - openai-codex/gpt-6-luna:low
   maxRetries: 20
+  fallbackOn: usage-limit
 hideThinkingBlock: true
 composer:
   shape: box
