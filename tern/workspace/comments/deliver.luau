@@ -4,10 +4,13 @@ local pick = require("../pick")
 
 export type Receiver = "omp" | "program"
 export type Done = (cx: WindowCx, ids: { [string]: boolean }) -> ()
+type Prompt = { text: string?, menu: boolean }
 
-local PASTE_CONFIRM_MS = 500
+local PASTE_CHECK_MS = 100
+local PASTE_CHECKS = 30
 local DOCK_NODES = 5000
 local DOCK_CHARS = 64000
+local MENU_ROLE = "omp.hook-select.title"
 local TRANSCRIPT_MESSAGES = 200
 local MIN_MATCH_CHARS = 12
 local AGENT_PROGRAMS: { [string]: boolean } = {
@@ -33,6 +36,8 @@ local SHELLS: { [string]: boolean } = {
 }
 
 local deliver = {}
+
+local pasting: { [number]: boolean } = {}
 
 local function program_name(command: string?): string
 	local word = string.match(command or "", "^%s*(%S+)") or ""
@@ -134,7 +139,7 @@ function deliver.choose(cx: WindowCx, tab: number?, chosen: (cx: WindowCx, pane:
 	end)
 end
 
-function deliver.format(comments: { store.Comment }): string
+local function blocks_of(comments: { store.Comment }): { string }
 	local blocks: { string } = {}
 	for index, comment in comments do
 		local marker = tostring(index) .. ". "
@@ -144,9 +149,19 @@ function deliver.format(comments: { store.Comment }): string
 			quoted[#quoted + 1] = "> " .. line
 		end
 		local note = string.gsub(comment.note, "\n", "\n" .. indent)
-		blocks[#blocks + 1] = marker .. table.concat(quoted, "\n" .. indent) .. "\n\n" .. indent .. note
+		local block = marker .. table.concat(quoted, "\n" .. indent) .. "\n\n" .. indent .. note
+		blocks[#blocks + 1] = (string.gsub(block, "[^%C\n\t]", ""))
 	end
-	return (string.gsub(table.concat(blocks, "\n\n"), "[^%C\n\t]", ""))
+	return blocks
+end
+
+local function pastes_of(comments: { store.Comment }): string
+	local blocks = blocks_of(comments)
+	local pastes: { string } = {}
+	for at, block in blocks do
+		pastes[at] = "\27[200~" .. block .. (if at < #blocks then "\n\n" else "") .. "\27[201~"
+	end
+	return table.concat(pastes)
 end
 
 local function normalize(text: string): string
@@ -190,18 +205,32 @@ local function unmatched(cx: WindowCx, target: number, comments: { store.Comment
 	return false
 end
 
-local function editor_has(node: TspNode, text: string): boolean
-	if node.k == "editor" and node.p and type(node.p.text) == "string" then
-		return string.find(node.p.text, text, 1, true) ~= nil
-	end
-	if node.c then
-		for _, child in node.c do
-			if editor_has(child, text) then
-				return true
-			end
+local function read_prompt(node: TspNode, prompt: Prompt)
+	local props = node.p
+	if props ~= nil then
+		if props.role == MENU_ROLE then
+			prompt.menu = true
+		elseif node.k == "editor" and prompt.text == nil and type(props.text) == "string" then
+			prompt.text = props.text
 		end
 	end
-	return false
+	local children = node.c
+	if children ~= nil then
+		for _, child in children do
+			read_prompt(child, prompt)
+		end
+	end
+end
+
+local function prompt_of(cx: WindowCx, pane: number): Prompt
+	local prompt: Prompt = { text = nil, menu = false }
+	if cx.session:pane(pane) ~= nil then
+		local dock = cx.session:surface(pane, { root = "dock", nodes = DOCK_NODES, max_chars = DOCK_CHARS })
+		if type(dock) == "table" and dock.main then
+			read_prompt(dock.main, prompt)
+		end
+	end
+	return prompt
 end
 
 local function ids_of(comments: { store.Comment }): { [string]: boolean }
@@ -212,50 +241,68 @@ local function ids_of(comments: { store.Comment }): { [string]: boolean }
 	return ids
 end
 
+local function paste_to_chat(cx: WindowCx, pane: number, comments: { store.Comment }, done: Done)
+	local before = prompt_of(cx, pane).text
+	if before == nil then
+		cx:toast("error", "Can't see this chat's prompt", "Comments kept")
+		return
+	end
+	pasting[pane] = true
+	cx:run(pane, pastes_of(comments))
+	local function check(next_cx: WindowCx?, left: number)
+		if next_cx == nil then
+			pasting[pane] = nil
+			return
+		end
+		local prompt = prompt_of(next_cx, pane)
+		local now = prompt.text
+		if now ~= nil and #now > #before then
+			pasting[pane] = nil
+			done(next_cx, ids_of(comments))
+			next_cx:toast("success", "Pasted " .. store.count_text(#comments))
+		elseif not prompt.menu and (now == nil or left == 0) then
+			pasting[pane] = nil
+			next_cx:toast("info", "Couldn't confirm the paste", "Comments kept. Check the prompt before you send them again.")
+		else
+			tern.timer(PASTE_CHECK_MS, function(later: WindowCx?)
+				check(later, if prompt.menu then PASTE_CHECKS else left - 1)
+			end)
+		end
+	end
+	check(cx, PASTE_CHECKS)
+end
+
 local function to_chat(cx: WindowCx, pane: number, comments: { store.Comment }, send: boolean, done: Done)
 	local info = cx.session:pane(pane)
 	if info == nil or cx.session:focused() ~= pane or not deliver.is_omp(cx, info) then
 		cx:toast("error", "Target changed", "Comments kept. Focus the chat and try again.")
 		return
 	end
-	local text = deliver.format(comments)
-	local count = store.count_text(#comments)
-	if send then
-		local status = cx.agents:try_ask(pane, text).status
-		if status == "accepted" then
-			done(cx, ids_of(comments))
-			cx:toast("success", "Sent " .. count)
-		elseif status == "queued" then
-			done(cx, ids_of(comments))
-			cx:toast("info", "Queued " .. count, "The chat sends them when it is ready")
-		elseif status == "busy" then
-			cx:toast("error", "Comments kept", "That chat already has a prompt waiting")
-		else
-			cx:toast("error", "Comments kept", "That chat has ended")
-		end
+	if pasting[pane] then
+		cx:toast("info", "Still pasting", "Finish the paste in the prompt first")
 		return
 	end
-	cx:copy(text)
-	cx:action("paste")
-	tern.timer(PASTE_CONFIRM_MS, function(next_cx: WindowCx?)
-		if next_cx == nil then
-			return
-		end
-		local current = next_cx.session:pane(pane)
-		if current and deliver.is_omp(next_cx, current) then
-			local dock = next_cx.session:surface(pane, { root = "dock", nodes = DOCK_NODES, max_chars = DOCK_CHARS })
-			if type(dock) == "table" and dock.main and editor_has(dock.main, text) then
-				done(next_cx, ids_of(comments))
-				next_cx:toast("success", "Pasted " .. count)
-				return
-			end
-		end
-		next_cx:toast("info", "Couldn't confirm the paste", "Comments kept. Check the prompt.")
-	end)
+	if not send then
+		paste_to_chat(cx, pane, comments, done)
+		return
+	end
+	local count = store.count_text(#comments)
+	local status = cx.agents:try_ask(pane, table.concat(blocks_of(comments), "\n\n")).status
+	if status == "accepted" then
+		done(cx, ids_of(comments))
+		cx:toast("success", "Sent " .. count)
+	elseif status == "queued" then
+		done(cx, ids_of(comments))
+		cx:toast("info", "Queued " .. count, "The chat sends them when it is ready")
+	elseif status == "busy" then
+		cx:toast("error", "Comments kept", "That chat already has a prompt waiting")
+	else
+		cx:toast("error", "Comments kept", "That chat has ended")
+	end
 end
 
 local function to_program(cx: WindowCx, pane: number, comments: { store.Comment }, send: boolean, done: Done)
-	cx:run(pane, "\27[200~" .. deliver.format(comments) .. "\27[201~" .. (if send then "\r" else ""))
+	cx:run(pane, pastes_of(comments) .. (if send then "\r" else ""))
 	done(cx, ids_of(comments))
 	cx:toast("success", (if send then "Sent " else "Pasted ") .. store.count_text(#comments))
 end
