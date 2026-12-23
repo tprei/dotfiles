@@ -2,14 +2,19 @@
 local ui = tern.ui
 
 type Line = { sign: string, old: number?, new: number?, text: string }
+type Kind = "code" | "config" | "test" | "docs" | "generated"
+type Hunk = { at: number, trivial: boolean }
 type File = {
 	path: string, status: string, added: number, removed: number, digest: string,
-	lang: string?, lines: { Line }, hunks: { number },
+	lang: string?, kind: Kind, important: boolean, lines: { Line }, hunks: { Hunk },
 }
+type Omitted = { kind: Kind, count: number }
 type State = {
 	cwd: string, origin: number, title: string,
 	base: string, branch: string,
-	files: { File }, file: number, line: number, anchor: number?, top: number, page: number,
+	files: { File }, mode: "important" | "all", shown: { File }, omitted: { Omitted },
+	file: number, rows: { Line }, jumps: { number },
+	line: number, anchor: number?, top: number, page: number,
 	reviewed: { [string]: string },
 	marks: { [string]: number },
 	status: "loading" | "ready" | "clean" | "error", error: string?,
@@ -19,6 +24,13 @@ type Runs = { Span | string }
 type Decor = { from: number, to: number, s: string }
 
 local RAIL_MIN_COLS = 70
+local KIND_LABELS: { [Kind]: { string } } = {
+	code = { "code", "code" },
+	config = { "config", "config" },
+	test = { "test", "tests" },
+	docs = { "doc", "docs" },
+	generated = { "generated", "generated" },
+}
 local FILES_ID = "main.review.files.list."
 local PATH_ESCAPES = { ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -43,6 +55,18 @@ end
 
 local function pending(count: number): string
 	return string.format(if count == 1 then "%d pending comment" else "%d pending comments", count)
+end
+
+local function summary(state: State): string
+	if #state.omitted == 0 then
+		return `{#state.shown} of {#state.files} files`
+	end
+	local parts: { string } = {}
+	for _, omitted in state.omitted do
+		local label = KIND_LABELS[omitted.kind][if omitted.count == 1 then 1 else 2]
+		parts[#parts + 1] = `{omitted.count} {label}`
+	end
+	return `{#state.shown} of {#state.files} files · left out {table.concat(parts, ", ")}`
 end
 
 local function fileMark(file: File, state: State): (string, string, string)
@@ -92,8 +116,8 @@ end
 local function fileRail(state: State, cx: BlockCx, comments: { [string]: number }, changed: boolean): Node
 	local cols = math.clamp(math.floor(cx.cols * 0.39), 28, 44)
 	local width = string.format("%dch", cols)
-	local items = table.create(#state.files) :: { Node }
-	for i, file in state.files do
+	local items = table.create(#state.shown) :: { Node }
+	for i, file in state.shown do
 		local mark, tone, review = fileMark(file, state)
 		local count = comments[file.path] or 0
 		local countText = if count > 0 then tostring(count) .. "c " else ""
@@ -118,7 +142,7 @@ local function fileRail(state: State, cx: BlockCx, comments: { [string]: number 
 		ui.node("list", {
 			key = "list",
 			aria = "Changed files",
-			selected = FILES_ID .. state.files[state.file].path,
+			selected = FILES_ID .. state.shown[state.file].path,
 			max = { lines = math.max(1, math.floor(math.min(state.page, cx.rows - 6) * 0.72)) },
 		}, items),
 	})
@@ -127,13 +151,13 @@ end
 local function fileHeader(state: State, file: File, path: string, comments: number, cx: BlockCx): Node
 	if cx.cols >= RAIL_MIN_COLS then
 		local hunk = 0
-		for i, row in file.hunks do
+		for i, row in state.jumps do
 			if row > state.line then
 				break
 			end
 			hunk = i
 		end
-		local label = if hunk > 0 then string.format("Hunk %d of %d", hunk, #file.hunks) else ""
+		local label = if hunk > 0 then string.format("Hunk %d of %d", hunk, #state.jumps) else ""
 		return headerRow("file", { ui.span(path, "path strong") }, { ui.span(label, "muted mono") }, path)
 	end
 
@@ -146,7 +170,7 @@ local function fileHeader(state: State, file: File, path: string, comments: numb
 		table.insert(detail, ui.span("  " .. (if cx.cols >= 55 then review else mark), tone))
 	end
 	return headerRow("file", {
-		ui.span(string.format("%d/%d %s  ", state.file, #state.files, file.status), "muted mono"),
+		ui.span(string.format("%d/%d %s  ", state.file, #state.shown, file.status), "muted mono"),
 		ui.span(path, "path strong"),
 	}, detail, fileDescription(file, path, review, comments))
 end
@@ -163,7 +187,7 @@ local function utf16Length(text: string): number
 end
 
 local function diff(state: State, file: File, path: string): Node
-	local count = #file.lines
+	local count = #state.rows
 	local text = table.create(count) :: { string }
 	local gutter = table.create(count) :: { Runs }
 	local virt = table.create(count) :: { string | Runs }
@@ -171,7 +195,7 @@ local function diff(state: State, file: File, path: string): Node
 	local anchor = state.anchor or state.line
 	local first, last = math.min(anchor, state.line), math.max(anchor, state.line)
 	local largest = 0
-	for _, line in file.lines do
+	for _, line in state.rows do
 		largest = math.max(largest, line.old or 0, line.new or 0)
 	end
 	local digits = math.max(3, #tostring(largest))
@@ -183,7 +207,7 @@ local function diff(state: State, file: File, path: string): Node
 	if first ~= last then
 		name ..= string.format(", rows %d to %d selected", first, last)
 	end
-	for i, line in file.lines do
+	for i, line in state.rows do
 		local inRange = first <= i and i <= last
 		local pointer = if i == state.line then "> " elseif inRange then "| " else "  "
 		local tint = if line.sign == "+" then "success" elseif line.sign == "-" then "error" elseif line.sign == "@" then "muted" else ""
@@ -217,10 +241,11 @@ local function diff(state: State, file: File, path: string): Node
 		end
 		text[i] = line.text
 		local finish = offset + utf16Length(line.text)
-		if finish > offset and (inRange or tint ~= "") then
-			local style = tint
+		local fade = if line.sign == "+" then "" else tint
+		if finish > offset and (inRange or fade ~= "") then
+			local style = fade
 			if inRange then
-				style = if tint == "" then "mark" else tint .. " mark"
+				style = if fade == "" then "mark" else fade .. " mark"
 			end
 			table.insert(decor, { from = offset, to = finish, s = style })
 		end
@@ -234,38 +259,40 @@ local function diff(state: State, file: File, path: string): Node
 	})
 end
 
-local function hint(key: string, action: string): Node
-	return ui.node("text", { basis = "content", wrap = "none", spans = {
-		ui.span(key, "strong"), ui.span(" " .. action, "muted"),
-	} })
+local function hint(keys: { string }, action: string): Node
+	return ui.node("row", { gap = "xs", basis = "content", align = "center" }, {
+		ui.node("kbd", { keys = keys }),
+		ui.node("text", { wrap = "none", spans = { ui.span(action, "muted") } }),
+	})
 end
 
 local function dock(state: State, file: File?): Node
 	local hints: { Node } = {}
 	if file then
-		if #file.lines > 1 then
-			table.insert(hints, hint("j/k", "line"))
+		if #state.rows > 1 then
+			table.insert(hints, hint({ "j", "k" }, "line"))
 		end
-		if #file.hunks > 0 then
-			table.insert(hints, hint("]/[", "hunk"))
+		if #state.jumps > 0 then
+			table.insert(hints, hint({ "]", "[" }, "hunk"))
 		end
-		if #state.files > 1 then
-			table.insert(hints, hint("n/p", "file"))
+		if #state.shown > 1 then
+			table.insert(hints, hint({ "n", "p" }, "file"))
 		end
-		if #file.lines > 0 then
-			table.insert(hints, hint("v", if state.anchor then "clear range" else "select range"))
+		table.insert(hints, hint({ "a" }, if state.mode == "all" then "important only" else "all files"))
+		if #state.rows > 0 then
+			table.insert(hints, hint({ "v" }, if state.anchor then "clear range" else "select range"))
 		end
-		local line = file.lines[state.line]
+		local line = state.rows[state.line]
 		if line and (line.new or line.old) then
-			table.insert(hints, hint("m", "comment"))
+			table.insert(hints, hint({ "m" }, "comment"))
 		end
-		table.insert(hints, hint("r", if state.reviewed[file.path] == file.digest then "unmark reviewed" else "mark reviewed"))
+		table.insert(hints, hint({ "r" }, if state.reviewed[file.path] == file.digest then "unmark reviewed" else "mark reviewed"))
 	end
 	if state.status ~= "loading" then
-		table.insert(hints, hint("Shift+R", "reload"))
+		table.insert(hints, hint({ "shift", "r" }, "reload"))
 	end
-	table.insert(hints, hint("q", "close"))
-	return ui.col({ ui.node("row", { gap = "sm", wrap = true }, hints) })
+	table.insert(hints, hint({ "q" }, "close"))
+	return ui.col({ ui.node("row", { gap = "md", wrap = true }, hints) })
 end
 
 return function(state: State, cx: BlockCx): BlockView
@@ -285,11 +312,13 @@ return function(state: State, cx: BlockCx): BlockView
 		return { main = ui.col({ header, ui.text(message) }), dock = dock(state, nil) }
 	end
 
-	local file = state.files[state.file]
+	local file = state.shown[state.file]
 	local added, removed, reviewed, changed = 0, 0, 0, false
 	for _, item in state.files do
 		added += item.added
 		removed += item.removed
+	end
+	for _, item in state.shown do
 		local digest = state.reviewed[item.path]
 		if digest == item.digest then
 			reviewed += 1
@@ -311,9 +340,10 @@ return function(state: State, cx: BlockCx): BlockView
 		main = ui.col({
 			ui.node("col", { key = "header", gap = "none" }, {
 				headerRow("title", { ui.span(state.title, "strong") }, {
-					ui.span(string.format("%d of %d reviewed", reviewed, #state.files), "muted mono"),
+					ui.span(string.format("%d of %d reviewed", reviewed, #state.shown), "muted mono"),
 				}),
 				headerRow("comparison", { state.branch, ui.span(" against ", "muted"), state.base }, totals(added, removed)),
+				lineText("summary", { ui.span(summary(state), "muted") }),
 			}),
 			ui.node("row", { key = "review", gap = "md", align = "start" }, body),
 		}),

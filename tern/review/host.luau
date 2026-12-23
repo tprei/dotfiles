@@ -2,6 +2,8 @@
 local view = require("./view")
 
 type Line = { sign: string, old: number?, new: number?, text: string }
+type Kind = "code" | "config" | "test" | "docs" | "generated"
+type Hunk = { at: number, trivial: boolean }
 type File = {
 	path: string,
 	status: string,
@@ -9,9 +11,12 @@ type File = {
 	removed: number,
 	digest: string,
 	lang: string?,
+	kind: Kind,
+	important: boolean,
 	lines: { Line },
-	hunks: { number },
+	hunks: { Hunk },
 }
+type Omitted = { kind: Kind, count: number }
 type State = {
 	cwd: string,
 	origin: number,
@@ -19,7 +24,12 @@ type State = {
 	base: string,
 	branch: string,
 	files: { File },
+	mode: "important" | "all",
+	shown: { File },
+	omitted: { Omitted },
 	file: number,
+	rows: { Line },
+	jumps: { number },
 	line: number,
 	anchor: number?,
 	top: number,
@@ -35,8 +45,9 @@ type Entry = { state: State, cx: BlockCx, timer: TimerHandle?, loading: boolean,
 local RELOAD_MS = 10000
 local RUN_TIMEOUT_MS = 20000
 local QUOTE_BYTES = 4000
-local CHROME_ROWS = 6
+local CHROME_ROWS = 7
 local MIN_PAGE = 3
+local KINDS: { Kind } = { "test" :: Kind, "docs" :: Kind, "generated" :: Kind, "config" :: Kind, "code" :: Kind }
 
 local blocks: { [number]: Entry } = {}
 
@@ -73,6 +84,15 @@ local function decode_line(value: any): Line?
 	}
 end
 
+local function decode_kind(value: any): Kind?
+	for _, kind in KINDS do
+		if value == kind then
+			return kind
+		end
+	end
+	return nil
+end
+
 local function decode_file(value: any): File?
 	if
 		type(value) ~= "table"
@@ -81,9 +101,14 @@ local function decode_file(value: any): File?
 		or type(value.added) ~= "number"
 		or type(value.removed) ~= "number"
 		or type(value.digest) ~= "string"
+		or type(value.important) ~= "boolean"
 		or type(value.lines) ~= "table"
 		or type(value.hunks) ~= "table"
 	then
+		return nil
+	end
+	local kind = decode_kind(value.kind)
+	if kind == nil then
 		return nil
 	end
 	local lines: { Line } = {}
@@ -93,10 +118,16 @@ local function decode_file(value: any): File?
 			lines[#lines + 1] = line
 		end
 	end
-	local hunks: { number } = {}
-	for _, at in value.hunks do
-		if type(at) == "number" and at >= 1 and at <= #lines then
-			hunks[#hunks + 1] = at
+	local hunks: { Hunk } = {}
+	for _, raw in value.hunks do
+		if
+			type(raw) == "table"
+			and type(raw.at) == "number"
+			and type(raw.trivial) == "boolean"
+			and raw.at >= 1
+			and raw.at <= #lines
+		then
+			hunks[#hunks + 1] = { at = raw.at, trivial = raw.trivial }
 		end
 	end
 	return {
@@ -106,15 +137,154 @@ local function decode_file(value: any): File?
 		removed = value.removed,
 		digest = value.digest,
 		lang = if type(value.lang) == "string" then value.lang else nil,
+		kind = kind,
+		important = value.important,
 		lines = lines,
 		hunks = hunks,
 	}
 end
 
+local function number_of(line: Line): number?
+	return line.new or line.old
+end
+
+local function mark_of(line: Line): string?
+	if line.new ~= nil then
+		return tostring(line.new)
+	end
+	return if line.old ~= nil then "-" .. line.old else nil
+end
+
+local function marked(state: State, file: File, from: number, to: number): boolean
+	for at = from, to do
+		local mark = mark_of(file.lines[at])
+		if mark ~= nil and state.marks[file.path .. ":" .. mark] ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+local function fold(state: State, file: File): ({ Line }, { number })
+	local foldable = false
+	if state.mode == "important" then
+		for _, hunk in file.hunks do
+			foldable = foldable or not hunk.trivial
+		end
+	end
+	local rows: { Line } = {}
+	local jumps: { number } = {}
+	local copied = 0
+	local skipped = 0
+	local function copy(to: number)
+		for at = copied + 1, to do
+			rows[#rows + 1] = file.lines[at]
+		end
+		copied = to
+	end
+	local function flush()
+		if skipped > 0 then
+			local noun = if skipped == 1 then "hunk" else "hunks"
+			rows[#rows + 1] = { sign = "@", old = nil, new = nil, text = `{skipped} trivial {noun} skipped` }
+			skipped = 0
+		end
+	end
+	for index, hunk in file.hunks do
+		local after = file.hunks[index + 1]
+		local last = if after ~= nil then after.at - 1 else #file.lines
+		if after == nil and last > hunk.at and file.lines[last].sign == "@" then
+			last -= 1
+		end
+		if foldable and hunk.trivial and not marked(state, file, hunk.at, last) then
+			copy(hunk.at - 1)
+			skipped += 1
+			copied = last
+		else
+			flush()
+			copy(hunk.at - 1)
+			jumps[#jumps + 1] = #rows + 1
+			copy(last)
+		end
+	end
+	flush()
+	copy(#file.lines)
+	return rows, jumps
+end
+
+local function find_row(rows: { Line }, wanted: Line?): number?
+	if wanted == nil then
+		return nil
+	end
+	for at, line in rows do
+		if line.sign == wanted.sign and line.old == wanted.old and line.new == wanted.new and line.text == wanted.text then
+			return at
+		end
+	end
+	return nil
+end
+
+local function show_file(state: State, index: number)
+	local file = state.shown[index]
+	if file ~= nil then
+		state.file = index
+		state.rows, state.jumps = fold(state, file)
+		state.line = 1
+		state.top = 0
+		state.anchor = nil
+	end
+end
+
+local function refresh(state: State, pin: boolean)
+	local current = state.shown[state.file]
+	local line = state.rows[state.line]
+	local anchor = if state.anchor ~= nil then state.rows[state.anchor] else nil
+	local commented: { [string]: boolean } = {}
+	for key in state.marks do
+		local path = string.match(key, "^(.*):%-?%d+$")
+		if path ~= nil then
+			commented[path] = true
+		end
+	end
+	local open: { File } = {}
+	local done: { File } = {}
+	local hidden: { [Kind]: number } = {}
+	for _, file in state.files do
+		local pinned = pin and current ~= nil and file.path == current.path
+		if state.mode == "all" or file.important or commented[file.path] or pinned then
+			table.insert(if state.reviewed[file.path] == file.digest then done else open, file)
+		else
+			hidden[file.kind] = (hidden[file.kind] or 0) + 1
+		end
+	end
+	for _, file in done do
+		table.insert(open, file)
+	end
+	local omitted: { Omitted } = {}
+	for _, kind in KINDS do
+		local count = hidden[kind]
+		if count ~= nil then
+			omitted[#omitted + 1] = { kind = kind, count = count }
+		end
+	end
+	state.shown = open
+	state.omitted = omitted
+	for index, file in open do
+		if current ~= nil and file.path == current.path then
+			state.file = index
+			state.rows, state.jumps = fold(state, file)
+			state.line = find_row(state.rows, line) or state.line
+			state.anchor = if file.digest == current.digest then find_row(state.rows, anchor) else nil
+			return
+		end
+	end
+	state.rows, state.jumps = {}, {}
+	state.file = 1
+	show_file(state, 1)
+end
+
 local function fit(state: State, rows: number)
 	state.page = math.max(MIN_PAGE, rows - CHROME_ROWS)
-	local file = state.files[state.file]
-	local count = if file == nil then 0 else #file.lines
+	local count = #state.rows
 	state.line = math.max(1, math.min(state.line, math.max(1, count)))
 	if state.line <= state.top then
 		state.top = state.line - 1
@@ -153,27 +323,8 @@ local function apply(state: State, result: ProcessResult)
 			end
 		end
 	end
-	local current = state.files[state.file]
-	local keep = 1
-	local same = false
-	if current ~= nil then
-		for index, file in files do
-			if file.path == current.path then
-				keep = index
-				same = true
-				if file.digest ~= current.digest then
-					state.anchor = nil
-				end
-			end
-		end
-	end
 	state.files = files
-	state.file = keep
-	if not same then
-		state.line = 1
-		state.top = 0
-		state.anchor = nil
-	end
+	refresh(state, true)
 	state.base = if type(decoded.base) == "string" then decoded.base else state.wanted
 	state.branch = if type(decoded.branch) == "string" then decoded.branch else ""
 	state.error = nil
@@ -228,12 +379,8 @@ local function decode(text: string): string
 	end))
 end
 
-local function number_of(line: Line): number?
-	return line.new or line.old
-end
-
 local function comment(state: State, cx: BlockCx): boolean
-	local file = state.files[state.file]
+	local file = state.shown[state.file]
 	if file == nil then
 		return false
 	end
@@ -244,10 +391,10 @@ local function comment(state: State, cx: BlockCx): boolean
 	local last: number? = nil
 	local mark: string? = nil
 	for at = from, to do
-		local line = file.lines[at]
+		local line = state.rows[at]
 		local number = if line == nil or line.sign == "@" then nil else number_of(line)
 		if line ~= nil and number ~= nil then
-			mark = mark or (if line.new ~= nil then tostring(line.new) else "-" .. number)
+			mark = mark or mark_of(line)
 			first = first or number
 			last = number
 			rows[#rows + 1] = line.sign .. line.text
@@ -278,58 +425,44 @@ local function comment(state: State, cx: BlockCx): boolean
 end
 
 local function move_line(state: State, delta: number)
-	local file = state.files[state.file]
-	if file ~= nil then
-		state.line = math.max(1, math.min(#file.lines, state.line + delta))
-	end
+	state.line = math.max(1, math.min(#state.rows, state.line + delta))
 end
 
 local function move_hunk(state: State, forward: boolean)
-	local file = state.files[state.file]
-	if file == nil then
-		return
-	end
 	if forward then
-		for _, at in file.hunks do
+		for _, at in state.jumps do
 			if at > state.line then
 				state.line = at
 				return
 			end
 		end
 	else
-		for index = #file.hunks, 1, -1 do
-			if file.hunks[index] < state.line then
-				state.line = file.hunks[index]
+		for index = #state.jumps, 1, -1 do
+			if state.jumps[index] < state.line then
+				state.line = state.jumps[index]
 				return
 			end
 		end
 	end
 end
 
-local function show_file(state: State, index: number)
-	if state.files[index] ~= nil then
-		state.file = index
-		state.line = 1
-		state.top = 0
-		state.anchor = nil
-	end
-end
-
 local function toggle_reviewed(state: State)
-	local file = state.files[state.file]
+	local file = state.shown[state.file]
 	if file == nil then
 		return
 	end
-	if state.reviewed[file.path] == file.digest then
+	local was = state.reviewed[file.path] == file.digest
+	local place = state.file
+	if was then
 		state.reviewed[file.path] = nil
+		refresh(state, true)
 		return
 	end
 	state.reviewed[file.path] = file.digest
-	local count = #state.files
-	for offset = 1, count - 1 do
-		local index = ((state.file - 1 + offset) % count) + 1
-		local other = state.files[index]
-		if state.reviewed[other.path] ~= other.digest then
+	refresh(state, true)
+	for _, index in { place, 1 } do
+		local other = state.shown[index]
+		if other ~= nil and state.reviewed[other.path] ~= other.digest then
 			show_file(state, index)
 			return
 		end
@@ -363,6 +496,9 @@ local function on_key(state: State, key: Key, cx: BlockCx): boolean?
 		end
 	elseif char == "r" then
 		toggle_reviewed(state)
+	elseif char == "a" then
+		state.mode = if state.mode == "all" then "important" else "all"
+		refresh(state, false)
 	elseif char == "m" or key.name == "enter" then
 		if not comment(state, cx) then
 			return false
@@ -401,7 +537,12 @@ tern.block.define("diff", {
 			base = "",
 			branch = "",
 			files = {},
+			mode = if restored.mode == "all" then "all" else "important",
+			shown = {},
+			omitted = {},
 			file = 1,
+			rows = {},
+			jumps = {},
 			line = 1,
 			anchor = nil,
 			top = 0,
@@ -426,7 +567,7 @@ tern.block.define("diff", {
 		return "Review · " .. state.title
 	end,
 	key = on_key,
-	event = function(state: State, ev: UiEvent, _cx: BlockCx)
+	event = function(state: State, ev: UiEvent, cx: BlockCx)
 		if ev.ev ~= "action" or ev.act ~= "marks" or type(ev.value) ~= "string" then
 			return
 		end
@@ -435,6 +576,8 @@ tern.block.define("diff", {
 			marks[key] = (marks[key] or 0) + 1
 		end
 		state.marks = marks
+		refresh(state, true)
+		fit(state, cx.rows)
 	end,
 	resize = function(state: State, _cols: number, rows: number, _cx: BlockCx)
 		fit(state, rows)
@@ -445,6 +588,7 @@ tern.block.define("diff", {
 			origin = state.origin,
 			title = state.title,
 			base = state.wanted,
+			mode = state.mode,
 			reviewed = state.reviewed,
 		}
 	end,

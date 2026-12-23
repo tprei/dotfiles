@@ -1,5 +1,6 @@
 --!strict
 local comments = require("./comments")
+local panel = require("./panel/window")
 local prs = require("./prs")
 local store = require("./store")
 
@@ -10,6 +11,7 @@ local REF = "^review:(%d+):(.+):(%-?%d+)$"
 local review = {}
 
 local sent: { [number]: string } = {}
+local shown: { block: number, origin: number }? = nil
 
 local function decode(text: string): string
 	return (string.gsub(text, "%%(%x%x)", function(hex: string): string
@@ -45,7 +47,7 @@ local function push_marks(cx: WindowCx, again: number?)
 		local ref = comment.ref
 		if ref ~= nil then
 			local pane, path, line = string.match(ref, REF)
-			local block = tonumber(pane)
+			local block = if shown ~= nil and shown.origin == comment.origin then shown.block else tonumber(pane)
 			if block ~= nil and path ~= nil and line ~= nil then
 				local list = keys[block] or {}
 				list[#list + 1] = path .. ":" .. line
@@ -75,6 +77,13 @@ local function push_marks(cx: WindowCx, again: number?)
 end
 
 function review.open(cx: WindowCx, pane: number)
+	local open = shown
+	if open ~= nil and cx.session:pane(open.block) ~= nil then
+		shown = nil
+		cx.layout:close(open.block)
+		cx.layout:focus(open.origin)
+		return
+	end
 	local info = cx.session:pane(pane)
 	if info == nil then
 		return
@@ -96,7 +105,8 @@ function review.open(cx: WindowCx, pane: number)
 			end
 		end
 	end
-	local block = cx:new_block(BLOCK_KIND, { cwd, tostring(pane), base, info.title }, "beside")
+	panel.clear(cx)
+	local block = cx:new_block(BLOCK_KIND, { cwd, tostring(pane), base, info.title }, "glimpse")
 	if block == nil then
 		if host.kind == "local" then
 			cx:toast("error", "The review block isn't available", "Run just tern-plugin, then reload plugins")
@@ -106,6 +116,8 @@ function review.open(cx: WindowCx, pane: number)
 		return
 	end
 	comments.link(cx, block, pane)
+	shown = { block = block, origin = pane }
+	push_marks(cx, block)
 end
 
 tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
