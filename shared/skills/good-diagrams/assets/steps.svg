@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 30 340 336" width="510" role="img" aria-label="Nothing ships until the bank says yes. A no loops back to ask for another card">
+<style>svg{--ink:#0b0b0b;--line:#52514e;--rule:#e1e0d9;--card:#ffffff;--on-ink:#ffffff;--red:#d03b3b;--tint:rgba(11,11,11,.07);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}@media (prefers-color-scheme:dark){svg{--ink:#efefef;--line:#c2c2c2;--rule:#2b2b2b;--card:#191919;--on-ink:#0b0b0b;--red:#d03b3b;--tint:rgba(255,255,255,.09)}}</style>
+<defs>
+<marker id="hero-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="var(--line)">
+</path>
+</marker>
+<marker id="hero-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="var(--red)">
+</path>
+</marker>
+</defs>
+<rect x="0.5" y="30.5" width="339" height="334" rx="10" fill="var(--card)" stroke="var(--rule)">
+</rect>
+<text x="16" y="56" font-size="13" font-weight="600" fill="var(--ink)">Nothing ships until the bank says yes</text>
+<g fill="none" stroke-width="1.5">
+<path d="M96 116V162" stroke="var(--line)" marker-end="url(#hero-arrow)">
+</path>
+<path d="M96 242V288" stroke="var(--line)" marker-end="url(#hero-arrow)">
+</path>
+<path d="M172 202H218" stroke="var(--red)" stroke-dasharray="5 4" marker-end="url(#hero-fail)">
+</path>
+<path d="M271 175V139H98" stroke="var(--red)" stroke-dasharray="5 4" marker-end="url(#hero-fail)">
+</path>
+</g>
+<g>
+<rect x="24" y="76" width="144" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+<text x="96" y="100.5" font-size="13" text-anchor="middle" fill="var(--ink)">Customer orders</text>
+</g>
+<g>
+<polygon points="20,202 96,162 172,202 96,242" fill="var(--card)" stroke="var(--ink)" stroke-width="2">
+</polygon>
+<text x="96" y="206.5" font-size="13" font-weight="600" text-anchor="middle" fill="var(--ink)">Bank says yes?</text>
+</g>
+<g>
+<rect x="24" y="288" width="144" height="40" rx="8" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+<text x="96" y="312.5" font-size="13" text-anchor="middle" fill="var(--ink)">Warehouse ships</text>
+</g>
+<g>
+<rect x="218" y="175" width="106" height="54" rx="8" fill="var(--red)" fill-opacity="0.08" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="5 4">
+</rect>
+<text x="271" y="198" font-size="13" text-anchor="middle" fill="var(--ink)">
+<tspan x="271">Shop asks for</tspan>
+<tspan x="271" dy="17">another card</tspan>
+</text>
+</g>
+<g font-size="12" fill="var(--line)">
+<text x="105" y="269" fill="var(--line)">yes</text>
+<text x="194" y="194" text-anchor="middle" fill="var(--line)">no</text>
+<text x="188" y="131" text-anchor="middle" fill="var(--line)">try again</text>
+</g>
+<g>
+<rect x="190" y="266" width="136" height="76" rx="8" fill="none" stroke="var(--rule)">
+</rect>
+<text x="200" y="284" font-size="12" font-weight="600" fill="var(--ink)">Legend</text>
+<path d="M200 302H224" stroke="var(--line)" stroke-width="1.5" marker-end="url(#hero-arrow)">
+</path>
+<text x="232" y="306" font-size="12" fill="var(--ink)">next step</text>
+<path d="M200 324H224" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#hero-fail)">
+</path>
+<text x="232" y="328" font-size="12" fill="var(--ink)">payment failed</text>
+</g>
+</svg>

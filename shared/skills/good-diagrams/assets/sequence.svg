@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 30 340 342" width="510" role="img" aria-label="A sequence diagram shows who contacts whom, in order, from top to bottom">
+<style>svg{--ink:#0b0b0b;--line:#52514e;--rule:#e1e0d9;--card:#ffffff;--on-ink:#ffffff;--red:#d03b3b;--tint:rgba(11,11,11,.07);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}@media (prefers-color-scheme:dark){svg{--ink:#efefef;--line:#c2c2c2;--rule:#2b2b2b;--card:#191919;--on-ink:#0b0b0b;--red:#d03b3b;--tint:rgba(255,255,255,.09)}}</style>
+<defs>
+<marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M0 0L10 5L0 10z" fill="var(--ink)">
+</path>
+</marker>
+</defs>
+<rect x="0.5" y="30.5" width="339" height="340" rx="10" fill="var(--card)" stroke="var(--rule)">
+</rect>
+<text x="16" y="56" font-size="13" font-weight="600" fill="var(--ink)">The bank answers before anything ships</text>
+<g>
+<g>
+<line x1="48" x2="48" y1="100" y2="356" stroke="var(--line)" stroke-dasharray="2 4">
+</line>
+<rect x="14" y="74" width="68" height="26" rx="6" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+</g>
+<g>
+<line x1="131" x2="131" y1="100" y2="356" stroke="var(--line)" stroke-dasharray="2 4">
+</line>
+<rect x="106" y="74" width="50" height="26" rx="6" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+</g>
+<g>
+<line x1="211" x2="211" y1="100" y2="356" stroke="var(--line)" stroke-dasharray="2 4">
+</line>
+<rect x="186" y="74" width="50" height="26" rx="6" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+</g>
+<g>
+<line x1="288" x2="288" y1="100" y2="356" stroke="var(--line)" stroke-dasharray="2 4">
+</line>
+<rect x="249" y="74" width="78" height="26" rx="6" fill="var(--card)" stroke="var(--line)" stroke-width="1.25">
+</rect>
+</g>
+</g>
+<g font-size="12" text-anchor="middle" fill="var(--ink)">
+<text x="48" y="91" fill="var(--ink)">Customer</text>
+<text x="131" y="91" fill="var(--ink)">Shop</text>
+<text x="211" y="91" fill="var(--ink)">Bank</text>
+<text x="288" y="91" fill="var(--ink)">Warehouse</text>
+</g>
+<g>
+<rect x="14" y="204" width="312" height="148" rx="6" fill="var(--tint)" stroke="var(--line)">
+</rect>
+<line x1="14" x2="326" y1="262" y2="262" stroke="var(--line)" stroke-dasharray="5 4">
+</line>
+<rect x="14" y="204" width="46" height="22" rx="6" fill="var(--card)" stroke="var(--line)">
+</rect>
+<rect x="14" y="262" width="46" height="22" rx="6" fill="var(--card)" stroke="var(--line)">
+</rect>
+</g>
+<g fill="none" stroke="var(--ink)" stroke-width="1.5">
+<path d="M48 130H130" marker-end="url(#seq-arrow)">
+</path>
+<path d="M131 160H210" marker-end="url(#seq-arrow)">
+</path>
+<path d="M211 190H132" marker-end="url(#seq-arrow)">
+</path>
+<path d="M131 248H49" marker-end="url(#seq-arrow)">
+</path>
+<path d="M131 306H287" marker-end="url(#seq-arrow)">
+</path>
+<path d="M288 338H49" marker-end="url(#seq-arrow)">
+</path>
+</g>
+<g font-size="12" text-anchor="middle" fill="var(--ink)">
+<text x="93.5" y="121" fill="var(--ink)">places order</text>
+<text x="174.5" y="151" fill="var(--ink)">charge card</text>
+<text x="171" y="183" fill="var(--ink)">yes or no</text>
+<text x="89.5" y="241" fill="var(--ink)">new card?</text>
+<text x="171" y="299" fill="var(--ink)">ship it</text>
+<text x="171" y="331" fill="var(--ink)">tracking</text>
+</g>
+<g fill="var(--ink)">
+<circle cx="48" cy="130" r="7.5">
+</circle>
+<circle cx="131" cy="160" r="7.5">
+</circle>
+<circle cx="211" cy="190" r="7.5">
+</circle>
+<circle cx="131" cy="248" r="7.5">
+</circle>
+<circle cx="131" cy="306" r="7.5">
+</circle>
+<circle cx="288" cy="338" r="7.5">
+</circle>
+</g>
+<g font-size="10.5" font-weight="600" text-anchor="middle">
+<text x="48" y="133.8" fill="var(--on-ink)">1</text>
+<text x="131" y="163.8" fill="var(--on-ink)">2</text>
+<text x="211" y="193.8" fill="var(--on-ink)">3</text>
+<text x="131" y="251.8" fill="var(--on-ink)">4</text>
+<text x="131" y="309.8" fill="var(--on-ink)">5</text>
+<text x="288" y="341.8" fill="var(--on-ink)">6</text>
+</g>
+<g font-size="12" font-weight="600" fill="var(--ink)">
+<text x="37" y="219" text-anchor="middle" fill="var(--ink)">if no</text>
+<text x="37" y="277" text-anchor="middle" fill="var(--ink)">if yes</text>
+</g>
+</svg>
