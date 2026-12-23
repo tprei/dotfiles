@@ -220,7 +220,7 @@ local function needs_section(board: types.Board, columns: number): Node?
 	table.sort(waiting, function(a, b): boolean
 		local left, right = a.chat.since or board.now, b.chat.since or board.now
 		if left == right then
-			return a.chat.pane < b.chat.pane
+			return a.chat.key < b.chat.key
 		end
 		return left < right
 	end)
