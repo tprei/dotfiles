@@ -21,6 +21,7 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 - UI: `ui-designer` owns presentation and copy across all states. After its report lands, `ui-implementer` or `task` wires data, state, and tests. Send missing states back to the designer.
 - An implementer that hits an architectural decision, or fails the same check twice, hands back. Fix the brief or do that part yourself; don't send the same brief to the same tier again.
 - Fixes and the next item go to a fresh subagent with the original task, the new instruction, the previous report, and the branch. Resume one only for uncommitted changes, a running process, or a pending question, and never past about 70% context.
+- While subagents or background tasks you launched are still running, end each turn with no text, even when your own work in that turn found something. Write one answer after the last one reports, combining every result. A user message during the wait gets a direct reply.
 
 ## Workflow
 
