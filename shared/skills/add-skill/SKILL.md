@@ -19,4 +19,6 @@ Canonical skills live in `shared/skills/<skill-name>/` (`SKILL.md`, optional `re
    ```
 5. Show the path and contents, note that no symlink step is needed, and ask whether to add a trigger line to `shared/context/agent-guidance.md`.
 
+Never copy or summarize a tool's documentation into a skill: it goes stale as the tool updates. First look for a built-in guide (`TOOL --skill`, `TOOL docs`, `TOOL --help`) and have the skill run it; otherwise link the official page. Write down only what the tool can't know: the user's setup, choices, and behavior you tested, with the version you tested.
+
 Conventions: `SKILL.md` uppercase, portable wording, no comments in generated code unless asked.
