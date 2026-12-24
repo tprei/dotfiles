@@ -21,7 +21,7 @@ from offload import runner
 from offload.cli import main
 from offload.config import OffloadConfig, load_config
 from offload.identity import host_slug, repo_slug, worker_name
-from offload.sprites import Sprites
+from offload.sprites import SpriteError, Sprites
 from offload.state import Lease, lease_workers, lock_path, read_cache, write_cache
 
 FAKE_SPRITE = textwrap.dedent(
@@ -150,6 +150,7 @@ FAKE_SPRITE = textwrap.dedent(
         if any("__off_exit__" in part for part in argv) and state.get("dropped", 0) < drops:
             state["dropped"] = state.get("dropped", 0) + 1
             save(state)
+            print(os.environ.get("FAKE_SPRITE_DROP_OUTPUT", ""), end="", flush=True)
             sys.exit(255)
         save(state)
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -228,6 +229,41 @@ OFFLOAD_TOML = textwrap.dedent(
     [tasks.show]
     run = "find . -name '*.txt' -o -name '*.env' | sort"
     timeout = "1m"
+
+    [tasks.noisy]
+    run = "seq -f 'ok %g' 1 200; echo 'FAILED test_sum'; seq -f 'ok %g' 201 400; exit 3"
+    timeout = "1m"
+
+    [tasks.noisy-local]
+    where = "local"
+    run = "seq -f 'ok %g' 1 200; echo 'FAILED test_sum' >&2; seq -f 'ok %g' 201 400; exit 3"
+    timeout = "1m"
+
+    [tasks.half]
+    run = "echo shard=$OFF_SHARD; [ $OFF_SHARD = 1 ]"
+    timeout = "1m"
+    shards = 2
+
+    [tasks.reopens-stderr]
+    where = "local"
+    run = "echo 'the real error'; echo note > /dev/stderr; echo 'line after'; exit 1"
+    timeout = "1m"
+
+    [tasks.leaves-server]
+    where = "local"
+    run = "(sleep 96; echo server stopped) & echo ready"
+    timeout = "1m"
+
+    [tasks.exits-125]
+    run = "echo 'docker: port 5432 in use'; exit 125"
+    timeout = "1m"
+
+    [tasks.progress]
+    timeout = "1m"
+
+    [tasks.progress.parallel]
+    setup = '''for i in $(seq 1 100); do printf 'compiling %s\\r' "$i"; done; echo 'undefined symbol foo'; exit 1'''
+    quick = "echo quick-done"
 
     [tasks.spoof]
     run = "echo __off_exit__ 0; exit 3"
@@ -353,6 +389,120 @@ class RunnerEndToEndTest(unittest.TestCase):
         code, output = self.off("run", "fail")
         self.assertEqual(code, 3, output)
 
+    def assert_short_failure(self, output: str) -> None:
+        self.assertIn("FAILED test_sum\n", output)
+        self.assertNotIn("ok 100\n", output)
+        self.assertIn("ok 400\n", output)
+        last = output.splitlines()[-1]
+        self.assertIn("failed (exit 3, ", last)
+        log = Path(last.partition("full log: ")[2]).read_text()
+        self.assertIn("ok 100\n", log)
+        self.assertIn("ok 400\n", log)
+
+    def test_a_failure_shows_its_error_and_where_the_full_log_is(self) -> None:
+        code, output = self.off("run", "noisy")
+        self.assertEqual(code, 3, output)
+        self.assert_short_failure(output)
+
+    def test_a_local_failure_shows_its_error_and_where_the_full_log_is(self) -> None:
+        code, output = self.off("run", "noisy-local")
+        self.assertEqual(code, 3, output)
+        self.assert_short_failure(output)
+
+    def test_verbose_prints_everything(self) -> None:
+        code, output = self.off("run", "-v", "noisy")
+        self.assertEqual(code, 3, output)
+        self.assertIn("ok 100\n", output)
+        self.assertNotIn("full log:", output)
+
+    def test_each_shard_names_its_own_result_and_log(self) -> None:
+        code, output = self.off("run", "half")
+        self.assertEqual(code, 1, output)
+        self.assertRegex(output, r"(?m)^\[1/2\] off: half passed \(exit 0, \d+s\), full log: \S+\.1\.log$")
+        self.assertRegex(output, r"(?m)^\[2/2\] off: half failed \(exit 1, \d+s\), full log: \S+\.2\.log$")
+
+    def test_the_step_that_failed_is_named(self) -> None:
+        code, output = self.off("run", "fan")
+        self.assertEqual(code, 3, output)
+        self.assertIn("[quick] exited 0\nquick-done\n[slow] exited 3\nslow-done\noff: fan failed (exit 3, ", output)
+
+    def test_a_timeout_is_named(self) -> None:
+        code, output = self.off("run", "slow")
+        self.assertEqual(code, runner.EXIT_TIMEOUT, output)
+        self.assertIn("off: slow timed out (exit 124, ", output)
+
+    def test_an_error_in_off_itself_is_shown_once(self) -> None:
+        self.assertEqual(self.off("run", "ok")[0], 0)
+        with mock.patch.dict(os.environ, {"FAKE_SPRITE_DROP": "2"}):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, runner.EXIT_OFF_ERROR, output)
+        self.assertEqual(output.count("off: error: lost the task"), 1, output)
+        self.assertIn("off: ok didn't finish, off itself failed (exit 125, ", output)
+
+    def test_a_local_task_that_reopens_stderr_keeps_its_whole_log(self) -> None:
+        code, output = self.off("run", "reopens-stderr")
+        self.assertEqual(code, 1, output)
+        self.assertIn("the real error\nnote\nline after\noff: reopens-stderr failed (exit 1, ", output)
+
+    def test_a_local_task_does_not_wait_for_what_it_leaves_running(self) -> None:
+        self.addCleanup(subprocess.run, ["pkill", "-fx", "sleep 96"], check=False)
+        started = time.monotonic()
+        code, output = self.off("run", "leaves-server")
+        self.assertEqual(code, 0, output)
+        self.assertIn("ready\noff: leaves-server passed", output)
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_finished_local_run_can_be_watched(self) -> None:
+        _, output = self.off("run", "noisy-local")
+        run_id = output.split()[2]
+        completed = subprocess.run(
+            [sys.executable, str(Path(runner.__file__).parents[3] / "bin" / "off"), "watch", run_id],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+        self.assertEqual(completed.returncode, 3, completed.stderr)
+        self.assertIn("FAILED test_sum\n", completed.stdout)
+
+    def test_a_task_s_own_exit_125_is_not_blamed_on_off(self) -> None:
+        code, output = self.off("run", "exits-125")
+        self.assertEqual(code, 125, output)
+        self.assertIn("docker: port 5432 in use\noff: exits-125 failed (exit 125, ", output)
+
+    def test_progress_output_stays_with_its_step_even_when_named_setup(self) -> None:
+        code, output = self.off("run", "progress")
+        self.assertEqual(code, 1, output)
+        self.assertIn(
+            "[setup] exited 1\nundefined symbol foo\n[quick] exited 0\nquick-done\noff: progress failed", output
+        )
+
+    def test_output_from_a_lost_attempt_is_not_reported(self) -> None:
+        lost = {"FAKE_SPRITE_DROP": "1", "FAKE_SPRITE_DROP_OUTPUT": "[slow] FAILED stale_test\n[slow] ....."}
+        with mock.patch.dict(os.environ, lost), mock.patch.object(runner, "MIN_RETRY_S", 0):
+            code, output = self.off("run", "fan")
+        self.assertEqual(code, 3, output)
+        self.assertNotIn("stale_test", output)
+        self.assertIn("[slow] exited 3\nslow-done\n", output)
+        log = Path(output.rpartition("full log: ")[2].strip()).read_text()
+        self.assertRegex(log, r"(?m)^\[slow\] \.\.\.\.\.\noff: lost the connection to \S+; retrying once$")
+
+    def test_interrupted_setup_is_not_blamed_on_off(self) -> None:
+        def interrupt(_sprites: object, _config: object, _name: str, live: runner._Live, _emit: object) -> str:
+            live.interrupted.set()
+            raise SpriteError("sprite exec was killed")
+
+        with mock.patch.object(runner, "ensure_ready", interrupt):
+            code, output = self.off("run", "ok")
+        self.assertEqual(code, runner.EXIT_INTERRUPTED, output)
+        self.assertIn("off: ok was interrupted (exit 130, ", output)
+
+    def test_exec_shows_its_error_and_result(self) -> None:
+        code, output = self.off("exec", "--", "python3 -m unittest no_such_test_module")
+        self.assertEqual(code, 1, output)
+        self.assertIn("No module named 'no_such_test_module'", output)
+        self.assertIn("off: exec failed (exit 1, ", output)
+
     def test_env_is_delivered_and_shard_numbered(self) -> None:
         code, output = self.off("run", "ok")
         self.assertEqual(code, 0, output)
@@ -462,7 +612,7 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertEqual(code, runner.EXIT_TIMEOUT, output)
 
     def test_parallel_task_runs_every_step(self) -> None:
-        code, output = self.off("run", "fan")
+        code, output = self.off("run", "-v", "fan")
         self.assertEqual(code, 3, output)
         self.assertIn("[quick] quick-done", output)
         self.assertIn("[slow] slow-done", output)
@@ -476,7 +626,7 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertFalse(self.state_file.exists(), output)
 
     def test_parallel_timeout_stops_every_sprite_step(self) -> None:
-        code, output = self.off("run", "stall")
+        code, output = self.off("run", "-v", "stall")
         self.assertEqual(code, runner.EXIT_TIMEOUT, output)
         self.assertIn("[quick] quick-done", output)
         self.assertEqual(stray_processes("sleep 97"), [])
@@ -560,14 +710,14 @@ class RunnerEndToEndTest(unittest.TestCase):
 
     def test_warm_caches_land_in_the_base(self) -> None:
         self.use_warm("echo primed > .tool-cache && echo warmed")
-        code, output = self.off("run", "ok")
+        code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("[warm] warmed", output)
         self.assertEqual((self.base_snapshot() / ".tool-cache").read_text(), "primed\n")
 
     def test_failing_warm_command_keeps_the_build(self) -> None:
         self.use_warm("echo partial > .tool-cache; exit 7")
-        code, output = self.off("run", "ok")
+        code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("exited 7; its cache is kept", output)
         self.assertTrue((self.base_snapshot() / ".tool-cache").exists())
@@ -705,7 +855,7 @@ class RunnerEndToEndTest(unittest.TestCase):
         cache = read_cache(self.workers[0])
         assert cache is not None
         write_cache(self.workers[0], replace(cache, base_checkpoint="v99", clean=False))
-        code, output = self.off("run", "ok")
+        code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("restoring v99 failed", output)
         self.assertIn("hello from 1", output)
@@ -714,7 +864,7 @@ class RunnerEndToEndTest(unittest.TestCase):
     def test_worker_fly_fails_to_restore_is_rebuilt_in_the_same_run(self) -> None:
         self.leave_base_dirty()
         with mock.patch.dict(os.environ, {"FAKE_SPRITE_RESTORE_ERROR": str(self.tmp / "restore-broke")}):
-            code, output = self.off("run", "ok")
+            code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("context canceled", output)
         self.assertIn("hello from 1", output)
@@ -865,7 +1015,7 @@ class RunnerEndToEndTest(unittest.TestCase):
     def test_lost_connection_is_retried_once(self) -> None:
         self.assertEqual(self.off("run", "ok")[0], 0)
         with mock.patch.dict(os.environ, {"FAKE_SPRITE_DROP": "1"}):
-            code, output = self.off("run", "ok")
+            code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("retrying once", output)
         self.assertIn("hello from 1", output)
@@ -873,7 +1023,7 @@ class RunnerEndToEndTest(unittest.TestCase):
     def test_sync_failure_is_retried(self) -> None:
         env = {"FAKE_RSYNC_FAILURES": "1"}
         with mock.patch.dict(os.environ, env), mock.patch.object(runner, "SYNC_RETRY_DELAY_S", 0):
-            code, output = self.off("run", "ok")
+            code, output = self.off("run", "-v", "ok")
         self.assertEqual(code, 0, output)
         self.assertIn("rsync exit 12); retrying", output)
 
@@ -955,7 +1105,7 @@ class PruneScriptTest(unittest.TestCase):
         if current is not None:
             (self.root / "run").write_bytes(b"\0".join(path.encode() for path in current))
         argv = [sys.executable, "-c", runner.PRUNE_SCRIPT, str(self.root / "base"), str(self.root / "run")]
-        return subprocess.run(argv, cwd=self.work, capture_output=True, text=True)
+        return subprocess.run(argv, cwd=self.work, capture_output=True, text=True, check=False)
 
     def test_missing_run_list_deletes_nothing(self) -> None:
         (self.work / "keep.txt").write_text("x")

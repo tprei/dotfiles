@@ -196,7 +196,8 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   `/omp-usage-loader.js`. Paste the loader into a new Scriptable script and
   select it in the widget.
 - **Offload:** Run `just stow tools`, then `just sprites-setup <fly-org>` once.
-  `off plan` lists tasks and `off run <task>` runs one. See the
+  `off plan` lists tasks and `off run <task>` runs one. It prints the result, any
+  errors and the path of the full log. Add `-v` to stream everything. See the
   [repo config](offload.toml) and the [offload skill](shared/skills/offload/SKILL.md).
 
 `just private <name>` opens a Git-ignored workspace under `private/`.
