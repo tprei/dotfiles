@@ -2,12 +2,14 @@
 local width = require("../terminal/width")
 
 export type Pos = { row: number, col: number }
+export type Drawn = { text: string, folded: string, cuts: { { at: number, col: number } } }
 export type Doc = {
 	first: number,
 	last: number,
 	rows: { [number]: string },
 	joins: { [number]: string },
 	breaks: { [number]: boolean },
+	drawn: ((row: number) -> Drawn)?,
 }
 export type Line = { text: string, rows: { number }, offsets: { number } }
 
@@ -18,7 +20,7 @@ function doc.new(rows: { string }): Doc
 	for at, row in rows do
 		held[at] = row
 	end
-	return { first = 1, last = #rows, rows = held, joins = {}, breaks = {} }
+	return { first = 1, last = #rows, rows = held, joins = {}, breaks = {}, drawn = nil }
 end
 
 function doc.line(d: Doc, row: number): string

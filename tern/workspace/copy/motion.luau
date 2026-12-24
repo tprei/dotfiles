@@ -307,6 +307,47 @@ local function position(line: doc.Line, offset: number): (number, number)
 	return line.rows[at], offset - line.offsets[at]
 end
 
+local function source_col(drawn: doc.Drawn, offset: number): number
+	local at = #drawn.cuts
+	while at > 1 and drawn.cuts[at].at > offset do
+		at -= 1
+	end
+	return drawn.cuts[at].col + offset - drawn.cuts[at].at
+end
+
+local function scan(d: Doc, row: number, query: string, exact: boolean, out: { Match }): number
+	local joined = d.joins[row] ~= nil
+	local drawn = if d.drawn then d.drawn(row) else nil
+	local line = if joined then doc.logical(d, row) else nil
+	local text: string
+	if line then
+		text = if exact then line.text else string.lower(line.text)
+	elseif drawn then
+		text = if exact then drawn.text else drawn.folded
+	else
+		text = if exact then doc.line(d, row) else string.lower(doc.line(d, row))
+	end
+	local from, to = string.find(text, query, 1, true)
+	while from ~= nil and to ~= nil do
+		local start_row, start_col = row, from - 1
+		local end_row, end_col = row, to - 1
+		if line then
+			start_row, start_col = position(line, from - 1)
+			end_row, end_col = position(line, to - 1)
+		elseif drawn then
+			start_col, end_col = source_col(drawn, from - 1), source_col(drawn, to - 1)
+		end
+		out[#out + 1] = {
+			row = start_row,
+			col = start_col,
+			to_row = end_row,
+			to_col = doc.snap(doc.line(d, end_row), end_col),
+		}
+		from, to = string.find(text, query, to + 1, true)
+	end
+	return if line then line.rows[#line.rows] + 1 else row + 1
+end
+
 function motion.matches(d: Doc, query: string, from_row: number?, to_row: number?): { Match }
 	local out: { Match } = {}
 	if query == "" then
@@ -316,23 +357,92 @@ function motion.matches(d: Doc, query: string, from_row: number?, to_row: number
 	local last = math.min(to_row or d.last, d.last)
 	local row = doc.line_start(d, math.max(from_row or d.first, d.first))
 	while row <= last do
-		local line = doc.logical(d, row)
-		local text = if exact then line.text else string.lower(line.text)
-		local from, to = string.find(text, query, 1, true)
-		while from ~= nil and to ~= nil do
-			local start_row, start_col = position(line, from - 1)
-			local end_row, end_col = position(line, to - 1)
-			out[#out + 1] = {
-				row = start_row,
-				col = start_col,
-				to_row = end_row,
-				to_col = doc.snap(doc.line(d, end_row), end_col),
-			}
-			from, to = string.find(text, query, from + 1, true)
-		end
-		row = line.rows[#line.rows] + 1
+		row = scan(d, row, query, exact, out)
 	end
 	return out
+end
+
+local function inside(match: Match, from: Pos, back: boolean): boolean
+	if back then
+		return doc.earlier(match, from)
+	end
+	return doc.earlier(from, match)
+end
+
+function motion.next(d: Doc, query: string, from: Pos, back: boolean): Match?
+	if query == "" then
+		return nil
+	end
+	local exact = query ~= string.lower(query)
+	local found: { Match } = {}
+	local start = doc.line_start(d, math.clamp(from.row, d.first, d.last))
+	if not back then
+		local row = start
+		while row <= d.last do
+			row = scan(d, row, query, exact, found)
+			for _, match in found do
+				if inside(match, from, false) then
+					return match
+				end
+			end
+			table.clear(found)
+		end
+		row = d.first
+		while row <= start do
+			row = scan(d, row, query, exact, found)
+			if found[1] then
+				return found[1]
+			end
+		end
+		return nil
+	end
+	local row = start
+	while row >= d.first do
+		scan(d, row, query, exact, found)
+		for at = #found, 1, -1 do
+			if inside(found[at], from, true) then
+				return found[at]
+			end
+		end
+		table.clear(found)
+		if row == d.first then
+			break
+		end
+		row = doc.line_start(d, row - 1)
+	end
+	row = doc.line_start(d, d.last)
+	while row >= start do
+		scan(d, row, query, exact, found)
+		if #found > 0 then
+			return found[#found]
+		end
+		if row == d.first then
+			break
+		end
+		row = doc.line_start(d, row - 1)
+	end
+	return nil
+end
+
+function motion.tally(d: Doc, query: string, at: Pos): { at: number, total: number }
+	local index = 0
+	local total = 0
+	local exact = query ~= string.lower(query)
+	local found: { Match } = {}
+	local row = d.first
+	while row <= d.last do
+		row = scan(d, row, query, exact, found)
+		if #found > 0 then
+			for _, match in found do
+				if not doc.earlier(at, match) then
+					index += 1
+				end
+			end
+			total += #found
+			table.clear(found)
+		end
+	end
+	return { at = index, total = total }
 end
 
 function motion.seek(matches: { Match }, from: Pos, back: boolean): number?

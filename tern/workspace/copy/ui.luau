@@ -92,7 +92,7 @@ local function draw_stat(parent: any, body: Body)
 		frame.text(parent, "selected", "cb-stat", lines .. counted(selected.chars, "character", "characters"))
 	elseif match then
 		frame.text(parent, "match", "cb-stat", `{match.at} of {match.total}`)
-	else
+	elseif body.lines > 0 then
 		el(parent, "line", "span", {
 			class = "cb-stat quiet",
 			text = `{body.line}/{body.lines}`,

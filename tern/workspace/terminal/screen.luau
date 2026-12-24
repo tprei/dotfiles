@@ -44,17 +44,40 @@ function screen.is_grid(cx: WindowCx, pane: number): boolean
 	return type(tree) ~= "table" or tree.surface.mode == "inline"
 end
 
+type Plan = { pages: number, lines: number, back: boolean }
+
+local function plan(lines: number, height: number?): Plan
+	if height == nil or height < 2 then
+		return { pages = 0, lines = lines, back = false }
+	end
+	local page = height - 1
+	local pages = lines // page
+	local rest = lines % page
+	if pages > 0 and page - rest + 1 < rest then
+		return { pages = pages + 1, lines = page - rest, back = true }
+	end
+	return { pages = pages, lines = rest, back = false }
+end
+
+function screen.steps(lines: number, height: number): number
+	local route = plan(math.abs(lines), height)
+	return route.pages + route.lines
+end
+
 function screen.scroll(cx: WindowCx, lines: number, height: number?)
 	local way = if lines < 0 then "up" else "down"
-	local left = math.abs(lines)
-	if height ~= nil and height > 1 then
-		for _ = 1, left // (height - 1) do
-			cx:action("scroll_page_" .. way)
-		end
-		left %= height - 1
+	local other = if lines < 0 then "down" else "up"
+	local route = plan(math.abs(lines), height)
+	local pages = route.pages
+	if route.back then
+		cx:action("scroll_page_" .. way)
+		pages -= 1
 	end
-	for _ = 1, left do
-		cx:action("scroll_line_" .. way)
+	for _ = 1, route.lines do
+		cx:action("scroll_line_" .. (if route.back then other else way))
+	end
+	for _ = 1, pages do
+		cx:action("scroll_page_" .. way)
 	end
 end
 

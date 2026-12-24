@@ -21,8 +21,9 @@ local OWNER = "copy"
 local SELECTION = "var(--ws-copy-sel, rgb(131 165 152 / 45%))"
 local HIT = "var(--ws-copy-hit, rgb(250 189 47 / 35%))"
 local NOW = "var(--ws-copy-now, var(--ws-copy-hit, rgb(250 189 47 / 60%)))"
-local LOAD_SECONDS = 0.012
-local OPEN_SECONDS = 0.03
+local LOAD_SECONDS = 0.016
+local LOAD_STEPS = 100
+local OPEN_SECONDS = 0.013
 local REFRESH_STEPS = 200
 local MIN_OVERLAP = 4
 local READ_LINES = 2000
@@ -63,7 +64,7 @@ local function expected(t: Term, top: number): { string }
 end
 
 local function step_of(t: Term): number
-	return math.max(1, t.height - math.max(4, t.height // 4))
+	return math.max(1, t.height - math.max(MIN_OVERLAP, t.height // 8))
 end
 
 local function bottom_top(t: Term): number
@@ -77,8 +78,22 @@ local function jump(cx: WindowCx, t: Term, top: number)
 end
 
 local function scroll_to(cx: WindowCx, t: Term, top: number)
-	screen.scroll(cx, top - t.top, t.height)
+	if top == bottom_top(t) then
+		cx:action("scroll_bottom")
+	else
+		screen.scroll(cx, top - t.top, t.height)
+	end
 	t.top = top
+end
+
+local function climb(cx: WindowCx, t: Term, step: number)
+	local overlap = t.height - 1 - step
+	if overlap > 0 and bottom_top(t) - t.top >= overlap then
+		screen.scroll(cx, overlap, t.height)
+		cx:action("scroll_page_up")
+	else
+		screen.scroll(cx, -step, t.height)
+	end
 end
 
 local function shift_of(after: { string }, before: { string }, guess: number): number?
@@ -104,6 +119,11 @@ local function shift_of(after: { string }, before: { string }, guess: number): n
 	return nil
 end
 
+local function prepend(t: Term, rows: { string }, shift: number)
+	t.doc.first -= shift
+	table.move(rows, 1, shift, t.doc.first, t.doc.rows)
+end
+
 local function extend(cx: WindowCx, t: Term): boolean
 	if t.complete then
 		return false
@@ -114,7 +134,7 @@ local function extend(cx: WindowCx, t: Term): boolean
 		return false
 	end
 	local step = step_of(t)
-	screen.scroll(cx, -step)
+	climb(cx, t, step)
 	local after = visible(cx, t)
 	if after == nil then
 		return false
@@ -123,11 +143,13 @@ local function extend(cx: WindowCx, t: Term): boolean
 	if equal(after, before) then
 		cx:action("scroll_top")
 		local highest = visible(cx, t)
-		jump(cx, t, t.doc.first)
-		if highest ~= nil and not equal(highest, before) then
-			screen.scroll(cx, -step)
-			shift = step
+		if highest == nil or equal(highest, before) then
+			t.complete = true
+			return false
 		end
+		jump(cx, t, t.doc.first)
+		climb(cx, t, step)
+		shift = step
 	else
 		shift = shift_of(after, before, step)
 	end
@@ -136,42 +158,56 @@ local function extend(cx: WindowCx, t: Term): boolean
 		jump(cx, t, t.doc.first)
 		return false
 	end
-	for at = 1, shift do
-		t.doc.rows[t.doc.first - shift + at - 1] = after[at]
-	end
-	t.doc.first -= shift
+	prepend(t, after, shift)
 	t.top = t.doc.first
 	return true
 end
 
 terminal.extend = extend
 
-function terminal.load(cx: WindowCx, t: Term)
-	local started = os.clock()
-	while os.clock() - started < LOAD_SECONDS and extend(cx, t) do
+function terminal.load(cx: WindowCx, t: Term): boolean
+	local top = t.top
+	local above = screen.steps(bottom_top(t) - top, t.height)
+	local away = screen.steps(top - t.doc.first, t.height)
+	if t.complete or away + math.min(away, above) > LOAD_STEPS then
+		return false
 	end
+	local started = os.clock()
+	while extend(cx, t) and os.clock() - started < LOAD_SECONDS do
+	end
+	if above < screen.steps(top - t.doc.first, t.height) then
+		jump(cx, t, top)
+	else
+		scroll_to(cx, t, top)
+	end
+	return true
 end
 
-local function locate(t: Term, shown: { string }): number?
-	for top = t.doc.first, math.min(t.doc.first + t.height, bottom_top(t)) do
-		if equal(expected(t, top), shown) then
-			return top
+local function descend(cx: WindowCx, pane: number): { { string } }?
+	local views: { { string } } = {}
+	local before = screen.rows(cx, pane)
+	local started = os.clock()
+	while before ~= nil do
+		views[#views + 1] = before
+		cx:action("scroll_page_down")
+		local after = screen.rows(cx, pane)
+		if after ~= nil and equal(after, before) then
+			return views
+		elseif os.clock() - started > OPEN_SECONDS then
+			return nil
 		end
+		before = after
 	end
 	return nil
 end
 
 function terminal.open(cx: WindowCx, pane: number): Term?
-	local first = screen.rows(cx, pane)
-	if first == nil then
-		return nil
-	end
+	local views = descend(cx, pane)
 	cx:action("scroll_bottom")
 	local live = screen.rows(cx, pane)
 	if live == nil or #live == 0 then
 		return nil
 	end
-	local shown = tail(first, #live)
 	local t: Term = {
 		pane = pane,
 		doc = doc.new(live),
@@ -181,20 +217,21 @@ function terminal.open(cx: WindowCx, pane: number): Term?
 		origin = 1,
 		complete = false,
 	}
-	if equal(live, shown) then
+	if views == nil or #views < 2 then
 		return t
 	end
-	local started = os.clock()
-	while os.clock() - started < OPEN_SECONDS and extend(cx, t) do
-		local found = locate(t, shown)
-		if found then
-			t.follow = false
-			t.origin = found
-			jump(cx, t, found)
-			return t
-		end
+	local above = tail(views[#views - 1], t.height)
+	local shift = shift_of(above, live, 1)
+	if shift == nil then
+		return t
 	end
-	jump(cx, t, bottom_top(t))
+	prepend(t, above, shift)
+	for at = #views - 2, 1, -1 do
+		prepend(t, tail(views[at], t.height), t.height - 1)
+	end
+	t.follow = false
+	t.origin = t.doc.first
+	jump(cx, t, t.origin)
 	return t
 end
 
@@ -256,7 +293,7 @@ function terminal.refresh(cx: WindowCx, t: Term): boolean
 	local step = step_of(t)
 	local steps = 0
 	while found == nil and steps < REFRESH_STEPS do
-		screen.scroll(cx, -step)
+		screen.scroll(cx, -step, t.height)
 		local now = visible(cx, t)
 		if now == nil or equal(now, previous) then
 			break
@@ -308,14 +345,16 @@ function terminal.scroll(cx: WindowCx, t: Term, lines: number)
 	scroll_to(cx, t, math.clamp(target, t.doc.first, bottom_top(t)))
 end
 
-function terminal.show(cx: WindowCx, t: Term, row: number)
-	local last = t.top + t.height - 1
-	if row >= t.top and row <= last then
+function terminal.view(cx: WindowCx, t: Term, top: number)
+	scroll_to(cx, t, math.clamp(top, t.doc.first, bottom_top(t)))
+end
+
+function terminal.show(cx: WindowCx, t: Term, row: number, centered: boolean)
+	if not centered and row >= t.top and row < t.top + t.height then
 		return
 	end
-	local target = if row < t.top then row else row - t.height + 1
-	if row < t.top - t.height or row > last + t.height then
-		target = row - t.height // 2
+	local target = row - t.height // 2
+	while target < t.doc.first and extend(cx, t) do
 	end
 	scroll_to(cx, t, math.clamp(target, t.doc.first, bottom_top(t)))
 end

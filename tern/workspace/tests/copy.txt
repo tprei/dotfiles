@@ -39,6 +39,41 @@ key y
 wait 200
 expect-gone "100"
 
+run "clear; seq 1 3000"
+plugins run plugin.workspace.copy_mode
+wait 200
+key Shift+/
+wait 200
+type "1234"
+wait 600
+expect "1234"
+expect-gone "3000"
+shot copy-search-typing
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+wait 200
+expect "3000"
+type "777"
+wait 200
+expect "2777"
+key Escape
+wait 200
+expect "3000"
+key /
+wait 200
+type "2222"
+key Enter
+wait 200
+expect "2222"
+key k
+key k
+expect "2240"
+shot copy-search-still
+key y
+wait 200
+
 run "clear; printf 'alpha\\tbeta \\344\\275\\240\\345\\245\\275 e\\314\\201x (one). Two two!   \\n\\nfoo.bar baz\\n'; python3 -c 'print(\"word \" * 60)'"
 plugins run plugin.workspace.copy_mode
 wait 200
