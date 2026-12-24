@@ -1,0 +1,38 @@
+# Shift-click selects a range of rows, Esc drops it and frees the keyboard, and one confirmation closes the range.
+size 1280 900
+tabs vertical
+theme dark "gruvbox"
+ready
+tab new
+ready
+tab new
+ready
+tab new
+ready
+wait 300
+click ".ws .items > .row:nth-child(2)"
+wait 200
+click ".ws .items > .row:nth-child(4)" shift
+wait 200
+expect-node ".ws .row.sel.cur:nth-child(2)"
+expect-node ".ws .row.sel:nth-child(3)"
+expect-node ".ws .row.sel:nth-child(4)"
+shot 1-selected
+key Escape
+wait 200
+expect-gone ".ws .row.sel"
+type "back"
+expect "back"
+click ".ws .items > .row:nth-child(4)" shift
+wait 200
+click ".ws .sel-bar .danger"
+wait 300
+expect-node "[role=alertdialog]"
+shot 2-confirm
+key Escape
+wait 200
+expect-node ".ws .row.sel:nth-child(3)"
+click ".ws .items > .row:nth-child(1)"
+wait 200
+expect-gone ".ws .row.sel"
+shot 3-cleared

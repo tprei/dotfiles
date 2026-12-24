@@ -800,6 +800,19 @@
 		background: color-mix(in srgb, var(--ws-wait) 14%, var(--ws-raised));
 	}
 
+	& .row.item.sel {
+		background: rgb(from var(--accent) r g b / 28%);
+		box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b / 80%);
+	}
+
+	& .row.item.sel:hover {
+		background: rgb(from var(--accent) r g b / 36%);
+	}
+
+	& .item.sel > .l1 > .t {
+		color: var(--t1);
+	}
+
 	& .item.cur > .l1 > .t {
 		color: var(--t1);
 		font-weight: 650;
@@ -1392,6 +1405,39 @@
 	& .said .bufo {
 		width: 32px;
 		height: 32px;
+	}
+
+	& .sel-keys {
+		position: fixed;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		outline: none;
+	}
+
+	& .sel-bar {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 4px;
+		margin: 0 calc(var(--gutter) - var(--bleed));
+		padding: 8px 0;
+		border-top: 1px solid var(--l2);
+	}
+
+	& .danger {
+		flex: 1 1 auto;
+		justify-content: center;
+		background: rgb(from var(--ws-wait) r g b / 16%);
+		color: var(--ws-wait-ink);
+		font-weight: 600;
+	}
+
+	& .danger:hover {
+		background: rgb(from var(--ws-wait) r g b / 26%);
+		color: var(--ws-wait-ink);
 	}
 
 	& .strip {

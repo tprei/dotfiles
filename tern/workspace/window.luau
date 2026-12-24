@@ -200,6 +200,12 @@ local function resume_entry(cx: WindowCx, value: string)
 	end
 end
 
+local function close_rows(cx: WindowCx, value: string)
+	for _, row in string.split(value, " ") do
+		act(cx, "close " .. row)
+	end
+end
+
 local rail_events: { [string]: (WindowCx, string) -> () } = {
 	open = function(cx: WindowCx, value: string)
 		nav.open_row(cx, value)
@@ -210,6 +216,7 @@ local rail_events: { [string]: (WindowCx, string) -> () } = {
 	move = move_item,
 	order = order_folder,
 	act = act,
+	close = close_rows,
 	attention = function(cx: WindowCx)
 		nav.next_attention(cx)
 	end,

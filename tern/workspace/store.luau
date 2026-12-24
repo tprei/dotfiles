@@ -11,7 +11,7 @@ export type RecentEntry = { title: string, cwd: string, host: string, label: str
 
 local store = {}
 
-local RECENT_LIMIT = 8
+local RECENT_LIMIT = 30
 local COLORS: { model.Color } = { "red", "orange", "yellow", "green", "aqua", "blue", "purple", "gray" }
 
 local function decode_string(value: any): string?

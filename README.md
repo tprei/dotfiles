@@ -76,7 +76,11 @@ name, on every host, so Tern itself keeps what is in each folder; the word
 "session" never appears. A folder's heading names its host, or each run of rows
 does when the folder spans hosts. Click a heading to collapse it, right-click it
 to rename, color, lock or close it, and drag a row onto another folder to move
-that terminal. A terminal moves between folders on its own machine only. A
+that terminal. A terminal moves between folders on its own machine only.
+`Shift`-click a row to select every row from the last one you clicked, across
+folders too. The button at the bottom, or a right-click on a selected row,
+closes them all after one confirmation that names what is still running. `Esc`
+or a plain click drops the selection. A
 waiting agent is tinted red, shows
 how long it has waited since the sidebar saw it start, and shows its question.
 Working, done and failed agents show a Bufo at the right of their row; done

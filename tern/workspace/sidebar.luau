@@ -239,6 +239,7 @@ local ICONS: { [string]: string } = {
 	ci_pass = svg('<path d="m5 12 4 4L19 6"/>'),
 	ci_none = svg('<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>'),
 	unpushed = svg('<path d="M12 16V4m-5 5 5-5 5 5M5 19h14"/>'),
+	clear = svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
 	folder = svg(
 		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
 	),
@@ -249,6 +250,11 @@ local ICONS: { [string]: string } = {
 
 local MORE = "hd/more"
 local RECENT = "rec/h"
+local CLOSE_PICKED = "sel/close"
+local CLEAR_PICKED = "sel/clear"
+local CATCHER = "sel/keys"
+local CLICK_SETTLE_MS = 50
+local NAMED = 3
 local TOPIC = 14
 
 local MOTION: { flip: number?, bounce: number?, exit: number? } = { flip = 180, bounce = 0, exit = 140 }
@@ -267,7 +273,11 @@ local targets: { [string]: Target } = {}
 local folders: { [string]: string } = {}
 local homes: { [string]: string } = {}
 local timers: { [string]: Timer } = {}
-local pending: { [string]: string } = {}
+local pending: { [string]: Click } = {}
+local visible: { Item } = {}
+local picked: { [string]: boolean } = {}
+local anchor: string? = nil
+local catching = false
 local keys: { [string]: string } = {}
 local clock = 0
 local last: Rail? = nil
@@ -902,12 +912,16 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string, tagge
 	if item.depth > 0 then
 		class ..= if item.last then " kid kid-last" else " kid"
 	end
+	if picked[item.id] then
+		class ..= " sel"
+	end
 	p.homes[item.id] = group
 	el(p, key, parent, "button", {
 		class = class,
 		attrs = {
 			["aria-label"] = said,
 			["aria-current"] = tostring(item.focused),
+			["aria-pressed"] = tostring(picked[item.id] == true),
 			["aria-haspopup"] = "menu",
 			["aria-level"] = tostring(item.depth + 1),
 			["data-depth"] = tostring(math.min(item.depth, 3)),
@@ -1228,6 +1242,34 @@ local function spend(p: Pass)
 	hint(p, "use/k", "use", "usage")
 end
 
+local function picks(): { Item }
+	local items: { Item } = {}
+	for _, item in visible do
+		if picked[item.id] then
+			table.insert(items, item)
+		end
+	end
+	return items
+end
+
+local function selection(p: Pass)
+	local count = #picks()
+	el(p, CATCHER, "ws", "div", { class = "sel-keys", attrs = { tabindex = "-1" } })
+	if count == 0 then
+		return
+	end
+	local said = "Close " .. plural(count, "terminal", "terminals")
+	el(p, "sel", "ws", "div", { class = "sel-bar" })
+	el(p, CLOSE_PICKED, "sel", "button", { class = "btn danger", on = CLICK })
+	label(p, CLOSE_PICKED .. "/l", CLOSE_PICKED, "lbl", said)
+	el(p, CLEAR_PICKED, "sel", "button", {
+		class = "btn icon",
+		attrs = { ["aria-label"] = "Clear selection", title = "Clear selection (Esc)" },
+		on = CLICK,
+	})
+	icon(p, CLEAR_PICKED .. "/i", CLEAR_PICKED, "clear")
+end
+
 local function view(p: Pass)
 	local m = p.model
 	el(p, "ws", "", "div", {
@@ -1240,13 +1282,43 @@ local function view(p: Pass)
 	pinned(p)
 	groups(p)
 	recent(p)
+	selection(p)
 	strip(p)
 	spend(p)
+end
+
+local function keep_picked(m: Rail)
+	local rows: { Item } = {}
+	local kept: { [string]: boolean } = {}
+	for _, g in m.groups do
+		for _, item in g.items do
+			if not g.collapsed and not item.hidden then
+				table.insert(rows, item)
+				if picked[item.id] then
+					kept[item.id] = true
+				end
+			end
+		end
+	end
+	visible = rows
+	picked = kept
+end
+
+local function catch_keys(ui: PaneUI, on: boolean)
+	if catching then
+		ui.layer(CATCHER, "hidden")
+	end
+	catching = on
+	if on then
+		ui.shortcut(CATCHER, "escape", "clear")
+		ui.layer(CATCHER, "popover", { trap = "none", focus = CATCHER })
+	end
 end
 
 local function draw(ui: PaneUI, m: Rail)
 	last = m
 	keys = m.keys
+	keep_picked(m)
 	local p: Pass = {
 		ui = ui,
 		model = m,
@@ -1266,6 +1338,9 @@ local function draw(ui: PaneUI, m: Rail)
 	folders = p.folders
 	homes = p.homes
 	timers = p.timers
+	if catching and next(picked) == nil then
+		catch_keys(ui, false)
+	end
 end
 
 local function render(ui: PaneUI, m: Rail)
@@ -1358,7 +1433,7 @@ local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 		ui.send(key, "act", act)
 		return
 	end
-	pending[key] = act
+	pending[key] = { name = "act", value = act }
 	ui.confirm(key, {
 		title = string.format(ask.title, t.title),
 		message = ask.message,
@@ -1367,6 +1442,135 @@ local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 		destructive = true,
 		default = "cancel",
 	})
+end
+
+local function clear_picked(ui: PaneUI, m: Rail)
+	if next(picked) ~= nil then
+		picked = {}
+		draw(ui, m)
+	end
+end
+
+local function row_at(id: string?): number?
+	for at, item in visible do
+		if item.id == id then
+			return at
+		end
+	end
+	return nil
+end
+
+local function focused_row(): number?
+	for at, item in visible do
+		if item.focused then
+			return at
+		end
+	end
+	return nil
+end
+
+local function keep_keys(ui: PaneUI)
+	ui.after(CLICK_SETTLE_MS, function(after: PaneUI)
+		if next(picked) ~= nil then
+			catch_keys(after, true)
+		end
+	end)
+end
+
+local function pick_to(ui: PaneUI, m: Rail, to: number)
+	local from = row_at(anchor) or focused_row() or to
+	anchor = visible[from].id
+	picked = {}
+	for at = math.min(from, to), math.max(from, to) do
+		picked[visible[at].id] = true
+	end
+	draw(ui, m)
+	keep_keys(ui)
+end
+
+local function in_progress(item: Item): boolean
+	if item.kind == "agent" then
+		return item.state == "working" or item.state == "waiting"
+	end
+	return item.busy
+end
+
+local function ask_close(ui: PaneUI, key: string)
+	local items = picks()
+	local ids: { string } = {}
+	local busy: { string } = {}
+	for _, item in items do
+		table.insert(ids, item.id)
+		if in_progress(item) then
+			table.insert(busy, item.title)
+		end
+	end
+	if #ids == 0 then
+		return
+	end
+	local message = if #ids == 1 then "What runs in it ends." else "What runs in them ends."
+	if #busy > 0 then
+		local named = table.concat(busy, ", ", 1, math.min(#busy, NAMED))
+		if #busy > NAMED then
+			named ..= ` and {#busy - NAMED} more`
+		end
+		message = if #busy == 1
+			then `{named} is still running. What it was doing is lost.`
+			else `{#busy} of them are still running: {named}. What they were doing is lost.`
+	end
+	local what = plural(#ids, "terminal", "terminals")
+	pending[key] = { name = "close", value = table.concat(ids, " ") }
+	ui.confirm(key, {
+		title = `Close {what}?`,
+		message = message,
+		confirm = `Close {what}`,
+		cancel = "Cancel",
+		destructive = true,
+		default = "cancel",
+	})
+end
+
+local function picked_menu(ui: PaneUI, ev: PaneEvent)
+	local what = plural(#picks(), "terminal", "terminals")
+	local rows: { MenuRow | string } = {
+		{ id = "clear_picked", label = "Clear selection" },
+		"-",
+		{ id = "close_picked", label = `Close {what}…`, destructive = true },
+	}
+	if ev.ev == "contextmenu" then
+		ui.menu(ev.key, rows, { x = ev.clientX, y = ev.clientY })
+	else
+		ui.menu(ev.key, rows)
+	end
+end
+
+local function click(ui: PaneUI, ev: PaneEvent, m: Rail)
+	if ev.key == CLOSE_PICKED then
+		ask_close(ui, CLOSE_PICKED)
+		return
+	end
+	local c = clicks[ev.key]
+	local chip = ev.key .. "/prs"
+	if c and clicks[chip] and string.sub(ev.target, 1, #chip) == chip then
+		return
+	end
+	local row = if c and ev.key == "i:" .. c.value then row_at(c.value) else nil
+	if row and ev.shift then
+		pick_to(ui, m, row)
+		return
+	end
+	clear_picked(ui, m)
+	if row and c then
+		anchor = c.value
+	end
+	if ev.key == MORE then
+		ui.menu(MORE, moreRows(m.compact))
+	elseif ev.key == RECENT then
+		recentOpen = not recentOpen
+		draw(ui, m)
+	elseif c then
+		ui.send(ev.key, c.name, c.value)
+	end
 end
 
 local function drop(ui: PaneUI, ev: PaneEvent)
@@ -1389,24 +1593,18 @@ end
 local function event(ui: PaneUI, ev: PaneEvent)
 	local name = ev.ev
 	local m = last
-	if name == "click" then
-		if ev.key == MORE and m then
-			ui.menu(MORE, moreRows(m.compact))
-		elseif ev.key == RECENT and m then
-			recentOpen = not recentOpen
-			draw(ui, m)
-		else
-			local c = clicks[ev.key]
-			if c then
-				local chip = ev.key .. "/prs"
-				if not (clicks[chip] and string.sub(ev.target, 1, #chip) == chip) then
-					ui.send(ev.key, c.name, c.value)
-				end
-			end
-		end
+	if m == nil then
+		return
+	elseif name == "click" then
+		click(ui, ev, m)
+	elseif name == "shortcut" and ev.value == "clear" then
+		clear_picked(ui, m)
 	elseif name == "contextmenu" or (name == "shortcut" and ev.value == "menu") then
 		local t = targets[ev.key]
-		if t then
+		if t and picked[t.id] and #picks() > 1 then
+			picked_menu(ui, ev)
+		elseif t then
+			clear_picked(ui, m)
 			local rows = menuRows(t)
 			if name == "contextmenu" then
 				ui.menu(ev.key, rows, { x = ev.clientX, y = ev.clientY })
@@ -1417,7 +1615,11 @@ local function event(ui: PaneUI, ev: PaneEvent)
 	elseif name == "menu" then
 		local t = targets[ev.key]
 		if ev.value == "" then
-			return
+			keep_keys(ui)
+		elseif ev.value == "close_picked" then
+			ask_close(ui, ev.key)
+		elseif ev.value == "clear_picked" then
+			clear_picked(ui, m)
 		elseif ev.key == MORE then
 			ui.send(ev.key, "cmd", ev.value)
 		elseif t then
@@ -1427,7 +1629,10 @@ local function event(ui: PaneUI, ev: PaneEvent)
 		local act = pending[ev.key]
 		pending[ev.key] = nil
 		if act and ev.value == "confirm" then
-			ui.send(ev.key, "act", act)
+			clear_picked(ui, m)
+			ui.send(ev.key, act.name, act.value)
+		else
+			keep_keys(ui)
 		end
 	elseif name == "drop" then
 		drop(ui, ev)
@@ -1450,6 +1655,10 @@ local program: PaneProgram<Rail> = {
 		homes = {}
 		timers = {}
 		pending = {}
+		visible = {}
+		picked = {}
+		anchor = nil
+		catching = false
 		last = nil
 		recentOpen = false
 	end,
