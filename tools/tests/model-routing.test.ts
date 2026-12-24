@@ -141,6 +141,7 @@ const AGENT_TIERS: Record<string, RegExp[]> = {
 	surveyor: FAST,
 	reader: FAST,
 	"git-commit-specialist": FAST,
+	"check-runner": FAST,
 	"technical-architect": TIERS.plan,
 	strategist: TIERS.strategy,
 	"ui-designer": TOP,

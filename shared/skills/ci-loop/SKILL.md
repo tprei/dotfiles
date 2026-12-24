@@ -6,8 +6,8 @@ description: Get a pushed branch or PR stack to green CI by fixing failures. Use
 # CI loop
 
 1. Target: `gh pr view --json number,headRefName,headRefOid,baseRefName` for the current branch, or the PR given. Graphite stack: `gt log short` and work bottom-up; a parent's failure usually explains its children's.
-2. Watch with one background command, `gh pr checks <n> --watch --interval 30 >/dev/null; gh pr checks <n>`, instead of polling turn by turn. Only checks on the pushed head count: `headRefOid` must equal `git rev-parse HEAD`.
-3. On failure: give the failed run IDs to `reader` (`gh run view <id> --log-failed`) and ask for the first error and its cause per failed job. Never pull whole logs into your own context. When the quotes don't explain a failure, trace it yourself, inside a `checkpoint` in omp's main session.
+2. Give the watch to `check-runner`: `gh pr checks <n> --watch --interval 30`. It returns each check's result and the first error per failed job. Only checks on the pushed head count: `headRefOid` must equal `git rev-parse HEAD`.
+3. On failure: work from the errors it quotes. When you need more of a log, ask `reader` for it by run ID (`gh run view <id> --log-failed`). Never pull whole logs into your own context. When the quotes don't explain a failure, trace it yourself, inside a `checkpoint` in omp's main session.
 4. Classify each failure:
    - Code: the change breaks a test, typecheck, lint, or build.
    - Flaky: unrelated to the diff and passes on rerun.
