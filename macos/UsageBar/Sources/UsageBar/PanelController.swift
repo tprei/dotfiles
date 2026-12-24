@@ -59,8 +59,10 @@ final class PanelController {
         let size = content.fittingSize
         let right = min(item.maxX, screen.frame.maxX - Self.margin)
         let left = max(right - size.width, screen.frame.minX + Self.margin)
+        let barIsAtBottom = item.midY < screen.frame.midY
+        let bottom = barIsAtBottom ? item.maxY + Self.gap : item.minY - Self.gap - size.height
         panel.setFrame(
-            CGRect(x: left, y: item.minY - Self.gap - size.height, width: size.width, height: size.height),
+            CGRect(x: left, y: bottom, width: size.width, height: size.height),
             display: true
         )
         panel.invalidateShadow()

@@ -22,8 +22,8 @@ on-focus-changed = ['exec-and-forget sketchybar --trigger aerospace_focus_change
     inner.horizontal = 6
     inner.vertical = 6
     outer.left = 3
-    outer.bottom = 3
-    outer.top = 33
+    outer.bottom = 33
+    outer.top = 3
     outer.right = 3
 
 [mode.main.binding]

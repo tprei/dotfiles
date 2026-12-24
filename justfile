@@ -35,11 +35,6 @@ unstow pkg:
 herdr-app action="link":
     herdr-app/setup.sh {{ action }}
 
-# Auto-hide the macOS menu bar so the SketchyBar strip is the only top bar. Takes effect after logging out and back in.
-mac-hide-menu-bar:
-    defaults write -g _HIHideMenuBar -bool true
-    defaults write -g AppleMenuBarVisibleInFullscreen -bool false
-
 # Build the usage panel behind SketchyBar's usage item, install it in ~/Applications, and start it at login; `uninstall` removes it.
 [macos]
 usage-bar action="install":

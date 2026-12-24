@@ -134,9 +134,9 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
 - **Workspace bar:** Install SketchyBar (`FelixKratz/formulae/sketchybar`), `jq`,
   and JetBrains Mono Nerd Font via Homebrew. Run `just stow sketchybar` and
   `brew services start sketchybar`. Enable **Displays have separate Spaces** for
-  multiple displays. `just mac-hide-menu-bar` takes effect at the next login.
-  The bar covers the hidden macOS menu bar. To reach that menu bar, click the
-  clock, which hides the bar for 10 seconds, then move to the top edge.
+  multiple displays. The bar sits at the bottom, below the windows, so keep the
+  macOS menu bar visible and the Dock on the left or right. Restart AeroSpace
+  after showing or hiding the menu bar, or windows keep their old size.
 - **Usage panel:** `just usage-bar` builds [the app](macos/UsageBar/) behind the
   bar's usage item and starts it at login. Click the item for the limits of each
   subscription. On each bar, the tick marks how much of the window has passed.
