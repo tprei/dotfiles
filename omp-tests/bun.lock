@@ -5,11 +5,14 @@
     "": {
       "name": "omp-tests",
       "devDependencies": {
+        "@oh-my-pi/omptype": "19.5.1",
         "@oh-my-pi/pi-natives": "19.5.1",
       },
     },
   },
   "packages": {
+    "@oh-my-pi/omptype": ["@oh-my-pi/omptype@19.5.1", "", {}, "sha512-GeZHFJG6DXk+OPVaYVvxUG+n29mysRq4o4NOShXaYk1qmZzvS6a17uO331qDep31aAli+/TBOuDBCpRVJALJkQ=="],
+
     "@oh-my-pi/pi-natives": ["@oh-my-pi/pi-natives@19.5.1", "", { "optionalDependencies": { "@oh-my-pi/pi-natives-darwin-arm64": "19.5.1", "@oh-my-pi/pi-natives-darwin-x64": "19.5.1", "@oh-my-pi/pi-natives-linux-arm64": "19.5.1", "@oh-my-pi/pi-natives-linux-x64": "19.5.1", "@oh-my-pi/pi-natives-win32-arm64": "19.5.1", "@oh-my-pi/pi-natives-win32-x64": "19.5.1" } }, "sha512-m61Nl9b4dzwN1L6g4fIWPa8EhBa+QNZE4wKq4nLi8e0g1euIn5Oys2jZy9fEHAEhTjvlukqveX4xGkTFaO089A=="],
 
     "@oh-my-pi/pi-natives-darwin-arm64": ["@oh-my-pi/pi-natives-darwin-arm64@19.5.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-QpaBjRkQraqoFL1sFq2IXMlmbJkr9xOKbU2accKodCaPG54UDlHx/Y3G6I6RiTPRc3MN5pIxvP49jdgtxBk+1Q=="],
