@@ -1,6 +1,6 @@
 --!strict
 
-export type Corner = "tl" | "tr" | "bl" | "br" | "top" | "bottom"
+export type Corner = "tr" | "top" | "bottom"
 export type Place = { x: number?, y: number?, w: number?, h: number? }
 export type Event = { ev: string, value: string }
 export type Spec = {
@@ -18,6 +18,7 @@ export type Spec = {
 export type Panel = {
 	spec: Spec,
 	shown: boolean,
+	opened: number,
 	focused: boolean,
 	take: number,
 	release: number,
@@ -42,14 +43,8 @@ local EDGE = 12
 local BAR = 48
 local GAP = 8
 local NAV = "panel.nav."
-local TOP_SHARE = 0.55
-local COLUMN: { [Corner]: { other: Corner, share: number } } = {
-	tl = { other = "bl", share = TOP_SHARE },
-	bl = { other = "tl", share = 1 - TOP_SHARE },
-	tr = { other = "br", share = TOP_SHARE },
-	br = { other = "tr", share = 1 - TOP_SHARE },
-}
 
+local serial = 0
 local panels: { [string]: Panel } = {}
 local places: { [string]: Place }? = nil
 
@@ -95,42 +90,31 @@ local function width_of(p: Panel): number
 	return p.place.w or p.spec.width
 end
 
-local CORNERS: { [Corner]: string } = {
-	tl = `left:{EDGE}px;top:{BAR}px;right:auto;bottom:auto`,
-	tr = `right:{EDGE}px;top:{BAR}px;left:auto;bottom:auto`,
-	bl = `left:{EDGE}px;bottom:{EDGE}px;right:auto;top:auto`,
-	br = `right:{EDGE}px;bottom:{EDGE}px;left:auto;top:auto`,
-	top = `top:{BAR}px;right:auto;bottom:auto`,
-	bottom = `bottom:{EDGE}px;right:auto;top:auto`,
-}
+local function docked(p: Panel): boolean
+	return p.place.x == nil
+end
+
+local function right_edge(p: Panel): number
+	local edge = EDGE
+	for _, other in panels do
+		if other.shown and other.spec.corner == "tr" and docked(other) and other.opened < p.opened then
+			edge += width_of(other) + GAP
+		end
+	end
+	return edge
+end
 
 local function position(p: Panel): string
 	local x, y = p.place.x, p.place.y
 	if x == nil or y == nil then
-		local corner = CORNERS[p.spec.corner]
-		if p.spec.corner ~= "top" and p.spec.corner ~= "bottom" then
-			return corner
+		if p.spec.corner == "tr" then
+			return `right:min({right_edge(p)}px, calc(100vw / var(--tn-zoom, 1) - {width_of(p)}px - 8px));top:{BAR}px;left:auto;bottom:auto`
 		end
-		return `left:max(8px, calc(50vw / var(--tn-zoom, 1) - {width_of(p) / 2}px));{corner}`
+		local centered = `left:max(8px, calc(50vw / var(--tn-zoom, 1) - {width_of(p) / 2}px));right:auto;`
+		return centered .. (if p.spec.corner == "top" then `top:{BAR}px;bottom:auto` else `bottom:{EDGE}px;top:auto`)
 	end
 	return `left:clamp(8px, {px(x)}, calc(100vw / var(--tn-zoom, 1) - {width_of(p)}px - 8px));`
 		.. `top:clamp(8px, {px(y)}, calc(100vh / var(--tn-zoom, 1) - 72px));right:auto;bottom:auto`
-end
-
-local function docked(p: Panel): boolean
-	return p.place.x == nil and p.place.h == nil
-end
-
-local function height_limit(p: Panel): string
-	local column = COLUMN[p.spec.corner]
-	if column ~= nil and docked(p) then
-		for _, other in panels do
-			if other.shown and other.spec.corner == column.other and docked(other) then
-				return `max-height:calc((100vh / var(--tn-zoom, 1) - {BAR + EDGE + GAP}px) * {column.share})`
-			end
-		end
-	end
-	return `max-height:calc(100vh / var(--tn-zoom, 1) - {BAR + EDGE}px)`
 end
 
 local function draw_place(p: Panel)
@@ -139,7 +123,7 @@ local function draw_place(p: Panel)
 	tern.css(
 		"panel-" .. p.spec.id,
 		`{scope}\{position:fixed;width:{width_of(p)}px;max-width:calc(100vw / var(--tn-zoom, 1) - 16px);{position(p)}}\n`
-			.. `{scope} .wp\{{if height then `height:{height}px` else "height:auto"};{height_limit(p)}}`
+			.. `{scope} .wp\{{if height then `height:{height}px` else "height:auto"};max-height:calc(100vh / var(--tn-zoom, 1) - {BAR + EDGE}px)}`
 	)
 end
 
@@ -245,7 +229,7 @@ local function on_event(p: Panel, ev: Event, cx: WindowCx)
 		if w and h then
 			p.place.w = math.max(p.spec.min_width or 240, w)
 			p.place.h = math.max(p.spec.min_height or 120, h)
-			draw_place(p)
+			draw_places()
 			push(p)
 			local sized = p.spec.sized
 			if sized then
@@ -272,6 +256,7 @@ function panel.define(spec: Spec): Panel
 	local p: Panel = {
 		spec = spec,
 		shown = false,
+		opened = 0,
 		focused = false,
 		take = 0,
 		release = 0,
@@ -314,6 +299,8 @@ function panel.open(p: Panel, cx: WindowCx, body: any, focus: boolean)
 	if not p.spec.keep then
 		panel.close_transient(cx, p.spec.id)
 	end
+	serial += 1
+	p.opened = serial
 	draw_place(p)
 	tern.ui.mount("wp-" .. p.spec.id, {
 		ui = p.spec.id,
@@ -331,7 +318,6 @@ function panel.open(p: Panel, cx: WindowCx, body: any, focus: boolean)
 	})
 	p.shown = true
 	p.focused = focus
-	draw_places()
 end
 
 function panel.update(p: Panel, body: any)

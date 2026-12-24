@@ -6,7 +6,7 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 
 - `window.luau` is the window half: `panel.define{ id, keep, corner, width, height?, event, closed?, sized? }`, then `open`, `update`, `toggle`, `unfocus`, `close`. The id is both the `[ui.<id>]` entry and the key of its saved place (`tern.kv` `panel_places`). A `keep` panel stays when Esc gives the keyboard back; the others close, and opening one closes the rest (`closed(cx, replaced)`).
 - `frame.luau` is the UI half every panel's entry lists in `modules`: `frame.program{ look, draw, key?, live? }`. It draws the header, footer, buttons, key caps and empty states, and handles drag, resize and focus. `look.keys` maps chords to event names. Over 56 claims spill onto the body node, because one node takes at most 64.
-- Panels docked in the same column (agent top right, comments bottom right) split its height 55 to 45.
+- The agent panel and the comment list both dock top right, clear of the command line. When both are open, the one opened second goes to the left of the first.
 
 - Colors come from the `--ws-*` variables at the top of `panel.css`. Tern's own dark faces (`--bg-4`, `--bg-5`) are neutral grey, so the panel faces mix the terminal's background with its text color instead: with gruvbox that gives its `bg0_s`, `bg1` and `bg2`, and other themes keep working.
 - `tasks.luau` groups and orders the actions for the held-Alt sheet (`whichkey.luau`) and the shortcuts window (`switcher.luau`); `tasks.css` gives each group its color and bufo. Add a new command there, or it lands in "Everything else". `alt+u` and `alt+shift+u` stay off the sheet on a Mac, where Shottr has them.

@@ -73,7 +73,7 @@ local compose_closed: (replaced: boolean) -> ()
 local list = panel.define({
 	id = "comments",
 	keep = true,
-	corner = "br",
+	corner = "tr",
 	width = 340,
 	event = function(ev: panel.Event, cx: WindowCx)
 		list_event(ev, cx)
