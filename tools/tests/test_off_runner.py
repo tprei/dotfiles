@@ -249,6 +249,11 @@ OFFLOAD_TOML = textwrap.dedent(
     run = "echo 'the real error'; echo note > /dev/stderr; echo 'line after'; exit 1"
     timeout = "1m"
 
+    [tasks.tick]
+    where = "local"
+    run = "echo '✓ all good'"
+    timeout = "1m"
+
     [tasks.leaves-server]
     where = "local"
     run = "(sleep 96; echo server stopped) & echo ready"
@@ -451,6 +456,20 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("ready\noff: leaves-server passed", output)
         self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_terminal_that_is_not_utf8_still_gets_the_result(self) -> None:
+        off = Path(runner.__file__).parents[3] / "bin" / "off"
+        for flags, expected in (([], b"? all good\noff: tick passed (exit 0, "), (["-v"], "✓ all good\n".encode())):
+            with self.subTest(flags=flags):
+                completed = subprocess.run(
+                    [sys.executable, str(off), "run", *flags, "tick"],
+                    capture_output=True,
+                    check=False,
+                    env={**os.environ, "PYTHONIOENCODING": "latin-1"},
+                    timeout=20,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertIn(expected, completed.stdout)
 
     def test_a_finished_local_run_can_be_watched(self) -> None:
         _, output = self.off("run", "noisy-local")

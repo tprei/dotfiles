@@ -4,6 +4,8 @@ from pathlib import Path
 
 
 def _main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "share" / "off"))
     from offload.cli import main
 
