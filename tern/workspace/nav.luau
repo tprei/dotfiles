@@ -2,6 +2,8 @@
 local rail = require("./rail")
 local store = require("./store")
 
+local HOST_TAG = 2 ^ 44
+
 local nav = {}
 
 local function step_in<T>(list: { T }, current: T?, delta: number): T
@@ -196,8 +198,9 @@ function nav.back(cx: WindowCx)
 	state.back = nil
 end
 
-local function fork_command(source: string): string
-	return [[exec "$SHELL" -lic 'exec python3 -c "import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))"']]
+local function fork_command(source: string, pane: number): string
+	local script = [[import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))]]
+	return `exec "$SHELL" -lic 'exec python3 -c "{script}" --inspect {pane % HOST_TAG}'`
 end
 
 function nav.fork(cx: WindowCx, pane: number?)
@@ -214,24 +217,38 @@ function nav.fork(cx: WindowCx, pane: number?)
 		cx:toast("info", "No conversation to fork yet", "Send a message in OMP first")
 		return
 	end
-	if info.floating == true then
-		cx:toast("error", "Fork needs a docked pane", "Dock it first")
-		return
-	end
 	local last = rail.state.last
 	local seen = if last then last.seen[info.pane] else nil
-	local new: number?
-	if tern.runtime.os == "windows" and seen ~= nil and seen.host == "local" then
-		new = cx.layout:new_tab({ command = "tern-omp-fork " .. info.pane })
-	else
-		new = cx.layout:split(info.pane, "right", { command = fork_command(tern.fs.read("fork.py")) })
-	end
+	local wsl = tern.runtime.os == "windows" and seen ~= nil and seen.host == "local"
+	local new = cx.layout:new_tab({
+		command = if wsl
+			then "tern-omp-fork " .. info.pane
+			else fork_command(tern.fs.read("fork.py"), info.pane),
+	})
 	if new == nil then
-		cx:toast("error", "Fork could not open a pane")
+		cx:toast("error", "Fork could not open a tab")
 		return
 	end
 	if seen ~= nil then
 		store.set_lineage(store.pane_key(seen.host, new), seen.title)
+	end
+end
+
+function nav.break_pane(cx: WindowCx)
+	local focused = cx.session:focused()
+	local tab = if focused then cx.session:tab_of(focused) else nil
+	local layout = if tab then cx.session:layout(tab) else nil
+	if focused == nil or layout == nil then
+		cx:toast("info", "No pane to move")
+		return
+	end
+	if layout.root.pane == focused then
+		cx:toast("info", "This pane already has its own tab")
+		return
+	end
+	local moved, reason = cx.layout:move_to_new_tab(focused, nil, { focus = true })
+	if moved == nil then
+		cx:toast("error", "Couldn't move this pane to its own tab", reason)
 	end
 end
 

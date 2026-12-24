@@ -80,6 +80,7 @@ local SECTIONS: { Section } = {
 			{ action = "split_right", label = "Split right" },
 			{ action = "split_down", label = "Split down" },
 			{ action = "zoom", label = "Zoom" },
+			{ action = "plugin.workspace.break_pane", label = "Move to its own tab" },
 			{ action = "close_pane", label = "Close" },
 			{ action = "plugin.workspace.new_terminal", label = "New on another host" },
 			{ action = "rename_tab", label = "Rename" },

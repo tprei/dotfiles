@@ -54,39 +54,8 @@ def tern_json(verb: str, env: dict) -> dict:
     return decoded
 
 
-def own_pane() -> int:
-    value = os.environ.get("TERN_PANE")
-    if value is None:
-        raise ForkError("TERN_PANE is not set; run tern-omp-fork inside a Tern pane")
-    try:
-        return int(value)
-    except ValueError as error:
-        raise ForkError(f"TERN_PANE is not a pane id: {value!r}") from error
-
-
-def split_origin(layout: dict, pane: int) -> int | None:
-    if "Split" not in layout:
-        return None
-    split = layout["Split"]
-    if split["axis"] == "Row" and split["b"] == {"Leaf": pane} and "Leaf" in split["a"]:
-        return split["a"]["Leaf"]
-    for child in (split["a"], split["b"]):
-        origin = split_origin(child, pane)
-        if origin is not None:
-            return origin
-    return None
-
-
-def origin_pane(listing: dict, pane: int) -> int:
-    for session in listing["sessions"]:
-        for tab in session["tabs"]:
-            origin = split_origin(tab["splits"], pane)
-            if origin is not None:
-                return origin
-    raise ForkError(f"pane {pane} is not the right half of a split; run tern-omp-fork from a forked pane")
-
-
-def origin_session(inspection: dict, origin: int) -> tuple[str, str | None]:
+def reported_session(origin: int) -> tuple[str, str | None]:
+    inspection = tern_json("inspect", child_env())
     entries = [entry for entry in inspection["panes"] if entry["pane"] == origin]
     if not entries:
         raise ForkError(f"origin pane {origin} is missing from the daemon's pane list")
@@ -99,18 +68,9 @@ def origin_session(inspection: dict, origin: int) -> tuple[str, str | None]:
     return session_file, cwd
 
 
-def reported_session() -> tuple[str, str | None]:
-    pane = own_pane()
-    env = child_env()
-    origin = origin_pane(tern_json("ls", env), pane)
-    return origin_session(tern_json("inspect", env), origin)
-
-
-def origin_argument(argv: list[str]) -> int | None:
-    if not argv:
-        return None
-    if len(argv) > 1:
-        raise ForkError("usage: tern-omp-fork [PANE]")
+def pane_argument(argv: list[str]) -> int:
+    if len(argv) != 1:
+        raise ForkError("usage: tern-omp-fork [--inspect] PANE")
     try:
         return int(argv[0])
     except ValueError as error:
@@ -183,17 +143,14 @@ def pane_session(pane: int) -> tuple[str, str]:
 
 def main(argv: list[str]) -> int:
     try:
-        origin = origin_argument(argv)
-        if origin is None:
-            session_file, cwd = reported_session()
+        if argv[:1] == ["--inspect"]:
+            session_file, cwd = reported_session(pane_argument(argv[1:]))
         else:
-            session_file, cwd = pane_session(origin)
+            session_file, cwd = pane_session(pane_argument(argv))
         if not os.path.isfile(session_file):
             raise ForkError(f"omp session file does not exist: {session_file}")
         if cwd is not None:
             os.chdir(cwd)
-        if origin is None:
-            run_tern(["move", str(own_pane()), "new-tab"], child_env())
         os.execvp(OMP, [OMP, "--fork", session_file])
     except (ForkError, OSError) as error:
         print(f"tern-omp-fork: {error}", file=sys.stderr)

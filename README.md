@@ -112,7 +112,8 @@ the sidebar back; the choice is kept across restarts.
 | `Alt+O` / `Alt+Shift+O` | Jump to the next agent waiting for input / return to where that jump started. |
 | `Alt+Shift+B` | Pin or unpin the focused agent. |
 | `Alt+Shift+Z` | Collapse or expand the current folder. |
-| `Alt+Shift+F` | Fork a saved OMP conversation into a right split on the same host. |
+| `Alt+Shift+F` | Fork a saved OMP conversation into a new tab, on the same host and in the same folder. `Hyper+F` (Raycast) does the same from anywhere on the Mac. |
+| `Alt+Shift+-`, `Ctrl+A` `!` | Move the focused split pane into its own new tab. Its program keeps running. |
 | `Alt+M` | Comment on the selected text. Without a selection in an OMP chat, every message, reply and visible tool call gets one or two letters in the margin: type them to quote that block. `V` then two blocks quotes the range, `Esc` leaves. `J`/`K` scroll three lines, `D`/`U` half a page, `G`/`Shift+G` jump to the top and bottom; `Ctrl+E`/`Ctrl+Y`, `Ctrl+D`/`Ctrl+U` and `Ctrl+F`/`Ctrl+B` work too. Trim the quote in the comment window to the part you mean. |
 | `Alt+Y`, `Alt+[` | Copy mode, in any terminal or chat. Vim motions with counts: `H`/`J`/`K`/`L`, `W`/`B`/`E` and `Shift` for words split at blanks, `0`/`^`/`$`, `{`/`}`, `(`/`)`, `G`/`Shift+G`, `Ctrl+D`/`U`, `Ctrl+F`/`B`, `Ctrl+E`/`Y`. The view stays still until the cursor leaves it. `V` selects characters, `Shift+V` lines, `O` jumps to the selection's other end. `/` and `?` search as you type: `Enter` keeps the match, `Esc` goes back to where you were, `N`/`Shift+N` repeat. `Y` or `Enter` copies and leaves, `Esc` or `Alt+Y` leaves. |
 | `C` in copy mode | Comment on the selection or the line. `Enter` saves and puts you back on the same spot, so you can keep reading and add more. `[`/`]` go to the previous and next comment; on one, `C` edits it and `X` deletes it. `Ctrl+Enter` sends all of them, `Shift+Enter` pastes them into the prompt. |
@@ -172,7 +173,7 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   `just windows-keyboard` to deploy the [Caps layer and workspace bar](windows/).
   If you used the old Caps remap, apply the [undo file](nvim/caps-to-escape-undo.reg)
   as administrator and reboot first.
-- `Caps+F` forks the OMP chat in Tern's focused pane into a right split. The
+- `Caps+F` forks the OMP chat in Tern's focused pane into a new tab. The
   chat must run in a terminal opened after `just tern-keys` made
   `wsl-pane.cmd` Tern's shell, and `just tern-host` must have linked
   `tern-omp-fork` in WSL. A failure shows in the new pane.

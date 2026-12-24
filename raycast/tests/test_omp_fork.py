@@ -1,9 +1,10 @@
 import importlib.util
 import json
 import os
-import struct
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -56,33 +57,14 @@ def happy_snapshot(pane_id=101):
     return snapshot(sessions, [pane_entry(pane_id), pane_entry(202), pane_entry(303)], [client("window")])
 
 
-def frame_bytes(message):
-    payload = json.dumps(message).encode("utf-8")
-    return struct.pack("<I", len(payload)) + payload
-
-
-class ChunkedConnection:
-    def __init__(self, chunks):
-        self.chunks = list(chunks)
-
-    def recv(self, size):
-        if not self.chunks:
-            return b""
-        chunk = self.chunks[0][:size]
-        self.chunks[0] = self.chunks[0][size:]
-        if not self.chunks[0]:
-            self.chunks.pop(0)
-        return chunk
-
-
 class FocusedPaneTests(unittest.TestCase):
     def test_returns_shown_tab_block_ignoring_hidden_tabs_and_sessions(self):
-        self.assertEqual(omp_fork.focused_pane(happy_snapshot()), 101)
+        self.assertEqual(omp_fork.focused_chat(happy_snapshot()), (101, "/tmp/session.jsonl", "/tmp"))
 
     def test_hidden_tab_focused_block_never_wins(self):
         sessions = [session(1, [tab(11, [block(202, focused=True)], shown=False)], shown=True)]
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(snapshot(sessions, [pane_entry(202)], [client("window")]))
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(snapshot(sessions, [pane_entry(202)], [client("window")]))
         self.assertIn("found 0", str(raised.exception))
 
     def test_hidden_session_focused_block_never_wins(self):
@@ -90,8 +72,8 @@ class FocusedPaneTests(unittest.TestCase):
             session(1, [tab(11, [block(202)], shown=True)], shown=True),
             session(2, [tab(21, [block(303, focused=True)], shown=True)], shown=False),
         ]
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(snapshot(sessions, [pane_entry(202), pane_entry(303)], [client("window")]))
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(snapshot(sessions, [pane_entry(202), pane_entry(303)], [client("window")]))
         self.assertIn("found 0", str(raised.exception))
 
     def test_two_shown_sessions_are_ambiguous(self):
@@ -100,96 +82,97 @@ class FocusedPaneTests(unittest.TestCase):
             session(2, [tab(21, [block(303, focused=True)], shown=True)], shown=True),
         ]
         state = snapshot(sessions, [pane_entry(101), pane_entry(303)], [client("window")])
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(state)
         self.assertIn("found 2", str(raised.exception))
 
     def test_two_focused_blocks_in_one_shown_tab_are_ambiguous(self):
         sessions = [session(1, [tab(11, [block(101, focused=True), block(202, focused=True)], shown=True)])]
         state = snapshot(sessions, [pane_entry(101), pane_entry(202)], [client("window")])
-        with self.assertRaises(omp_fork.SelectionError):
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError):
+            omp_fork.focused_chat(state)
 
     def test_two_windows_are_ambiguous(self):
         clients = [client("window", "w1", conn=1), client("window", "w2", conn=2)]
         state = snapshot([session(1, [tab(11, [block(101, focused=True)])])], [pane_entry(101)], clients)
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(state)
         self.assertIn("found 2", str(raised.exception))
 
     def test_no_window_client_fails(self):
         state = snapshot([session(1, [tab(11, [block(101, focused=True)])])], [pane_entry(101)], [])
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(state)
         self.assertIn("found 0", str(raised.exception))
 
     def test_cli_clients_do_not_count_as_windows(self):
         clients = [client("cli", conn=1), client("cli", conn=2)]
         state = snapshot([session(1, [tab(11, [block(101, focused=True)])])], [pane_entry(101)], clients)
-        with self.assertRaises(omp_fork.SelectionError):
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError):
+            omp_fork.focused_chat(state)
 
     def test_duplicate_entries_of_one_window_count_once(self):
         clients = [client("window", "", conn=1), client("window", "", conn=2)]
         state = snapshot([session(1, [tab(11, [block(101, focused=True)])])], [pane_entry(101)], clients)
-        self.assertEqual(omp_fork.focused_pane(state), 101)
+        self.assertEqual(omp_fork.focused_chat(state).pane, 101)
 
     def test_missing_pane_entry_fails(self):
         sessions = [session(1, [tab(11, [block(999, focused=True)], shown=True)])]
         state = snapshot(sessions, [pane_entry(101)], [client("window")])
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(state)
         self.assertIn("missing from the daemon's pane list", str(raised.exception))
 
     def test_pane_without_omp_session_file_fails(self):
         sessions = [session(1, [tab(11, [block(101, focused=True)], shown=True)])]
         state = snapshot(sessions, [pane_entry(101, omp_session_file=None)], [client("window")])
-        with self.assertRaises(omp_fork.SelectionError) as raised:
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.focused_chat(state)
         self.assertIn("omp_session_file", str(raised.exception))
 
     def test_omp_session_file_fails(self):
         sessions = [session(1, [tab(11, [block(101, focused=True)], shown=True)])]
         state = snapshot(sessions, [pane_entry(101, omp_session_file="")], [client("window")])
-        with self.assertRaises(omp_fork.SelectionError):
-            omp_fork.focused_pane(state)
+        with self.assertRaises(omp_fork.ForkError):
+            omp_fork.focused_chat(state)
 
 
-class FrameTests(unittest.TestCase):
-    def test_receive_reassembles_fragmented_frame(self):
-        data = frame_bytes({"welcome": {"ops": ["fork"]}})
-        chunks = [data[:2], data[2:5], data[5:9], data[9:]]
-        self.assertEqual(omp_fork.receive_frame(ChunkedConnection(chunks)), {"welcome": {"ops": ["fork"]}})
+class ForkTests(unittest.TestCase):
+    def fork(self, state):
+        commands = []
 
-    def test_eof_before_header_raises(self):
-        with self.assertRaises(omp_fork.ProtocolError) as raised:
-            omp_fork.receive_frame(ChunkedConnection([]))
-        self.assertIn("closed the connection", str(raised.exception))
+        def run(command, **kwargs):
+            commands.append(command[1:])
+            answers = {"inspect": state, "new": {"session": 1, "tab": 40, "block": 41}, "focus": {"block": 41}}
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answers[command[1]]), stderr="")
 
-    def test_eof_mid_payload_raises(self):
-        data = frame_bytes({"a": 1})
-        with self.assertRaises(omp_fork.ProtocolError) as raised:
-            omp_fork.receive_frame(ChunkedConnection([data[:4], data[4:6]]))
-        self.assertIn("closed the connection", str(raised.exception))
+        shell = mock.Mock(pw_shell="/bin/zsh")
+        with mock.patch("subprocess.run", side_effect=run), mock.patch("pwd.getpwuid", return_value=shell):
+            pane = omp_fork.fork_focused()
+        return pane, commands
 
-    def test_oversized_frame_raises_without_reading_payload(self):
-        header = struct.pack("<I", omp_fork.MAX_FRAME_BYTES + 1)
-        with self.assertRaises(omp_fork.ProtocolError) as raised:
-            omp_fork.receive_frame(ChunkedConnection([header]))
-        self.assertIn("byte frame", str(raised.exception))
+    def test_opens_and_shows_a_tab_that_forks_the_focused_chat_in_its_folder(self):
+        pane, commands = self.fork(happy_snapshot())
+        self.assertEqual(pane, 101)
+        self.assertEqual(
+            commands,
+            [
+                ["inspect", "--json"],
+                ["new", "tab", "--json", "--cwd", "/tmp", "--"]
+                + ["/bin/zsh", "-lic", 'exec omp --fork "$1"', "/bin/zsh", "/tmp/session.jsonl"],
+                ["focus", "41", "--json"],
+            ],
+        )
 
-    def test_non_object_frame_raises(self):
-        payload = b"[]"
-        data = struct.pack("<I", len(payload)) + payload
-        with self.assertRaises(omp_fork.ProtocolError) as raised:
-            omp_fork.receive_frame(ChunkedConnection([data]))
-        self.assertIn("not a JSON object", str(raised.exception))
+    def test_a_failed_tab_is_reported(self):
+        def run(command, **kwargs):
+            if command[1] == "inspect":
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(happy_snapshot()), stderr="")
+            return subprocess.CompletedProcess(command, 2, stdout="", stderr="no window")
 
-    def test_non_utf8_frame_raises(self):
-        payload = b"\xff\xfe{}"
-        data = struct.pack("<I", len(payload)) + payload
-        with self.assertRaises(omp_fork.ProtocolError):
-            omp_fork.receive_frame(ChunkedConnection([data]))
+        with mock.patch("subprocess.run", side_effect=run), self.assertRaises(omp_fork.ForkError) as raised:
+            omp_fork.fork_focused()
+        self.assertEqual(str(raised.exception), "`tern new tab --json` failed (2): no window")
 
 
 if __name__ == "__main__":

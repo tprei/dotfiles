@@ -456,6 +456,8 @@ command("fork", "Fork the focused conversation", function(cx: WindowCx)
 	nav.fork(cx, cx.session:focused())
 end)
 
+command("break_pane", "Move this pane to its own tab", nav.break_pane)
+
 questions.setup()
 away.setup(questions.open)
 search.setup()

@@ -87,12 +87,12 @@ function Invoke-Fork {
     $windowKey = Get-WindowKey (Invoke-Tern $pipeName "inspect --json")
     $window = "--window `"$windowKey`""
     $paneId = Get-FocusedPane (Invoke-Tern $pipeName "inspect --json $window")
-    $split = Invoke-Tern $pipeName "split $paneId right --json $window -- tern-omp-fork $paneId"
-    $newBlock = $split.block
-    if ($newBlock -isnot [int] -and $newBlock -isnot [long]) {
-        throw [ForkError]::new("Tern's split result has no block: $($split | ConvertTo-Json -Compress)")
+    $opened = Invoke-Tern $pipeName "new tab --json $window -- tern-omp-fork $paneId"
+    if ($opened.block -isnot [int] -and $opened.block -isnot [long]) {
+        throw [ForkError]::new("``tern new tab`` returned no block id: $($opened | ConvertTo-Json -Compress)")
     }
-    return "Opened pane $newBlock to fork the omp session in pane $paneId."
+    $null = Invoke-Tern $pipeName "focus $($opened.block) --json $window"
+    return "Forked the omp session in pane $paneId into a new tab."
 }
 
 try {
