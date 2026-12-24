@@ -20,14 +20,19 @@ end)
 | --- | --- | --- |
 | Machine | Where the panes run (the session daemon's machine, a remote host for its panes). | The machine showing the window, also for panes of remote hosts. |
 | Thread | The plugin's worker thread. | The window's UI thread. |
-| Budget per call | 2 s. | 50 ms (4 ms in chrome formatters and `available`). |
+| Budget per call | 2 s of Lua time. | 50 ms of Lua time (4 ms in chrome formatters and `available`). |
 | Callback `cx` | None. | A fresh window `cx`. |
 
-`tern.fs` and `tern.kv` are synchronous: the call returns when the disk does,
-and the time counts against the calling handler's budget. In the window half
-that time is the UI thread's. Reading a small config file is fine; walking a
-tree, reading a large file or touching a network file system belongs in a
-process, or in the host half.
+`tern.fs` and `tern.kv` are synchronous: the call returns when the disk does.
+That time is native, so it doesn't count against the calling handler's Lua
+budget, only against its wall limit of ten budgets; in the window half it is
+still the UI thread's, and the window draws nothing meanwhile. Reading a
+small config file is fine; walking a tree, reading a large file or touching
+a network file system belongs in a process, or in the host half. Never block
+the UI thread: `tern.fs.read` without `max_bytes` on a FIFO, or on a file
+whose mount stopped answering, waits until data comes, and no budget can
+interrupt it, so the window hangs; pass `max_bytes` for anything that may
+not be a regular file.
 
 ## Files: `tern.fs`
 
@@ -81,14 +86,34 @@ error instead of returning missing keys or overwriting the file. A failed
 reload preserves the last successful cache and retries on the next call.
 Failed writes remove their temporary files.
 
+## Secrets: `tern.secrets`
+
+`kv.json` is a plain file any program running as you can read. Window halves
+keep credentials (API keys, OAuth tokens) in the system keychain instead,
+with `tern.secrets.get(name)` and `tern.secrets.set(name, value)`; a `nil`
+value deletes. Each plugin sees only its own secrets. The keychain can block
+on an unlock prompt, so both calls run off the UI thread and return
+awaitables:
+
+```lua
+tern.secrets.set("api.token", token):next(function(_, err, cx)
+	if err then cx:toast("error", "Keychain", err) end
+end)
+```
+
+Host halves don't have it. See [`tern.secrets`](../reference/api-window.md#ternsecrets).
+
 ## Processes: `tern.process.run`
 
 ```text
 tern.process.run(argv, opts?, callback)
+tern.process.run(argv, opts?) -> Awaitable<ProcessResult>
 ```
 
 Runs a program off the calling thread and calls `callback(result, cx?)` on
-the owning thread when it exits.
+the owning thread when it exits. Without a callback it returns an
+[awaitable](../reference/api-shared.md#awaitables-and-ternsleep) instead:
+`:next(function(result, err, cx) … end)` runs when it exits.
 
 | Argument | Meaning |
 | --- | --- |
@@ -97,9 +122,14 @@ the owning thread when it exits.
 | `opts.env` | Variables added to the inherited environment. |
 | `opts.stdin` | Text written to the process's stdin, which then closes. Without it, stdin closes at once. |
 | `opts.timeout_ms` | Kills the process after this many milliseconds. |
-| `callback` | Required. `fn(result, cx?)`. |
+| `callback` | Optional. `fn(result, cx?)`; without it the call returns an awaitable. |
 
-Every process also gets `TERN_PLUGIN_DATA`, the plugin's data directory.
+Every process also gets `TERN_PLUGIN_DATA`, the plugin's data directory. A
+window half's processes also get `TERN_WINDOW_KEY`, the key of the plugin's
+window (`cx:window_key()`), so `tern ls`, `tern split` and the other
+`tern …` commands they run work on that window instead of the first one.
+Their `TERN_PANE` and `TERN_PANE_SOCKET` are empty: a pane Tern itself was
+started from doesn't take those commands to that pane's window.
 
 The result:
 
@@ -114,26 +144,154 @@ A program that can't start raises at the call: `tern.process.run nope: No
 such file or directory (os error 2)`. An empty `argv` raises too. Bad
 argument shapes raise `tern.process.run(argv, opts?, cb): bad arguments`.
 
+The process starts on the calling thread before `tern.process.run` returns;
+only the waiting and reading happen elsewhere. Starting is usually quick,
+but in the window half a slow start (a large environment, an antivirus
+scan on Windows) holds the UI thread for that long. It counts against the
+call's wall limit, not its Lua budget.
+
 The callback runs on the context's own thread like any handler, with that
-context's budget, as hook `process`: window callbacks get a fresh `cx` and
-50 ms; host callbacks get no `cx` and 2 s. The callbacks of a VM that was
-dropped by a reload never run.
+context's budget, as hook `process` (an awaitable's `:next` callback as hook
+`await`): window callbacks get a fresh `cx` and 50 ms; host callbacks get no
+`cx` and 2 s.
+
+A process outlives a reload. The callback of a VM that a reload dropped
+never runs; the process runs on (its `timeout_ms` too), and when it ends
+the plugin's new VM hears it as the
+[`process_exit` event](../reference/events.md#unload-and-process_exit)
+with its pid, status and the last 64 KiB of each stream. On Unix the same
+holds across a daemon upgrade in place: the new daemon takes the host
+half's processes over. A plugin that supervises a program should stop it
+in a `tern.on("unload")` handler, or it starts a second copy after every
+reload.
 
 On iOS there are no processes: `tern.process.run` raises `tern.process is not
 available on iOS`. Check `tern.runtime.os` when a window half should also
 work on iPad.
 
+## Long-running children: `tern.process.spawn`
+
+```text
+tern.process.spawn(argv, opts?) -> Child
+```
+
+Starts a program and returns its handle at once. Use it for a program that
+runs on and talks as it goes: a language server, an agent, a `tail -f`, a
+build whose lines you show as they come. Its output reaches your callbacks
+while it runs, and you write to its stdin whenever you like.
+
+A child that speaks line-delimited JSON (one message per line each way) is
+the common case. Lines are the default `split`, so each `stdout` call gets
+one whole message:
+
+```lua
+local agent
+local waiting = {} -- request id → what to do with the answer
+local next_id = 0
+
+local function start()
+	agent = tern.process.spawn({ "my-agent", "--jsonl" }, {
+		stdout = function(line, cx)
+			local ok, msg = pcall(tern.json.decode, line)
+			if not ok then
+				tern.log.warn("agent said", line)
+				return
+			end
+			local done = waiting[msg.id]
+			waiting[msg.id] = nil
+			if done then
+				done(msg, cx)
+			end
+		end,
+		stderr = function(line)
+			tern.log.debug("agent", line)
+		end,
+		exit = function(r)
+			tern.log.warn("agent ended with " .. r.status)
+			agent = nil
+		end,
+	})
+end
+
+local function ask(question, done)
+	next_id += 1
+	waiting[next_id] = done
+	agent:write(tern.json.encode({ id = next_id, ask = question }) .. "\n")
+end
+
+start()
+ask("status", function(msg, cx)
+	tern.log.info("agent is " .. tostring(msg.state))
+end)
+
+tern.on("unload", function()
+	-- Ask it to finish its input, then end it; the reloaded plugin starts
+	-- a fresh one.
+	if agent then
+		agent:close_stdin()
+		agent:kill()
+	end
+end)
+```
+
+`write` returns at once: what you write is queued and reaches the child in
+order, so a burst of writes never holds the context's thread. End every
+message with `"\n"`: a child that reads lines waits for it.
+
+| Option | Meaning |
+| --- | --- |
+| `opts.cwd`, `opts.env` | As for `tern.process.run`; the child also gets `TERN_PLUGIN_DATA` (and `TERN_WINDOW_KEY` in a window half). |
+| `opts.split` | `"lines"` (the default) calls `stdout` and `stderr` with each complete line, without its `\n` or `\r\n`, and with what is left unterminated when the stream ends. `"chunks"` calls them with the bytes of each read. A line longer than 16 MiB comes in pieces of 16 MiB. |
+| `opts.stdout` | `fn(data, cx?)`, called for each line or chunk of standard output. Without it the output is read and dropped. |
+| `opts.stderr` | `fn(data, cx?)`, the same for standard error. Without it `exit` gets its last 64 KiB. |
+| `opts.exit` | `fn(result, cx?)`, called once after the last of the output: `result.pid`, `result.status` (exit code, `-1` when a signal ended it) and `result.stderr` (the last 64 KiB of standard error when there is no `stderr` callback, else empty). |
+
+The handle:
+
+| Member | Does |
+| --- | --- |
+| `child.pid` | The process id. |
+| `child:write(data)` | Queues `data` for stdin, in order, and returns at once. Raises once stdin was closed or the child ended. |
+| `child:close_stdin()` | Closes stdin after what was queued: the child reads the end of its input. |
+| `child:kill(signal?)` | `"terminate"` (SIGTERM, the default), `"interrupt"` (SIGINT, ⌃C) or `"kill"` (SIGKILL). On Windows each ends the process at once. No effect once it ended. |
+
+The callbacks run like `run`'s, on the context's thread as hook `process`,
+in the order the output arrived. At most 16 MiB of output waits for them:
+past that Tern stops reading, so the child's writes block until your
+callbacks catch up. A paused `process` hook holds the output back the same
+way. Stdin stays open until `close_stdin` or the VM's end, so a child that
+reads to the end of its input (`cat`, `sort`) ends only after
+`close_stdin`.
+
+When the VM goes (a reload, the plugin turned off, a daemon upgrade in
+place), the child's stdin closes after what was queued, its callbacks go
+with the VM, and it runs on: its output is read and dropped, and its end
+reaches the plugin's new VM as a
+[`process_exit` event](../reference/events.md#unload-and-process_exit).
+A child that ends at the end of its input stops by itself then; any other
+keeps running beside the copy your reloaded plugin starts. Stop the
+children you supervise in a `tern.on("unload")` handler with
+`child:kill()`, as above. `unload` doesn't run when the daemon upgrades in
+place: the new daemon takes the children over, and only their ends reach
+the new VM.
+
+`tern.process.spawn` raises where `run` does (an empty `argv`, a program
+that can't start, iOS), on a bad `split` or `kill` signal, and in Carly's
+`lua` tool.
+
 ## Network: `tern.fetch`
 
 ```text
 tern.fetch(url, opts?, callback)
+tern.fetch(url, opts?) -> Awaitable<FetchResult>
 ```
 
 Sends one HTTP request off the calling thread and calls
 `callback(result, cx?)` on the owning thread when the whole response has
-arrived or the request failed. Use it to talk to web APIs, webhooks and
-local servers without starting `curl`. Unlike processes it works on iOS, so
-a window half on iPad reaches the network this way.
+arrived or the request failed; without a callback it returns an awaitable.
+Use it to talk to web APIs, webhooks and local servers without starting
+`curl`. Unlike processes it works on iOS, so a window half on iPad reaches
+the network this way.
 
 The request leaves from the context's machine: a host half fetches from the
 session daemon's machine (a remote host's plugins fetch from that host), a
@@ -192,6 +350,42 @@ get a fresh `cx` and 50 ms; host callbacks get no `cx` and 2 s. The
 callbacks of a VM that was dropped by a reload never run; the request itself
 still runs to its end.
 
+### Streaming responses
+
+For a response that never ends whole (server-sent events, a log tail, a
+model answering token by token), pass `opts.stream`: it is called with each
+piece of the body as it arrives, `stream(chunk, head, cx?)`, `head` being
+the response's status and headers (the same table every call), and the
+result then comes with an empty `body`. A chunk is whatever one read got:
+it can end in the middle of a line or of a UTF-8 character, so keep what
+is left over for the next one. Return `false` from it to stop the request
+(no call follows, and the result's `error` is `"stopped"`). Raise
+`timeout_ms`, which still bounds the whole exchange.
+
+```lua
+tern.fetch("https://llm.example.com/v1/answer", {
+	method = "POST",
+	body = tern.json.encode({ prompt = "hi", stream = true }),
+	timeout_ms = 5 * 60 * 1000,
+	stream = function(chunk, head, cx)
+		if head.status ~= 200 then
+			return false
+		end
+		-- append `chunk` to what the user sees
+	end,
+}, function(r, cx)
+	if r.error and r.error ~= "stopped" then
+		tern.log.warn("answer failed", r.error)
+	end
+end)
+```
+
+At most 16 MiB of the body waits for `stream`; past that the request stops
+reading until your calls catch up. A streaming request holds one of the 16
+request threads until it ends, and a reload stops it. `stream` is not
+available in Carly's `lua` tool. See
+[Streaming a response](../reference/api-shared.md#streaming-a-response).
+
 ## Timers and time
 
 `tern.timer(ms, fn)` calls `fn` once, `ms` milliseconds from now (negative
@@ -210,10 +404,13 @@ tern.timer(60000, tick)
 ```
 
 All of a plugin's timer callbacks run as hook `timer`, all its process
-callbacks as hook `process`, and all its fetch callbacks as hook `fetch`.
-A hook that runs over budget is disabled until the next reload, so one slow
-timer callback stops every timer callback of that plugin. Timers die with
-their VM on reload.
+callbacks (`spawn`'s output and ends included) as hook `process`, and all
+its fetch callbacks as hook `fetch`.
+A hook that runs over budget pauses (5 s, longer for repeated trips), so
+one slow timer callback holds every timer callback of that plugin until the
+pause ends; the timers that came due meanwhile then run, each once. A
+spawned child's output waits for a paused `process` hook, in order. Timers
+die with their VM on reload.
 
 `tern.now()` returns monotonic milliseconds, fractional, counted from the
 first call in the process. Use it for durations; it is no wall clock, and
@@ -273,8 +470,8 @@ A window handler runs on the UI thread, and the window doesn't draw until it
 returns. The 50 ms budget stops a runaway handler, but a handler that takes
 30 ms on every keystroke-adjacent event is already a visible stutter.
 
-- Run programs with `tern.process.run`; never spin waiting for a file to
-  appear.
+- Run programs with `tern.process.run`, or `tern.process.spawn` for one
+  that streams; never spin waiting for a file to appear.
 - Keep `tern.fs` calls in window handlers to small local files; a path on a
   network mount can stall for seconds.
 - Spread work over `tern.timer` callbacks, or move it to the host half, whose
@@ -284,7 +481,7 @@ returns. The 50 ms budget stops a runaway handler, but a handler that takes
 ## See also
 
 - [Runtime, Budgets, and JIT](../concepts/runtime.md): budgets and what a
-  trip disables.
+  trip pauses.
 - [Shared API](../reference/api-shared.md): exact signatures.
 - [Trust and Security](../concepts/security.md): what file and process access
   means for users.

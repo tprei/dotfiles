@@ -2,7 +2,7 @@
 
 Your plugin's sheets draw in the same palette as Tern. Use CSS custom properties for every color, line,
 radius, font and grid length instead of hard-coded values. Then your view follows the user's theme,
-light and dark appearance, contrast and transparency settings, and terminal font size without any extra work.
+light and dark appearance, contrast and transparency settings, and font sizes without any extra work.
 
 This page lists every custom property a plugin sheet can read, grouped by family. For each one it gives the
 scope that defines it and whether you can rely on it. For how sheets load and cascade, see
@@ -20,14 +20,15 @@ Three layers set the variables. Each layer overrides the one before it:
    root element: `--ink`, `--t1`…`--t4`,
    `--accent`, `--accent-ink`, `--accent-fill`, `--a1`, `--a2`, `--grad-ink`, `--ok`, `--ok-fill`, `--bad`,
    `--bad-fill`, `--warn`, `--live`, `--live-fill`, `--card`, `--raise`, `--code-bg`, `--tbl-head`, `--tv-bg`,
-   `--tv-fg`, `--tv-cur`, `--tv-cur-ink`, `--tv-sel-a`, `--tv-sel-b`, `--ansi0`…`--ansi15`, plus internal
-   `--tn-*` channels. `html.tn-themed` (`themes.css`) then derives `--page`, `--panel`,
-   `--l1`…`--l4`, `--ink2`…`--ink4`, `--chip-bg`, `--well-line`, `--pop-bg`, `--topbar-bg`, `--sf-neutral`
-   and `--tv-sel` from those values.
+   `--tv-fg`, `--tv-cur`, `--tv-cur-ink`, `--tv-sel-a`, `--tv-sel-b`, `--ansi0`…`--ansi15`, the theme's
+   `--omp-<token>` colors, plus internal `--tn-*` channels. `html.tn-themed` (`themes.css`) then derives
+   `--page`, `--panel`, `--l1`…`--l4`, `--ink2`…`--ink4`, `--chip-bg`, `--well-line`, `--pop-bg`,
+   `--topbar-bg`, `--sf-neutral` and `--tv-sel` from those values. A user's
+   [CSS theme](../guides/themes.md#css-themes) lays its rules over all of this, every declaration
+   `!important`, after every sheet a plugin adds too.
 3. **The surface view.** On each region element (`.sf-main`, `.sf-dock`, `.sf-layer`), the view
-   sets the grid metrics `--sf-zoom`, `--sf-fs`, `--sf-lh` and `--sf-cw`. When a
-   program sends a palette, it also sets the program palette variables (see
-   [Program palette](#program-palette)).
+   sets the grid metrics `--sf-zoom`, `--sf-fs`, `--sf-lh` and `--sf-cw`, and the tab width
+   `--sf-tab`.
 
 So the values in the kit tables below are the **defaults**. Under a Tern theme, the variables in layer 2
 hold that theme's colors. The variable names don't change, so read the names and never copy the hex values.
@@ -52,18 +53,14 @@ layer 2 are plain colors, not `light-dark()` pairs.
 Dark mode in the kit is flat. `[data-theme='dark']` replaces `--sheet-rim`, `--sheet-in` and `--sheet-drop`
 with hairline and shadow values and sets `--cv-glow: none`.
 
-Two system settings override tokens with `!important` (`motion.css`):
-
-- `prefers-contrast: more` sets `--t1`…`--t4` to near-black/white steps and darkens `--l1`…`--l3`.
-- `prefers-reduced-transparency: reduce` makes `--page`, `--panel`, `--pop-bg`, `--xp-bg`, `--topbar-bg`,
-  `--tile-a`, `--tile-b`, `--sheet-a` and `--sheet-b` opaque.
-
-Because these overrides go through the variables, your sheet follows them when it reads the tokens.
+`prefers-contrast: more` overrides `--t1`…`--t4` with near-black/white steps and darkens `--l1`…`--l3`
+using `!important` (`motion.css`). Because these overrides go through the variables, your sheet follows them
+when it reads the tokens.
 
 ## Reading a variable with a fallback
 
 `var(--name, fallback)` uses the fallback when `--name` is not defined at that element. Use a fallback for
-every variable that only exists in some contexts: the program palette, the grid metrics outside a region,
+every variable that only exists in some contexts: the grid metrics outside a region, the context fills,
 and anything this page marks as internal.
 
 ```css
@@ -72,14 +69,14 @@ and anything this page marks as internal.
 	font-size: var(--sf-fs, 12px);
 }
 
-/* a program palette color if the surface has one, else Tern's span color */
-.sf-badge[data-role='plugin.ci.state'] {
-	color: var(--sf-p-toolTitle, var(--sf-c-accent));
+/* a card tint if one is set, else the card background */
+.sf-card[data-role='plugin.ci.state'] {
+	background: var(--sf-tint-success, var(--sf-card-bg));
 }
 ```
 
 Fallbacks nest. Tern's own rules do this, for example a region's text color is
-`var(--sf-p-text, var(--tv-fg, var(--t1)))`.
+`var(--tv-fg, var(--t1))`.
 
 To get a translucent version of a token, use a relative color. Don't use a second variable:
 
@@ -96,7 +93,7 @@ To get a translucent version of a token, use a relative color. Don't use a secon
 | --- | --- |
 | **stable** | Part of the theme contract. Every theme sets it or derives it. Safe to read from plugin sheets. |
 | **stable, read-only** | Safe to read. Tern writes it per region or element, so values you set are overwritten or have no effect. |
-| **context** | Defined only in some contexts (a program palette, a specific element). Always read it with a fallback. |
+| **context** | Defined only in some contexts (a specific element, a variable you set yourself). Always read it with a fallback. |
 | **internal** | Layout plumbing for Tern's own chrome or for one kind's renderer. Documented so you can recognize it. It may change or disappear between versions. |
 
 ## Kit tokens: text and lines
@@ -186,7 +183,7 @@ Use the plain colors for text, icons, rings and tints (`rgb(from var(--ok) r g b
 | `--r-card` | Radius for cards. | `12px` | stable |
 | `--r-panel` | Radius for panels and sheets. | `16px` | stable |
 | `--sans` | UI font stack. | `'Geist', -apple-system, 'SF Pro Text', system-ui, sans-serif` | stable |
-| `--mono` | Monospace stack. | `'Berkeley Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace` | stable |
+| `--mono` | Monospace stack. | `'Ioskeley Mono Term', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace` | stable |
 | `--hand` | Handwritten stack. | `'Excalifont', 'Bradley Hand', 'Segoe Print', cursive` | stable |
 | `--ease` | General easing. | `cubic-bezier(0.2, 0.7, 0.2, 1)` | stable |
 | `--out` | Ease-out for entrances. | `cubic-bezier(0.16, 1, 0.3, 1)` | stable |
@@ -194,10 +191,10 @@ Use the plain colors for text, icons, rings and tints (`rgb(from var(--ok) r g b
 | `--W`, `--H`, `--tw`, `--th`, `--CW`, `--CH` | Kit gallery and canvas sizes. | — | internal |
 
 A surface region sets its own font. Its `font-family` is `var(--tv-font, var(--mono))` and its size is
-`--sf-fs`, so in a plugin view, `--sans` is for text you deliberately set apart from the terminal face.
-
-Under `prefers-reduced-motion: reduce`, the kit sets every animation and transition duration to `0s`. Easing
-variables keep their values.
+`--sf-fs`, so in a mono view, `--sans` is for text you deliberately set apart from the terminal face. A region of a
+surface opened with `font: "sans"` (class `sf-sans`, see [Surfaces](../protocol/surfaces.md#open-and-close)) is
+`400 13px/18px var(--sans)` instead, with identifiers in tabular figures and only code in `--mono`; there, set a font only on what you
+deliberately set apart from the UI face.
 
 ## Syntax highlight tokens
 
@@ -207,12 +204,20 @@ marks tokens with `.tk-<name>` classes, and each class reads the matching variab
 | Variable | Class | Light / dark default | Stability |
 | --- | --- | --- | --- |
 | `--tk-comment` | `.tk-comment` | `var(--t3)` | stable |
+| `--tk-doc` | `.tk-doc` | `#35726b` / `#7bb9b0` | stable |
 | `--tk-keyword` | `.tk-keyword` | `#8a3fd6` / `#c29bff` | stable |
 | `--tk-function` | `.tk-function` | `#2448c4` / `#8fb6ff` | stable |
+| `--tk-macro` | `.tk-macro` | `#a52a9a` / `#f08ade` | stable |
 | `--tk-variable` | `.tk-variable` | `var(--t1)` | stable |
+| `--tk-property` | `.tk-property` | `#325a86` / `#a8d1ee` | stable |
 | `--tk-string` | `.tk-string` | `#1d7f52` / `#5fd39c` | stable |
+| `--tk-escape` | `.tk-escape` | `#055c3e` / `#a0f8c5` | stable |
 | `--tk-number` | `.tk-number` | `#b25e00` / `#f5b54a` | stable |
+| `--tk-constant` | `.tk-constant` | `#737007` / `#e0da69` | stable |
 | `--tk-type` | `.tk-type` | `#0b7894` / `#4fd2ee` | stable |
+| `--tk-tag` | `.tk-tag` | `#b63b32` / `#f8907f` | stable |
+| `--tk-heading` | `.tk-heading` | `#6744c5` / `#b6a5fd` | stable |
+| `--tk-link` | `.tk-link` | `#0070a6` / `#6fc1f6` | stable |
 | `--tk-operator` | `.tk-operator` | `#c2335f` / `#ff8db2` | stable |
 | `--tk-punct` | `.tk-punct` | `var(--t2)` | stable |
 | `--tk-inserted` | `.tk-inserted` | `var(--ok)` | stable |
@@ -226,11 +231,6 @@ To recolor highlighting in your block only, set the variables on a scoped select
 	--tk-string: var(--ok);
 }
 ```
-
-When a surface has a program palette (`.sf-pal` on the regions), `.sf-pal .tk-*` rules color tokens from
-`--sf-p-syntax*` instead (see [Program palette](#program-palette)). A `syntax*` token the palette leaves
-out draws in the surrounding text color, not in `--tk-*`; `.tk-inserted` and `.tk-deleted` read
-`--sf-c-ins` and `--sf-c-error`. Plugin surfaces don't have a palette, so the `--tk-*` colors apply.
 
 ## Terminal tokens
 
@@ -251,7 +251,6 @@ look like the terminal grid.
 | `--tv-m2` | Current match highlight (mark group 2). | accent at 26% / 34% | follows the theme's `--accent` | stable |
 | `--tv-m3` | Mark group 3. | `--live` at 24% / 32% | follows the theme's `--live` | stable |
 | `--ansi0` … `--ansi15` | The 16 ANSI colors: 0–7 normal (black, red, green, yellow, blue, magenta, cyan, white), 8–15 bright. | Tern's own palette (`--ansi1` is `#cf3a3f` / `#ff6166`) | set from the theme | stable |
-| `--tv-contrast` | Minimum WCAG ratio for automatic text contrast correction. | not defined | set by the "minimum contrast" option | internal |
 
 The ANSI colors are the theme's real palette. To make a plugin color match what a shell program would
 print in "red", use `var(--ansi1)`.
@@ -279,21 +278,25 @@ region's zoomed px and stay exact.
 ## Surface grid metrics
 
 Set inline on every region element (`.sf-main`, `.sf-dock`, `.sf-layer`) by the view
-whenever the terminal font or cell size changes. They inherit into every node.
+whenever the terminal font, the UI font size, the cell size or the tab width changes. They inherit into every
+node.
 
 | Variable | What it is | Stability |
 | --- | --- | --- |
 | `--sf-fs` | The terminal font size, in the region's px. The region's `font-size` (fallback `12px`). | stable, read-only |
-| `--sf-lh` | The terminal line height (cell height). The region's `line-height` (fallback `17px`). | stable, read-only |
+| `--sf-lh` | The region's line: the terminal line height (cell height), or `18px` in a sans region (`.sf-sans`). The region's `line-height` (fallback `17px`). | stable, read-only |
+| `--sf-grid-lh` | The terminal line height, in every region; what the mono kinds (`code`, `diff`, `ansi`, …) use in a sans region. | stable, read-only |
 | `--sf-cw` | The terminal cell width (one `ch` of the grid font). | stable, read-only |
-| `--sf-zoom` | The region's CSS `zoom` (terminal font ÷ 13), a plain number. Divide a host px length by it. | stable, read-only |
+| `--sf-zoom` | The region's CSS `zoom` (UI font size ÷ 13), a plain number. Divide a host px length by it. | stable, read-only |
+| `--sf-tab` | Columns per tab stop in `code`, `diff` and Markdown code: Tern's Tab width setting, a plain number for `tab-size`. | stable, read-only |
 
-Tern's sheets are drawn for a 13px terminal font, and each region is zoomed by `font / 13`. So plain px in
-your sheet scale with the user's font size. The view writes the metrics divided by the zoom, so after zoom
-they come out exact on screen: `--sf-fs` therefore always reads `13px`, and `--sf-lh` and `--sf-cw` are the
-cell's height and width in the same 13px design units. Use `--sf-lh` and `--sf-cw` when a length must land
-exactly on the grid. Prop extents compile to these values: `"40ch"` becomes `calc(40 * var(--sf-cw))` and
-`"10lines"` becomes `calc(10 * var(--sf-lh))`.
+Tern's sheets are drawn for a 13px font, and each region is zoomed by the UI font size over 13 (Settings ›
+Appearance; the terminal font size unless the user set it apart). So plain px in your sheet scale with the
+interface around the view. The view writes the terminal metrics divided by the zoom, so after zoom they come
+out exact on screen: `--sf-fs` reads `13px` while the two sizes agree, and `--sf-lh` and `--sf-cw` are the
+cell's height and width in the same design units. Use `--sf-fs` for text that reads at the terminal's size,
+and `--sf-lh` and `--sf-cw` when a length must land exactly on the grid. Prop extents compile to these
+values: `"40ch"` becomes `calc(40 * var(--sf-cw))` and `"10lines"` becomes `calc(10 * var(--sf-lh))`.
 
 ```css
 /* a gutter exactly six cells wide, a list exactly eight lines tall */
@@ -331,19 +334,18 @@ Under the Console chat style, `main` spaces its blocks with `--cn-gap` (set on t
 
 ## Tone colors
 
-Defined on `:root` in `surface.css`. When a program palette is present, the palette
-overrides some of them on the regions (see the "Palette" column).
+Defined on `:root` in `surface.css`.
 
-| Variable | Tone | Default | Palette | Stability |
-| --- | --- | --- | --- | --- |
-| `--sf-ok` | success | `var(--ok)` | `success` | stable |
-| `--sf-warn` | warning | `var(--warn)` | `warning` | stable |
-| `--sf-bad` | error | `var(--bad)` | `error` | stable |
-| `--sf-info` | info | `#0e89a8` / `#35c7e6` | — | stable |
-| `--sf-muted` | muted | `#64666e` / `#939393` | `muted` | stable |
-| `--sf-neutral` | neutral | `#181a2c` / `#fff`; `var(--ink)` under a Tern theme | — | stable |
-| `--sf-user` | user | `var(--ink-pen)` | — | stable |
-| `--sf-accent` | accent | not defined (falls back to `--accent`) | `accent` | context |
+| Variable | Tone | Default | Stability |
+| --- | --- | --- | --- |
+| `--sf-ok` | success | `var(--ok)` | stable |
+| `--sf-warn` | warning | `var(--warn)` | stable |
+| `--sf-bad` | error | `var(--bad)` | stable |
+| `--sf-info` | info | `#0e89a8` / `#35c7e6` | stable |
+| `--sf-muted` | muted | `#64666e` / `#939393` | stable |
+| `--sf-neutral` | neutral | `#181a2c` / `#fff`; `var(--ink)` under a Tern theme | stable |
+| `--sf-user` | user | `var(--ink-pen)` | stable |
+| `--sf-accent` | accent | not defined (falls back to `--accent`) | context |
 
 ### How tones resolve
 
@@ -388,24 +390,26 @@ rule wins on specificity.
 ## Span token colors
 
 Defined on `:root` in `surface.css`. A span's style tokens become `.sf-t-<token>`
-classes. Each colored token reads one `--sf-c-<token>` variable:
+classes. Each colored token reads one `--sf-c-<token>` variable, which takes the theme's color for the
+nearest omp token first ([Theme token colors](#theme-token-colors)) and Tern's own color when the
+theme has none:
 
-| Variable | Class | Default | Palette source (first present) | Stability |
-| --- | --- | --- | --- | --- |
-| `--sf-c-muted` | `.sf-t-muted` | `var(--t3)` | `muted` | stable |
-| `--sf-c-dim` | `.sf-t-dim` | `var(--t4)` | `dim` | stable |
-| `--sf-c-accent` | `.sf-t-accent` | `var(--accent-ink)` | `accent` | stable |
-| `--sf-c-success` | `.sf-t-success` | `var(--ok)` | `success` | stable |
-| `--sf-c-warning` | `.sf-t-warning` | `var(--warn)` | `warning` | stable |
-| `--sf-c-error` | `.sf-t-error` | `var(--bad)` | `error` | stable |
-| `--sf-c-info` | `.sf-t-info` | `var(--sf-info)` | `syntaxType` | stable |
-| `--sf-c-link` | `.sf-t-link`, `.sf-link` | `var(--accent)` | `mdLink`, `accent` | stable |
-| `--sf-c-num` | `.sf-t-num` | `#b25e00` / `#f5b54a` | `syntaxNumber` | stable |
-| `--sf-c-path` | `.sf-t-path` (its `.dir` part uses `--sf-c-muted`) | `var(--t1)` | `statusLinePath`, `mdLinkUrl` | stable |
-| `--sf-c-key` | `.sf-t-key` | `var(--t2)` | — | stable |
-| `--sf-c-ins` | `.sf-t-ins` | `var(--ok)` | `toolDiffAdded`, `success` | stable |
-| `--sf-c-del` | `.sf-t-del` | `var(--t3)` | `toolDiffRemoved`, `error` | stable |
-| `--sf-c-code` | `.sf-t-code` | `currentColor` | `mdCode` | stable |
+| Variable | Class | Default | Stability |
+| --- | --- | --- | --- |
+| `--sf-c-muted` | `.sf-t-muted` | `--omp-muted`, else `var(--t3)` | stable |
+| `--sf-c-dim` | `.sf-t-dim` | `--omp-dim`, else `var(--t4)` | stable |
+| `--sf-c-accent` | `.sf-t-accent` | `--omp-accent`, else `var(--accent-ink)` | stable |
+| `--sf-c-success` | `.sf-t-success` | `--omp-success`, else `var(--ok)` | stable |
+| `--sf-c-warning` | `.sf-t-warning` | `--omp-warning`, else `var(--warn)` | stable |
+| `--sf-c-error` | `.sf-t-error` | `--omp-error`, else `var(--bad)` | stable |
+| `--sf-c-info` | `.sf-t-info` | `--omp-syntaxType`, else `var(--sf-info)` | stable |
+| `--sf-c-link` | `.sf-t-link`, `.sf-link` | `--omp-mdLink`, `--omp-accent`, else `var(--accent)` | stable |
+| `--sf-c-num` | `.sf-t-num` | `--omp-syntaxNumber`, else `#b25e00` / `#f5b54a` | stable |
+| `--sf-c-path` | `.sf-t-path` (its `.dir` part uses `--sf-c-muted`) | `--omp-statusLinePath`, `--omp-mdLinkUrl`, else `var(--t1)` | stable |
+| `--sf-c-key` | `.sf-t-key` | `var(--t2)` | stable |
+| `--sf-c-ins` | `.sf-t-ins` | `--omp-toolDiffAdded`, `--omp-success`, else `var(--ok)` | stable |
+| `--sf-c-del` | `.sf-t-del` | `--omp-toolDiffRemoved`, `--omp-error`, else `var(--t3)` | stable |
+| `--sf-c-code` | `.sf-t-code` | `--omp-mdCode`, else `currentColor` | stable |
 
 The other span tokens don't use a color variable. `strong` uses `color: var(--t1)` with weight 600. `em`,
 `mono`, `icon` and `hide` only set style, tabular numerals, face or visibility. `mark` uses `--sf-mark-bg`
@@ -419,8 +423,8 @@ with a fallback of `rgb(from var(--accent) r g b/16%)`. `typo` draws spelling do
 </figure>
 
 Kinds that take a color `token` (chart series, meter parts, effort) resolve it the same way. A semantic
-token becomes `var(--sf-c-<token>)` and a program token becomes `var(--sf-p-<token>, <fallback>)`.
-So recoloring `--sf-c-success` also recolors a meter part with `token = "success"`.
+token becomes `var(--sf-c-<token>)`; an omp token becomes `var(--omp-<token>, …)` over the nearest
+semantic token's. So recoloring `--sf-c-success` also recolors a meter part with `token = "success"`.
 
 ```css
 /* make "muted" spans quieter only in this block */
@@ -431,69 +435,46 @@ So recoloring `--sf-c-success` also recolors a meter part with `token = "success
 
 See [Styling Views](index.md) for the full span token class list.
 
-## Program palette
+### Theme token colors
 
-A program that sends a palette (the surface protocol's `t` message,
-[Program palette](../protocol/theme.md#program-palette); omp does) colors its own surface when the user has
-"Use program colors" on (the default). The view
-then sets these properties inline on the region elements and adds the class `.sf-pal` to them. It uses
-the variant matching Tern's appearance, else the only one sent. All text colors are contrast-corrected
-against the surface background (`--tv-bg`) and against each tint over it, toward the theme's ANSI
-colors: at least 4.5:1, or 3:1 for quiet tokens (`muted`, `dim`, `thinkingOff`, `syntaxComment`, `mdHr`
-and border and separator tokens). So a variable can differ from the hex the program sent.
+Tern's themes are omp themes ([Custom Themes](../guides/themes.md)), and Tern sets the theme's own color
+for each of omp's text tokens on the root element as `--omp-<token>`: `--omp-mdHeading`,
+`--omp-syntaxKeyword`, `--omp-toolDiffAdded` and the rest of the names in
+[Text and Code](../elements/text.md#program-theme-tokens), except the `…Bg` fills. Each is already
+relit to read on the terminal background, code blocks and popovers. A token the theme leaves out is not
+defined, so always read one with a fallback.
 
-**Plugin surfaces never have a palette.** The plugin API has no way to send one, so in a plugin block or
-lens, none of these properties is defined and `.sf-pal` is absent. They are documented here so you
-recognize them in Tern's sheets, and because every rule that reads them has a fallback that lands on the
-variables above.
+They color what omp's colors would: a span styled with an omp token (`toolTitle`, `statusLineModel`)
+reads its own variable before its semantic class's, highlighted code reads the `syntax*` ones before
+the `--tk-*` colors, and markdown reads `mdHeading`, `mdLink`, `mdCode`, `mdQuote`, `mdQuoteBorder`,
+`mdListBullet`, `mdHr` and `mdCodeBlock`.
+
+```css
+/* a plugin's section titles in the theme's heading color */
+[data-surface='plugin.ci.main'] .title {
+	color: var(--omp-mdHeading, var(--t1));
+}
+```
+
+## Context fills
+
+These variables are not defined by default. Tern's rules for card tints, selection, marks and the
+status bar read them with fallbacks, so you can define them yourself on your region.
 
 | Variable | What it is | Stability |
 | --- | --- | --- |
-| `--sf-p-<token>` | Every text token in the program's theme (`toolTitle`, `statusLineModel`, `syntaxKeyword`, `mdHeading`, `text`, …) as a hex color. Tokens ending in `Bg` are fills and never become `--sf-p-*`. | context |
-| `--sf-c-<semantic>` | The span token colors above, overridden from the palette sources listed in the span table. | context (the defaults are stable) |
-| `--sf-accent`, `--sf-ok`, `--sf-warn`, `--sf-bad`, `--sf-muted` | Tone colors from the palette's `accent`, `success`, `warning`, `error` and `muted`. | context |
-| `--sf-tint-success` | `toolSuccessBg` at 60% opacity. Card fill for `success`, fallback `--sf-card-bg`. | context |
-| `--sf-tint-error` | `toolErrorBg` at 60%. | context |
-| `--sf-tint-pending` | `toolPendingBg` at 60%. | context |
-| `--sf-tint-user` | `userMessageBg` at 60%. | context |
-| `--sf-tint-custom` | `customMessageBg` at 60%. | context |
-| `--sf-tint-neutral` | `cardBg` at 60%. | context |
-| `--sf-tint-info` | `infoBg` at 60%. | context |
-| `--sf-sel` | `selectedBg` at 60%: the selected list item's fill (fallback: accent at 10% / 16%). | context |
-| `--sf-mark-bg` | `selectedBg` at 60%: the `mark` span's fill. | context |
-| `--sf-status-bg` | `statusLineBg` at 60%: the status bar background (fallback `var(--page)`). | context |
+| `--sf-tint-success` | Card fill for `success`, fallback `--sf-card-bg`. | context |
+| `--sf-tint-error` | Card fill for `error`. | context |
+| `--sf-tint-pending` | Card fill for `pending`. | context |
+| `--sf-tint-user` | Card fill for `user`. | context |
+| `--sf-tint-custom` | Card fill for custom-message cards. | context |
+| `--sf-tint-neutral` | Fill for other cards. | context |
+| `--sf-tint-info` | Card fill for `info`. | context |
+| `--sf-sel` | The selected list item's fill (fallback: accent at 10% / 16%). | context |
+| `--sf-mark-bg` | The `mark` span's fill. | context |
+| `--sf-status-bg` | The status bar background (fallback `var(--page)`). | context |
 
-Only `accent`, `success`, `warning`, `error` and `muted` reach the tones. `neutral`, `info`, `pending`
-and `user` keep Tern's colors; their cards still take the `cardBg`, `infoBg`, `toolPendingBg` and
-`userMessageBg` tints. This palette, sent after `o`, drives the figure below:
-
-```text
-t;{"sf":"s1",
- "dark":{"text":"#ebdbb2","accent":"#fe8019","success":"#b8bb26","warning":"#fabd2f","error":"#fb4934",
-  "muted":"#a89984","dim":"#7c6f64","toolDiffAdded":"#8ec07c","toolDiffRemoved":"#cc241d",
-  "mdLink":"#83a598","statusLinePath":"#d3869b","mdCode":"#8ec07c","syntaxNumber":"#d3869b",
-  "syntaxType":"#83a598","toolTitle":"#fabd2f","syntaxKeyword":"#fb4934",
-  "toolSuccessBg":"#32361a","toolErrorBg":"#3c1f1e","toolPendingBg":"#2c2a3a","userMessageBg":"#3c3836",
-  "customMessageBg":"#2e3b3b","cardBg":"#282828","infoBg":"#1d2f36","selectedBg":"#504945",
-  "statusLineBg":"#32302f"},
- "light":{"text":"#3c3836","accent":"#af3a03","success":"#79740e","warning":"#b57614","error":"#9d0006",
-  "muted":"#7c6f64","dim":"#a89984","toolDiffAdded":"#427b58","toolDiffRemoved":"#cc241d",
-  "mdLink":"#076678","statusLinePath":"#8f3f71","mdCode":"#427b58","syntaxNumber":"#8f3f71",
-  "syntaxType":"#076678","toolTitle":"#b57614","syntaxKeyword":"#9d0006",
-  "toolSuccessBg":"#e3e6c0","toolErrorBg":"#f6d6cf","toolPendingBg":"#e6e0ef","userMessageBg":"#ebdbb2",
-  "customMessageBg":"#d8e6e0","cardBg":"#f2e5bc","infoBg":"#d5e5ea","selectedBg":"#d5c4a1",
-  "statusLineBg":"#ebdbb2"},
- "name":{"dark":"gruvbox-dark","light":"gruvbox-light"}}
-```
-
-<figure class="tn-figure">
-<img class="tn-light" loading="lazy" decoding="async" src="../figures/styles-variables-palette.light.png" srcset="../figures/styles-variables-palette.light.png 2x" alt="The same tone and span token swatches recolored by a program palette, plus the tint, selection and program token variables it defines">
-<img class="tn-dark" loading="lazy" decoding="async" src="../figures/styles-variables-palette.dark.png" srcset="../figures/styles-variables-palette.dark.png 2x" alt="The same tone and span token swatches recolored by a program palette, plus the tint, selection and program token variables it defines">
-<figcaption>The swatches of the figure above under this palette, plus <code>--sf-tint-*</code>, <code>--sf-sel</code>, <code>--sf-mark-bg</code>, <code>--sf-status-bg</code> and four <code>--sf-p-*</code> tokens. Neutral, info, pending and user keep Tern's colors; dark <code>mdLink</code> and <code>syntaxType</code> come out contrast-corrected.</figcaption>
-</figure>
-
-Because these are context variables, you can define some of them yourself on your region. Tern's rules
-for selection, marks, card tints and the status bar read them with fallbacks:
+For example:
 
 ```css
 /* give a plugin's selected list rows and highlights a green wash */
@@ -520,11 +501,11 @@ so you can read them in a rule for that kind. All are **internal**.
 | `--sf-mt-gap` | `meter` (read) | Gap around marks on the track (fallback `14px`). You can set it. |
 | `--d` | `tree` rows | Row depth (indent `calc(var(--d) * 14px)`). |
 | `--sh-lo`, `--sh-mid`, `--sh-hi` | `shimmer` with a `palette` | The low, mid and high colors, as `var(--sf-c-<token>)`. Fallbacks `--t3`, `--t2`, `--t1`. |
-| `--i` | `shimmer` characters | The character's index; it staggers the animation. |
-| `--chart-c` | `chart` | The series color from its `token` (default `var(--sf-p-accent, var(--accent))`). |
+| `--sh-band` | `shimmer`, `fx = "shimmer"` (read) | Width of the sweeping band (fallback `5em`, about ten characters). You can set it. |
+| `--chart-c` | `chart` | The series color from its `token` (default `var(--accent)`). |
 | `--v`, `--x`, `--at` | `chart` bars and heatmap cells | A bar's height (0–1), a bar's or column's index, a month label's column. |
 | `--pf-room` | `prefs` menus | Room for an open menu, in px. |
-| `--sf-spindle` | spinners | `still` holds the spinner's resting frame. `.sf-still`, `.sf-paused`, `.sf-covered` and reduced motion set it. |
+| `--sf-spindle` | spinners | `still` holds the spinner's resting frame. `.sf-paused` and `.sf-covered` set it. |
 | `--spelling-error-color` | `.sf-t-typo` (read) | Color of the misspelling dots (fallback `#ff3b30`). |
 
 ## Examples

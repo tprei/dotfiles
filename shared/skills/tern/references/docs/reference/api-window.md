@@ -16,8 +16,9 @@ them interpreted.
 
 On desktop Carly uses a separate, conversation-local Luau VM with the same
 window `cx`. `lua` calls retain globals until `/new` or daily rollover;
-plugin reloads do not reset them. Window registration APIs are absent; `loadstring`
-and ordinary environment/filesystem/process/network/window APIs are available.
+plugin reloads do not reset them. Window registration APIs and `tern.secrets`
+are absent; `loadstring` and ordinary environment/filesystem/process/network/
+window APIs are available.
 Use `help("cx.session")` or `help("tern.process")` to discover shared declarations.
 
 ```lua
@@ -36,7 +37,10 @@ stored references resolve against the current live call. Using them outside a
 live call raises an error. Plugin contexts still expire when their handler returns.
 
 Prints and returned values become Carly's tool answer; `_` and `_out` retain
-the full first return and print text. Saved workspace `snippets/*.luau`
+the full first return and print text. `see(path)` adds the image at `path`
+(absolute or `~/`; a PNG, JPEG, GIF or WebP by its bytes, at most 5 MiB) to that
+answer for the model to look at, with an `[image N: path]` line; at most 8 per
+call, and anything else raises `see: <path>: <why>`. Saved workspace `snippets/*.luau`
 modules are loaded explicitly with `require("name")`, never automatically.
 Headless `carly lua "<code>"` stores the raw answer in `state.carly.last_tool`;
 its card displays it as a fenced code block to preserve prints and traceback
@@ -74,10 +78,14 @@ array. No return and no reply is an immediate error.
 - `return call:wait(ms?)`: wait for a callback, default 30000 ms, capped at 120000.
 - `call.cancelled`: true after completion, cancellation, expiry or reload.
 
-Late replies return false. Values are capped at 16 KiB; functions, userdata, threads,
-cycles and non-finite numbers fail with the offending path. Reload fails pending
-calls with `plugin <id> reloaded before answering`. Cached Carly-side export
-functions look up the new implementation at call time.
+Late replies return false. Arguments and answers are capped at 1 MiB of encoded
+JSON: a string answer (a reply or a single returned value) over the cap is cut
+on a UTF-8 boundary to fit and ends with `[… N bytes cut]`, N being the bytes
+left out; any other value over it fails. `call:fail` messages are capped at
+16 KiB. Functions, userdata, threads, cycles and non-finite numbers fail with
+the offending path. Reload fails pending calls with `plugin <id> reloaded
+before answering`. Cached Carly-side export functions look up the new
+implementation at call time.
 
 Context appends a **Plugins** section and
 advertises registered exports from every loaded local window plugin. Errors and
@@ -87,11 +95,12 @@ have ordinary plugin API capabilities.
 ## Registration
 
 Every registering member (`tern.command`, `tern.bind`, `tern.override`,
-`tern.route.*`, `tern.chrome.*`, `tern.css`, `tern.on`, `tern.carly.export`,
-`tern.carly.context`) may be called while
+`tern.route.*`, `tern.chrome.*`, `tern.files.button`, `tern.css`, `tern.on`,
+`tern.carly.export`, `tern.carly.context`) may be called while
 the entry loads or later, from any handler. Registrations made during a call
 take effect when the call returns: the palette rows, the keymap's plugin
-layer and the formatters are read again, and new sheets are installed. A
+layer, the Files pane's buttons and the formatters are read again, and new
+sheets are installed. A
 reload drops them all with the VM and runs the entry again.
 
 Plugins are ordered by id. "Plugin order" below means that order, and within
@@ -99,9 +108,10 @@ one plugin, registration order.
 
 ## Pane and tab ids
 
-Pane and tab ids are Lua numbers. A pane on a remote host carries a host tag
-that Tern moves from bit 56 down to bit 44 for Lua, so the id stays exact in
-a double. Pass ids back unchanged, as received from `cx.session`, payloads
+Pane and tab ids are Lua numbers. This machine's ids are the ones `tern ls`
+shows. A pane on a remote host carries a host tag that Tern packs, with the
+id, below 2^53 for Lua, so the id stays exact in a double. Pass ids back
+unchanged, as received from `cx.session`, payloads
 and `cx.layout` results; don't compute with them or compare them across
 windows.
 
@@ -237,7 +247,7 @@ type OpenRequest = {
 	origin: Origin,
 }
 
-type How = "default" | "beside" | "below" | "split" | "tab" | "replace" | "preview"
+type How = "default" | "beside" | "below" | "split" | "tab" | "replace" | "over" | "preview" | "glimpse"
 type Origin = "palette" | "files" | "drop" | "link" | "system" | "cli" | "carly"
 ```
 
@@ -250,7 +260,7 @@ Hook name `route.open`.
 | `path` | Absolute path; canonical (symlinks and `..` resolved) when it exists |
 | `line`, `col` | Position to reveal, 1-based, when the request names one |
 | `host` | Name of the host the file lives on |
-| `how` | Where it would open: `default`, `beside`, `below`, `split`, `tab`, `replace` (in place of the focused block), `preview` |
+| `how` | Where it would open: `default`, `beside`, `below`, `split`, `tab`, `replace` (in place of the focused block), `over` (in the focused pane's slot until it closes), `preview`, `glimpse` (over the whole tab until a click outside it; a click on a file in the Files pane asks for it) |
 | `origin` | What asked: `palette`, `files` (the Files pane), `drop`, `link` (a file link in a pane or file block), `system` (Finder's Open With, the Dock), `cli` (`tern open`), `carly` (Carly's window context) |
 
 `tern open` in a daemon pane is relayed to a window that takes opens, where
@@ -322,7 +332,7 @@ order below, decides; the others are ignored.
 | `{ block = "<plugin>.<id>", args = {…} }` | Opens that plugin block with `args` on the file's host (`req.host`), in the file's directory, placed by the request's `how` | Opens the block on the clicked pane's host, in the pane's directory, beside the pane when ⌥ was held |
 | `{ url = "…" }` | Treats the URL as a clicked link: link routes see it once, then the built-in handling | The built-in link handling of that URL (routes don't run again) |
 | `{ path = "…", how = … }` | Replaces the path (and the placement, when `how` is set), then the built-in open | Opens the path in a file block on the pane's host, placed by `how` (default: beside with ⌥, else default) |
-| `{ handled = true }` | Nothing else runs | Nothing else runs |
+| `{ handled = true }` | Nothing else runs; `tern open` succeeds without a block for that file | Nothing else runs |
 
 A route whose `block` names a kind no Ready plugin on that host defines
 opens nothing and toasts an error: "Could not open the block", with `No
@@ -340,14 +350,15 @@ A bad result is reported as a failure of the route's hook and counts as
 ## Chrome formatters
 
 Pure functions over a small input table: no `cx`, 4 ms budget, hook names
-`tab_title`, `window_title` and `status`. Each plugin has one formatter of
-each kind (a later call replaces it). Results are cached per distinct input
+`tab_title`, `window_title`, `status` and `widget <id>` (a widget's
+`render`). Each plugin has one formatter of each kind and one `render` per
+widget (a later call replaces it). Results are cached per distinct input
 (up to 256 inputs per kind, then the cache starts over) and the cache is
 cleared whenever a plugin's registrations change or a plugin calls
 [`tern.chrome.refresh`](#ternchromerefresh), so otherwise a formatter runs
 again only when its input changes. Failures are toasted at the window's
-next poll; a formatter that runs past 4 ms is disabled until the next
-reload.
+next poll; a formatter that runs past 4 ms pauses (5 s, longer if it keeps
+tripping).
 
 ### `tern.chrome.tab_title`
 
@@ -421,7 +432,8 @@ type StatusSegment = {
 }
 ```
 
-Status line segments for the focused pane. Every plugin's segments show, in
+Segments for the focused pane, shown in the widget bar's **Plugin segments**
+widget (`status`) when the user placed it. Every plugin's segments show, in
 plugin order; `nil` adds none. The declaration types `cwd` as optional; the
 window always sets it, to `""` when the directory is unknown.
 
@@ -436,9 +448,9 @@ cache key; it does not infer activity for programs without shell integration.
 | `tone` | Sets `data-tone` (`"accent"`, `"muted"`, `"error"`, …) |
 | `command` | Any action name ([Built-in Actions](actions.md)), run on click |
 
-Segments render as `<span class="sl-plugin" data-plugin="<id>">` inside the
-status line, with `data-tone` when set, and class `on` and `role="button"`
-when clickable. A `command` that doesn't parse toasts "A status segment's
+Segments render as `.wg-seg[data-plugin="<id>"]` inside the `status` widget
+of `#widgetbar`, with `data-tone` when set, and class `on` and
+`role="button"` when clickable. A `command` that doesn't parse toasts "A status segment's
 command is unknown" on click. A result that isn't a list or `nil` fails with
 `a status formatter returns a list of segments or nil`.
 
@@ -451,6 +463,210 @@ tern.chrome.status(function(pane)
 end)
 ```
 
+### `tern.chrome.widget`
+
+```lua
+tern.chrome.widget: (id: string, spec: WidgetSpec?) -> ()
+
+type WidgetSpec = {
+	name: string,
+	description: string?,
+	icon: string?,
+	styles: { "text" | "bar" | "ring" | "graph" }?,
+	render: (pane: StatusPaneInfo?) -> WidgetView?,
+}
+
+type WidgetView = {
+	text: string,
+	icon: string?,
+	tone: string?,
+	title: string?,
+	command: string?,
+	value: number?,
+	series: { number }?,
+	card: { WidgetCardRow }?,
+}
+
+type WidgetCardRow = {
+	id: string?,
+	label: string?,
+	text: string,
+	href: string?,
+	tone: string?,
+	actions: { { id: string, label: string } }?,
+}
+```
+
+Offers widget `id` to the widget bar along the window's foot, where it is
+`<plugin>/<id>`; the user places it from the bar's editor (palette › **Edit
+widgets…**). It is a registration, read when the call that made it returns;
+offering the same `id` again replaces the widget in place, and `nil` as
+`spec` takes it away. Widgets list by plugin id, then in the order they were
+offered.
+
+A window half's `render` runs in this window, on this machine: what it
+reads (`tern.kv`, `tern.fs`, `tern.process`) is this machine's, even when
+the focused pane runs on a remote host. A widget that shows state the host
+keeps belongs in the host half
+([Host API](api-host.md#ternchromewidget)): it renders there and reaches
+every window attached to that host. A window half's widget of the same id
+wins in its window.
+
+| Spec field | Meaning |
+| --- | --- |
+| `name` | The widget's name in the editor (required) |
+| `description` | A line under the name in the editor |
+| `icon` | A Tern icon name drawn before the widget |
+| `styles` | The styles the user may pick, the default first; default `{ "text" }` |
+| `render` | A formatter (required): the view for the focused pane, `nil` when none is focused |
+
+| View field | Meaning |
+| --- | --- |
+| `text` | Its text (required; may be empty) |
+| `icon` | A Tern icon name, in place of the declared one |
+| `tone` | Sets `data-tone` (`"accent"`, `"muted"`, `"error"`, …) |
+| `title` | Its tooltip |
+| `command` | Any action name ([Built-in Actions](actions.md)), run on click |
+| `value` | 0–1 (clamped; NaN reads as none): how full `bar` and `ring` draw |
+| `series` | 0–1 each (clamped), oldest first; `graph` draws the newest 120 |
+| `card` | Rows its hover card shows in place of `title`'s lines ([Widget cards](#widget-cards)) |
+
+Every style shows `text`; `bar` and `ring` draw `value` before it, `graph`
+draws `series` as a sparkline. A widget renders as
+`#widgetbar .wg[data-widget="<plugin>/<id>"][data-plugin="<plugin>"]` with
+`data-style`, `data-tone` when set, and class `on` and `role="button"` when
+clickable; see [Chrome and Styling](../guides/chrome.md#widgets).
+
+Raises ``tern.chrome.widget: bad id `<id>` `` for an id that isn't a
+lowercase letter followed by up to 31 lowercase letters, digits and `-`, and
+``tern.chrome.widget `<id>`: `` followed by `no name`, `no render function`,
+``unknown icon `<name>` `` or ``unknown style `<word>` ``. A `render` result
+that isn't a table or `nil` fails with `a widget's render returns a view
+table or nil`; a field of the wrong type with ``a widget view's `<field>` is
+<type>``. Failures toast as `Plugin <name>: widget <id> failed`.
+
+```lua
+tern.chrome.widget("context", {
+	name = "Kube context",
+	icon = "box",
+	render = function(pane)
+		if pane == nil or pane.program ~= "kubectl" then
+			return nil
+		end
+		return { text = context, tone = "accent", command = "plugin.k8s.contexts" }
+	end,
+})
+```
+
+#### Widget cards
+
+Resting the pointer on a widget (or clicking one without a `command`) shows
+its card: the widget's icon and name, then each line of `title` as a row,
+`Label: value` split in two. A view with `card` shows those rows instead,
+as Tern's own widgets do: a label, a text that may link, and buttons.
+
+| Row field | Meaning |
+| --- | --- |
+| `id` | The row's id, 1–64 characters: its buttons' events carry it as `row`. Required with `actions` |
+| `label` | Shown before the text, at most 200 characters |
+| `text` | Its text (required; at most 200 characters) |
+| `href` | A link the text opens as an `href` span in a plugin view does: ⌘-click (PC: Ctrl-click), or a plain click when Settings › General › Links › **Open links with** is **Click**. An `http`/`https` URL with a host (a browser block or the browser, per Settings › General › Links), a `file:` URL, or a `tern-<plugin>:` URL a [`tern.route.link`](#ternroutelink) handler claims |
+| `tone` | Tints the text (`"accent"`, `"muted"`, `"ok"`, `"warn"`, `"error"`); the row's `data-tone` |
+| `actions` | Up to 3 buttons after the text, each `{ id, label }` (1–64 characters each) |
+
+A card keeps its first 32 rows. A row that breaks these rules (no `text`, a
+field of the wrong type or over its length, an `href` of another scheme,
+more than 3 buttons, buttons without the row's `id`) is left out and logged
+in Tern's log; the rest of the view still shows. A `card` that isn't a list
+fails the render like any other field of the wrong type.
+
+A click on a button delivers `widget_action` to the half that offers the
+widget, as a canvas's buttons deliver `canvas_action` to its owner
+([Events](events.md#widget_action)): `{ widget, row, act }`, the widget's
+id, the row's `id` and the button's `id`. In the window half, register
+`tern.on("widget_action", function(ev, cx) ... end)`; the first truthy
+return takes the click, and when none does the window toasts `Nothing
+handles “<act>” here`. A host half's handlers get `(ev, cx: EffectCx)`
+([Host API](api-host.md#ternon)), with `ev.window` the clicking window's
+key; a window attached to a host whose Tern predates widget actions shows
+that host's buttons disabled. The card stays open after a button's click,
+so a handler that changes what the widget shows and calls
+[`tern.chrome.refresh`](#ternchromerefresh) updates the card in place.
+
+A "dev servers" widget, one row per server with its URL as a link and a
+Stop button, in a host half (the servers run where the panes do):
+
+```lua
+-- name -> { port = number, child = Child }: each server the plugin
+-- started with tern.process.spawn.
+local servers = {}
+
+tern.chrome.widget("servers", {
+	name = "Dev servers",
+	description = "Local dev servers and their URLs",
+	icon = "globe",
+	render = function()
+		local rows = {}
+		for name, server in servers do
+			local url = `http://localhost:{server.port}`
+			table.insert(rows, {
+				id = name,
+				label = name,
+				text = url,
+				href = url,
+				tone = "ok",
+				actions = { { id = "stop", label = "Stop" } },
+			})
+		end
+		if #rows == 0 then
+			return nil
+		end
+		table.sort(rows, function(a, b) return a.id < b.id end)
+		return { text = `{#rows} up`, tone = "accent", card = rows }
+	end,
+})
+
+tern.on("widget_action", function(ev, cx)
+	local server = servers[ev.row]
+	if ev.widget == "servers" and ev.act == "stop" and server then
+		server.child:kill()
+		servers[ev.row] = nil
+		tern.chrome.refresh()
+	end
+end)
+```
+
+### `tern.chrome.program_icon`
+
+```lua
+tern.chrome.program_icon: (program: string, icon: string?) -> ()
+```
+
+Chooses the icon that tabs, the palette's pane rows, parked cards and the
+other places that show a pane's program icon wear for `program`, in place
+of Tern's own. It is a registration, not a formatter: it is read when the
+call that made it returns, like a command or a bind.
+
+| Argument | Meaning |
+| --- | --- |
+| `program` | A program key, as the icons' `data-program` attribute spells it (`codex`, `claude`, `vim` for Vim and Neovim, `node`, `shell`, `other`; [Chrome and Styling](../guides/chrome.md#program-icons) lists them), or a command's name (`nvim`, `npm`, `aider`: what `TabInfo.program` gives). Matched ignoring case. |
+| `icon` | A Tern icon name ([Icon names](../elements/data.md#icon-names)): `provider-openai`, `provider:openai` (a model provider's logo), `sparkle`, an app tile such as `tile-omp`. `nil` takes this plugin's choice for `program` back. |
+
+A pane's icon is, first to last: its session's own icon (the one omp's
+sessions set), then the first plugin's choice (plugins in id order) for the
+pane's command name, then for its program key, then the `program_icons`
+setting's for the command name, then for the key, then Tern's. An app tile
+(`tile-*`) replaces the tab's card as it is; any other icon is drawn on a
+blank card. Text-only tabs draw it flat in the tab's text color.
+
+Raises ``tern.chrome.program_icon: unknown icon `<name>` `` for a name no
+icon has and `tern.chrome.program_icon: empty program` for a blank program.
+
+```lua
+-- Codex tabs wear OpenAI's mark instead of Codex's tile.
+tern.chrome.program_icon("codex", "provider-openai")
+```
+
 ### `tern.chrome.refresh`
 
 ```lua
@@ -458,7 +674,7 @@ tern.chrome.refresh: () -> ()
 ```
 
 Drops this window's cached results of every formatter and wakes the window,
-which redraws its tabs, status line and title on the next frame: every
+which redraws its tabs, widget bar and title on the next frame: every
 formatter runs again with the current input. Call it after data a formatter
 reads outside its input changes (an upvalue fed by a timer, a process, an
 event). Other windows keep their caches; each runs its own window half.
@@ -499,6 +715,70 @@ tern.chrome.status(function(pane)
 end)
 ```
 
+## `tern.files.button`
+
+```lua
+tern.files.button: (def: FilesButtonDef) -> ()
+
+type FilesButtonDef = {
+	id: string,
+	title: string,
+	icon: string?,
+	run: (files: FilesInfo, cx: WindowCx) -> (),
+}
+
+type FilesInfo = {
+	root: string?,
+	host: string,
+	selection: { string },
+	tab: "files" | "changes" | "refs",
+}
+```
+
+Adds a button to the Files pane's header, before More
+([Chrome and Styling](../guides/chrome.md#files-pane-buttons)).
+Every plugin's buttons show, in plugin order. Like the header's own tools,
+they fade in while the pointer is over the pane, and one shows while it has
+keyboard focus. Unlike those tools, they stay on the Changes and Refs tabs
+and in a narrow pane.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | ASCII letters, digits, `_` and `-` |
+| `title` | yes | Tooltip and accessible name |
+| `icon` | no | A Tern icon name; unknown or absent shows `puzzle` |
+| `run` | yes | Runs on click with the pane and a fresh `cx`, hook `files button <id>`, 50 ms |
+
+| `files` field | Meaning |
+| --- | --- |
+| `root` | The folder the pane shows, absolute on its host; `nil` when it shows none |
+| `host` | That folder's host name; `""` without a folder |
+| `selection` | Absolute paths of the selected rows, where a selected folder stands for its selected descendants; without a selection, the cursor row's path; may be empty |
+| `tab` | The tab the pane shows |
+
+Raises ``tern.files.button: bad id `<id>` (letters, digits, `_` and `-`)``,
+and a conversion error when `title` is not a string or `run` is not a
+function. Registering an `id` again replaces that button in place. A
+handler error is toasted like any other hook's.
+
+Buttons render as `<button class="icon-btn ft-hb ft-rv ft-plugin"
+data-plugin="<plugin>" data-id="<id>">` inside `.ft-plugins` in the header's
+`.ft-tools`, so `tern.css` can style one.
+
+```lua
+tern.files.button({
+	id = "butler",
+	title = "Open in Butler",
+	icon = "sparkle",
+	run = function(files, cx)
+		local target = files.selection[1] or files.root
+		if target then
+			cx:open(target, "beside")
+		end
+	end,
+})
+```
+
 ## `tern.css`
 
 ```lua
@@ -529,7 +809,7 @@ A plugin block's region elements (`.sf-main`, `.sf-dock`, `.sf-layer`) carry
 
 ```lua
 tern.css("status", [[
-#statusline .sl-plugin[data-plugin="k8s"] { color: var(--accent); }
+#widgetbar .wg-seg[data-plugin="k8s"] { color: var(--accent); }
 ]])
 ```
 
@@ -552,11 +832,69 @@ a fresh `cx`, except `window_start`, which receives only `cx`.
 | `command_finished` | `({pane, line, status, took_ms}, cx)` |
 | `cwd` | `({pane, path}, cx)` |
 | `title` | `({pane, title}, cx)` |
+| `agent_state` | `({pane, old, new}, cx)`: an agent's state, as `cx.agents:list()` gives it (`working`, `waiting_input`, `idle`, `exited`), changed; `old` is `nil` for an agent new since the last look |
+| `agent_finished` | `({pane, result}, cx)`: an agent's turn ended (`result` is `done` or `failed` as it reported) or the agent did (`exited`, or `closed` with its block) |
+| `float_moved` | `({pane, tab, over, corner?, stashed?, docked?}, cx)`: the user let go of a float they dragged or threw; it snapped to `corner` of `over`, slid off the `stashed` edge, or docked on the `docked` side of `over` |
+| `session_ended` | `({session, name, shown}, cx)`: a session went away (closed here, elsewhere or by `tern kill session`, or ended by an `--end-on-success` block that exited 0); when it was the one shown (`shown`), the window already shows the session it showed before |
+| `budget` | `({hook, state, ms?, paused_ms?}, cx)`: one of this plugin's own hooks paused for running over its budget (`state = "paused"`, its budget `ms`, the pause `paused_ms`) or resumed (`state = "resumed"`) |
 | `canvas_action` | `(ev: CanvasAction, cx) -> boolean?`, only for canvases owned by this plugin |
+| `canvas_resized` | `(ev: CanvasResized, cx)`: the user let go of a `split` they dragged (or reset) in a canvas this plugin owns; the canvas already keeps `ev.sizes` as the split's `sizes` ([Canvas cx](#canvas-cx)) |
+| `widget_action` | `(ev: {widget, row, act}, cx) -> boolean?`: a click on a button of one of this plugin's widget cards ([Widget cards](#widget-cards)); the first truthy return takes it |
+| `process_exit` | `({pid, status, stdout, stderr, timed_out}, cx)`: a `tern.process.run` child a previous VM of this plugin in this window started ended after that VM was gone ([Events](events.md#unload-and-process_exit)) |
+| `unload` | `(cx)`: a reload is about to replace this plugin's VM in this window, or the plugin is being turned off |
 
 Raises ``tern.on: unknown window event `<name>` ``. Hook names are the event
 names. [Events](events.md#window-events) covers when each fires and in what
 order.
+
+## `tern.secrets`
+
+```lua
+tern.secrets.get: (name: string) -> Awaitable<string?>
+tern.secrets.set: (name: string, value: string?) -> Awaitable<nil>
+```
+
+Keeps a plugin's credentials (API keys, OAuth tokens) in the system's secure
+storage instead of plain files: the login keychain on macOS, Credential
+Manager on Windows, the Secret Service on Linux, falling back to owner-only
+files under Tern's state directory when the system's store fails. A
+development build keeps them in those files alone, and a headless session
+(`tern shot`, `serve`, tests) in memory, fresh at every boot.
+
+| Function | Behavior |
+| --- | --- |
+| `get(name)` | Resolves with the secret stored under `name` (any bytes), or `nil` |
+| `set(name, value)` | Stores `value` (any bytes, at most 64 KiB) under `name`, replacing any, and resolves with `nil`; a `nil` value deletes it |
+
+Each secret is stored under the account `plugin.<plugin id>.<name>`, so a
+plugin reads and writes only its own. Names match `[a-z0-9][a-z0-9._-]{0,63}`.
+
+The store can block while the system asks to unlock the keychain, so both
+calls run off the UI thread and return awaitables: plugins use
+`:next(function(value, err, cx) … end)`. A bad name, a value over 64 KiB
+(checked before the store is touched) and a store failure fail the
+awaitable with `tern.secrets.get: <reason>` or `tern.secrets.set: <reason>`;
+nothing raises at the call except a non-string argument. A secret whose
+keychain stays locked (the user dismissed the unlock prompt) fails `get`
+rather than resolving `nil`: it is there, just out of reach.
+
+Window plugin halves only: host halves and Carly's own Lua VM don't have
+`tern.secrets`. Carly reaches a plugin's credentials only through the
+plugin's exports.
+
+```lua
+tern.secrets.get("api.token"):next(function(token, err, cx)
+	if err then
+		cx:toast("error", "Keychain", err)
+	elseif not token then
+		cx:toast("info", "Sign in first")
+	else
+		tern.fetch("https://api.example.com/me", {
+			headers = { Authorization = "Bearer " .. token },
+		}, function(result, cx) … end)
+	end
+end)
+```
 
 ## Window cx
 
@@ -588,15 +926,19 @@ declare extern type WindowCx with
 	screen: ScreenCx
 	function run(self, pane: number, text: string): ()
 	function open(self, target: string, how: How?, reveal: Reveal?): ()
-	function new_block(self, kind: string, args: { string }?, how: How?, reveal: Reveal?): number?
+	function new_block(self, kind: string, args: { string }?, how: How?, opts: BlockOpts?): number?
 	function command(self, id: string): ()
 	function action(self, name: string): ()
 	function ask_carly(self, text: string): ()
+	function pick(self, opts: PickOptions): Awaitable<PickItem?>
+	function prompt(self, opts: PromptOptions?): Awaitable<string?>
 	function toast(self, level: ToastLevel, text: string, sub: string?): ()
 	function copy(self, text: string): ()
+	function window_key(self): string
 end
 
 type ToastLevel = "success" | "info" | "error"
+type BlockOpts = { focus: boolean?, target: number?, dir: Dir?, ratio: number? }
 ```
 
 Window handlers that act get a `cx`: commands, binds, overrides, routes,
@@ -622,22 +964,125 @@ running raises `cx is already in use`.
 | `cx.procs` | [Processes cx](#processes-cx), local desktop only | |
 | `cx.layout` | [Layout cx](#layout-cx) | |
 | `cx.canvas` | [Canvas cx](#canvas-cx) | |
+| `cx.whiteboard` | [Whiteboard cx](#whiteboard-cx) (desktop) | |
 | `cx.docs` | [Documents cx](#documents-cx) (desktop) | |
 | `cx:run(pane, text)` | Writes `text` to the pane's program as typed; end with `"\r"` to run a shell command | `no program runs in that pane` |
 | `cx:open(target, how?)` | Tern's own open (routes don't run). With `how`, a path (absolute, `file://`, or relative to the focused pane's directory) opens in a file block placed by `how`. Without `how`, or for a non-path, `target` opens as a link clicked in the focused pane: files in a file block, folders in the Files pane, web links in a browser block or the browser, anything else through the system | ``unknown how `<how>` `` |
-| `cx:new_block(kind, args?, how?)` | Opens a plugin block of `kind` (`"<plugin>.<id>"`) with `args` on the window's current host, placed by `how` (default `default`), and focuses it; returns its pane, or `nil` (no toast: the caller decides) when no Ready plugin there defines `kind` | ``unknown how `<how>` `` |
+| `cx:new_block(kind, args?, how?, opts?)` | Opens a plugin block of `kind` (`"<plugin>.<id>"`) with `args` on the window's current host, placed by `how` (default `default`), and focuses it (`opts.focus = false` keeps the shown focus). `opts.target`, `opts.dir` and `opts.ratio` [place and size it](#opening-at-a-saved-size) as for `cx.canvas:open`. Returns its pane, or `nil` (no toast: the caller decides) when no Ready plugin there defines `kind` | ``unknown how `<how>` ``; a bad `target`, `dir` or `ratio` |
 | `cx:command(id)` | Runs built-in command `id`; overrides don't run | ``unknown command `<id>` `` |
 | `cx:action(name)` | Runs any keymap action, including `plugin.<id>.<command>`, with ordinary window-plugin capabilities for Carly too | Unknown action or plugin handler |
 | `cx:ask_carly(text)` | Opens Carly and asks a shown question from any window-plugin context, including callbacks, exports and Carly itself | Empty question |
+| `cx:pick(opts)` | [Asks the user](#asking-the-user) to choose one of `opts.items` in a picker over the focused pane; resolves with the chosen item, `nil` when dismissed | `cx:pick: items is missing`, `cx:pick: items is empty`, `cx:pick: item <n> is not a table`, `cx:pick: item <n> has no label` |
+| `cx:prompt(opts?)` | [Asks the user](#asking-the-user) to type a line in a field over the focused pane; resolves with the text, `nil` when dismissed | |
 | `cx:toast(level, text, sub?)` | Shows a toast in this window; `sub` is a second line | ``unknown toast level `<level>` (success, info or error)`` |
 | `cx:copy(text)` | Puts `text` on the clipboard | |
+| `cx:window_key()` | This window's key: what `tern … --window KEY` takes and `tern inspect` lists beside each client's `conn` (`""` for the first window, `"2"`, `"3"`, … for the others). Processes started with `tern.process.run` from the window context get it as `TERN_WINDOW_KEY`, so `tern …` commands they run reach this window without `--window` | |
 
 `how` values: `default`, `beside`, `split` (same as `beside`), `below`,
 `tab`, `replace` (in place of the focused block; `default` when nothing has
-focus), `preview`.
+focus), `over` (see below), `preview`. `replace` and `preview` place files:
+`cx:new_block` opens its plugin block beside the focused block for every
+value but `below`, `tab` and `over`, and only `over` takes another block's
+place.
+
+`over` opens a new block, of any kind, in the focused pane's slot (in
+`target`'s slot when `cx:new_block`'s `opts` or `cx.canvas:open`'s spec
+gives one), as a program run in that pane would take it over. The pane
+leaves sight, parked in its session's deck with its program still running.
+When the new block closes, by any route (`cx:exit`, ⌘W,
+`cx.layout:close`, `tern close`, its program exiting, in any window of the
+session, before or after a restart), the pane goes back into that same
+slot, under its own id and with its state, and takes focus. Closing the
+tab puts the pane back too, and it closes with the tab: Reopen closed tab
+brings the tab back as it was under the block. With nothing focused,
+`over` is `default`; over a floating pane it opens beside the pane that one
+floats over. A pane dealt out of the deck meanwhile stays where it was
+dealt, and the block just closes; so does a block parked or floated since.
 
 Layout and session changes replicate to the other windows of the session;
 focus stays this window's own.
+
+### Asking the user
+
+`cx:pick` and `cx:prompt` ask the person at the window a question in
+Tern's own picker, drawn over the focused pane without dimming the rest of
+the window (centered over the dimmed window when no pane shows). They
+return at once with an [awaitable](api-shared.md#awaitables-and-ternsleep); the answer arrives in
+`:next(function(answer, err, cx) … end)` with a fresh `cx`, or through
+`await` in Carly's Lua.
+
+```lua
+type PickItem = {
+	label: string, detail: string?, group: string?, icon: string?, current: boolean?,
+	[string]: any,
+}
+type PickOptions = { items: { PickItem }, placeholder: string?, icon: string?, action: string? }
+type PromptOptions = { value: string?, placeholder: string?, icon: string?, action: string? }
+```
+
+| Option | Meaning |
+| --- | --- |
+| `items` | `cx:pick` only, required: the rows, in this order. Typing filters them on `label`; the first 200 matches show |
+| `value` | `cx:prompt` only: the text the field starts with, selected so typing replaces it |
+| `placeholder` | The empty field's hint, also the picker's accessible name |
+| `icon` | The field's Tern icon; unknown or absent shows `puzzle` |
+| `action` | What ↵ does, shown in the key legend: `select` (pick) or `confirm` (prompt) unless given |
+
+| Item field | Meaning |
+| --- | --- |
+| `label` | What the row says |
+| `detail` | Dim text after the label |
+| `group` | A heading over a run of consecutive items with the same group |
+| `icon` | The row's Tern icon (default: the field's) |
+| `current` | Shows a check, marking the current choice |
+
+↑/↓ move, ↵ answers, Esc or a press outside the picker dismisses it.
+`cx:pick` resolves with the chosen item: the very table passed in, so
+any other fields it carries (a path, an id) come back with it.
+`cx:prompt` resolves with the text as typed, which may be empty. Both
+resolve with `nil` when the user dismissed the picker, or when another
+picker, the palette or another plugin's question took its place: one
+question shows at a time. The awaitable never fails.
+
+```lua
+local function quote(s: string): string
+	return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+tern.command({
+	id = "branch",
+	title = "New branch…",
+	icon = "branch",
+	run = function(cx)
+		local pane = cx.session:focused()
+		cx:prompt({ placeholder = "Branch name", icon = "branch", action = "create branch" })
+			:next(function(name, _err, cx)
+				if name and name ~= "" and pane and cx then
+					cx:run(pane, "git switch -c " .. quote(name) .. "\r")
+				end
+			end)
+	end,
+})
+
+tern.command({
+	id = "deploy",
+	title = "Deploy to…",
+	run = function(cx)
+		cx:pick({
+			placeholder = "Deploy to…",
+			action = "deploy",
+			items = {
+				{ label = "staging", detail = "eu-west-1", group = "Pre-production", url = "https://staging.example.com" },
+				{ label = "production", detail = "eu-west-1", group = "Live", url = "https://example.com" },
+			},
+		}):next(function(target, _err, cx)
+			if target and cx then
+				cx:toast("info", "Deploying to " .. target.label, target.url)
+			end
+		end)
+	end,
+})
+```
 
 ### Documents cx
 
@@ -680,7 +1125,9 @@ return await(cx.docs:outline("/tmp/plan.md"))
 
 A canvas is the native block kind `tern.canvas`: persistent, replicated
 content supplied from window Lua, without a host entry. The package id
-`tern` is reserved. Its surface role is `plugin.tern.canvas`.
+`tern` is reserved. Its surface role is `plugin.tern.canvas`. It shows UI
+nodes and has no shapes: whiteboards (canvas blocks, kind `canvas`) are
+[`cx.whiteboard`](#whiteboard-cx)'s, and `set` on one raises saying so.
 
 ```lua
 declare extern type CanvasCx with
@@ -688,11 +1135,13 @@ declare extern type CanvasCx with
 	function set(self, pane: number, change: CanvasChange): ()
 	function get(self, pane: number): CanvasInfo?
 	function list(self): { CanvasInfo }
+	function reveal(self, pane: number, target: CanvasReveal): (boolean, string?)
 end
 
+type CanvasReveal = { heading: string?, anchor: string? }
 type CanvasSpec = {
 	title: string, about: string?, view: Node?, md: string?, dock: Node?,
-	how: How?, focus: boolean?,
+	how: How?, focus: boolean?, target: number?, dir: Dir?, ratio: number?,
 }
 type CanvasChange = {
 	title: string?, about: string?, view: Node?, md: string?, dock: Node?,
@@ -707,10 +1156,12 @@ type CanvasAction = {
 	value: string?, mods: { string }?,
 	text: string?, title: string?, about: string?,
 }
+type CanvasResized = { pane: number, owner: string, node: string, sizes: { number } }
 ```
 
 `open` accepts either a `view` tree built with `tern.ui`, or Markdown `md`,
-not both. It defaults to `"beside"`, focusing the new pane for plugins and Carly.
+not both. It defaults to `"beside"`, focusing the new pane for plugins and Carly;
+`target`, `dir` and `ratio` [open it at a saved size](#opening-at-a-saved-size).
 A host without canvas support returns
 `nil, err`. The view's root is drawn; `dock` is pinned at the bottom.
 The view root key `__canvas` is reserved for hidden metadata and raises
@@ -725,19 +1176,52 @@ key appends below an existing parent; unknown parents raise.
 Plugin updates name their own id; Carly may update any canvas. The creator's
 plugin id, or `"carly"`, remains stored. Any caller may read canvases.
 
+`reveal` scrolls a canvas's pane to a heading of the Markdown it draws (`md`,
+or `md` nodes in its view), named by its text (`{heading = "Setup guide"}`) or
+by a link's fragment (`{anchor = "setup-guide"}`, `#` and GitHub's
+`user-content-` prefix allowed). Headings are anchored as GitHub anchors them:
+lowercased, punctuation dropped, spaces as `-`, a repeated heading numbered
+`notes-1`, `notes-2`, … in each Markdown view. It returns `true` once
+scrolled, or `false` and why when the pane draws no such heading (a view
+`set` in the same handler draws on the next frame). Give exactly one of the
+two fields; a pane that is no canvas raises. A plugin following its own
+`[Setup](#setup-guide)` links calls it from its `canvas_action` or link
+route handler; a `#fragment` link it leaves to Tern scrolls the same way.
+
 Limits are 256 KiB per encoded change, 2000 nodes, depth 32, 80 characters
 for title and 2000 for `about`. Invalid trees and paths raise before
-sending. Input/editor nodes are rejected (canvases take no keys), as are
+sending, as do fields the table doesn't declare (`owner` included) and a
+`set` with no fields. Input/editor nodes are rejected (canvases take no keys), as are
 images (no blob transport). State survives daemon restarts; reloading a
 plugin does not reset its canvases.
 
-Only `action` events reach the owner in the clicking window. Register
+Of clicks, only `action` events reach the owner, in the clicking window. Register
 `tern.on("canvas_action", function(ev, cx) ... end)` in a plugin. The
 first truthy return consumes the click; no handler or all falsy returns
 toast `Nothing handles “<act>” here`. Toggle and selection are local.
 `cx.session:event(pane, {ev = "action", id = node, act = name})` delivers
 the same action without a pointer, after the calling handler returns, for
 example from a test command.
+
+A [`split`](../elements/layout.md#split) in a canvas follows the user's
+drag. When they let go of a handle that moved (or double-click one back to
+`sizes`), the canvas keeps the new shares as that split's `sizes`, in every
+window: `get` reads them, and the split keeps them when the canvas is
+recreated or Tern restarts. Then the owner's
+`tern.on("canvas_resized", function(ev, cx) ... end)` handlers all run in
+that window with `{pane, owner, node, sizes}`: `node` is the split's id as
+a click reports it (`main.regions` for a root split keyed `regions`) and
+`sizes` one share per pane, summing to 1. Store `sizes` to carry the
+layout to another canvas, or pass it as the split's `sizes` when you build
+the view anew. Carly's canvases keep the shares without an event.
+
+```lua
+tern.on("canvas_resized", function(ev, cx)
+	if ev.node == "main.regions" then
+		state.regions = ev.sizes -- the next view passes `sizes = state.regions`
+	end
+end)
+```
 
 Carly registers `tern.carly.on_canvas(fn)` in her conversation VM, with
 the same payload, a fresh ordinary-capability context and a 50 ms budget.
@@ -770,6 +1254,144 @@ queued canvas Action prompt; `carly last "<contains>"` also asserts that
 the answer includes the given text. The same text is
 `state.carly.last_tool.text`.
 
+#### Layout transitions
+
+A `set` path names a child within its parent, and a node's id is its
+parent's id, a dot and its key, so moving a card from one section to
+another removes it from one and adds it to the other: without more, it
+vanishes there and appears here while everything around it jumps. Opt a
+container in with `transition = "layout"` (the view's root, or any
+container below it) and give whatever should travel a `motionKey`, unique
+within that container. On each update a node keeps its `motionKey` across
+parents and glides from where it showed to its new place and size in
+200 ms (`transitionMs` sets another, up to 1000; 0 snaps), and so do the
+siblings and section heads it pushes when they carry one. New keys fade in
+where they land; a key that leaves fades out where it was. Counts, state
+and actions are the new view's at once: only the drawing catches up. Two nodes sharing a `motionKey` in one
+container animate neither, and Tern logs it once. Without `transition`
+nothing moves.
+
+```lua
+local ui = tern.ui
+
+-- Cards move between Attention and Working; the sections, whose heads
+-- show the counts, glide with them.
+local function board(items: { { id: string, title: string, blocked: boolean } })
+	local attention, working = {}, {}
+	for _, item in items do
+		local card = ui.node("card", { key = item.id, motionKey = item.id, head = item.title })
+		table.insert(if item.blocked then attention else working, card)
+	end
+	return ui.node("col", { transition = "layout" }, {
+		ui.node("section", { key = "attention", motionKey = "attention",
+			head = "Attention · " .. #attention }, attention),
+		ui.node("section", { key = "working", motionKey = "working",
+			head = "Working · " .. #working }, working),
+	})
+end
+
+cx.canvas:set(pane, { view = board(items) })
+```
+
+#### Opening at a saved size
+
+`target`, `dir` and `ratio` (on a `CanvasSpec`, or in `cx:new_block`'s
+`opts`) place a new block and size it in the same call, so its first frame
+already has its final width: no frame at the default half, then a resize.
+
+- `target` is the pane to split (default: the focused pane) and `dir` the
+  side of it the block takes: `right` (the default), `down`, `left` or
+  `up`. Either one makes the placement a split of that pane, so they go
+  with `how` `default`, `beside` or `split`; with `tab` or `below` they
+  raise, as does a `target` in no tab.
+- `ratio` is the new block's share of the split it opens in, between 0 and
+  1 (exclusive), kept above the minimum pane size as a dragged divider is.
+  Without `target` or `dir` it sizes the split `how` made; it is ignored
+  when the block opens in a tab of its own.
+
+To reopen a sidebar at the width the user left it, read its share before
+closing it from `cx.session:layout(tab)`: a `TabTree` split's `ratio` is
+its first child's share, so a left sidebar's share is its split's `ratio`
+and a right one's `1 - ratio`. The pane beside still gives way with the
+usual split motion.
+
+```lua
+local pane, err = cx.canvas:open({
+	title = "Outline", md = outline, focus = false,
+	target = terminal, dir = "left", ratio = saved_share or 0.25,
+})
+```
+
+### Whiteboard cx
+
+Whiteboards are canvas blocks (kind `canvas`): shapes, arrows, text and ink
+on an endless page that the user draws on too. `cx.whiteboard` reads and
+edits them as Carly's `canvas_read` and `canvas_edit` tools do, in page
+units (one view px at 100%), with shapes named by their 16-hex-digit ids.
+Desktop only.
+
+```lua
+declare extern type WhiteboardCx with
+	function open(self, opts: { how: How?, focus: boolean? }?): Awaitable<number>
+	function read(self, pane: (number | string)?, query: WhiteboardQuery?): WhiteboardState
+	function edit(self, pane: (number | string)?, edits: { WhiteboardEdit }): WhiteboardResult
+end
+```
+
+`open` places an empty whiteboard (`how` defaults to `"beside"`) and
+resolves to its pane once it can be read and edited; it fails after 10
+seconds if the block never shows. A nil `pane` is the focused whiteboard,
+else the only one open; naming a `cx.canvas` panel or another block kind
+raises.
+
+`read` lists shapes back to front, each group before what is inside it,
+with `id`, `type`, the page box of its frame (`x`, `y`, `w`, `h`), text and
+style (defaults left out), plus `view`: the page area the user sees now
+and its `zoom`. Filter with `ids` (with what is inside them), `area`
+(`{x, y, w, h}`) and `max_shapes` (default 200, at most 2000).
+
+`edit` applies its edits in order as one undo step that the user can undo.
+Each edit has an `op`, and only the fields that op takes: any other field
+raises, naming the edit, and nothing lands. `add` makes a `type` (`rect`,
+`ellipse`, `diamond`, `triangle`, `hexagon`, `parallelogram`, `star`,
+`cylinder`, `pill`, `bracket`, `brace`, `text`, `arrow`, `line`, `polygon`,
+`curve`, `ink`, `highlight`, `image`) in the canvas's current style, and a
+`ref` names it for later edits of the same call. A `bracket` (`[`) or
+`brace` (`{`) opens to the right, takes no text and no arrows; `rotate` and
+`flip` turn it. The other ops are `move`,
+`resize`, `rotate`, `text`, `style`, `delete`, `lock`, `unlock`, `group`,
+`ungroup`, `duplicate`, `order`, `align`, `distribute`, `layout`, `flip`,
+`look`, `paper` and `show`; `help('WhiteboardEdit')` in Carly's VM lists
+their fields.
+
+`layout` places shapes without arithmetic: `ids` (each alone) or `groups`
+(lists of ids, each moved as one), `gap` apart (default 40), from the
+top-left `x`, `y` (default: where they start). `axis` makes a row or column
+lined up across it at `edge` (default the middle); `cols` fills a grid row
+by row, each shape centered in its cell. `distribute` with a `gap` keeps
+the first shape along the axis and puts the others exactly `gap` apart.
+The answer has the refs, the shapes touched, those removed and `notes`,
+which flag arrows whose two shapes touch (they draw short or not at all).
+
+```lua
+local pane = await(cx.whiteboard:open())
+local edits = {}
+local function box(name)
+	table.insert(edits, {op = 'add', type = 'rect', x = 0, y = 0, w = 160, h = 60, text = name, ref = name})
+end
+local services = {'Auth', 'Orders', 'Search'}
+box('CDN')
+for _, name in services do box(name) end
+-- The services in a row, then the CDN centered 100 above it.
+table.insert(edits, {op = 'layout', ids = services, axis = 'horizontal', gap = 60})
+table.insert(edits, {op = 'layout', groups = {{'CDN'}, services}, axis = 'vertical', gap = 100})
+for _, name in services do
+	table.insert(edits, {op = 'add', type = 'arrow', from_shape = 'CDN', to_shape = name})
+end
+cx.whiteboard:edit(pane, edits)
+return cx.whiteboard:read(pane).view
+```
+
 ### Session cx
 
 ```lua
@@ -781,6 +1403,7 @@ declare extern type SessionCx with
 	function tab_of(self, pane: number): number?
 	function pane(self, pane: number | string): PaneInfo?
 	function read(self, pane: number | string, opts: ReadOpts?): (BlockRead | string)?
+	function selection(self, pane: (number | string)?, opts: { max_chars: number? }?): BlockSelection?
 	function surface(self, pane: number | string, opts: SurfaceOpts?): (SurfaceTree | string)?
 	function view(self, pane: number | string, opts: SurfaceOpts?): (ViewNode | string)?
 	function event(self, pane: number | string, ev: { [string]: any }): ()
@@ -788,15 +1411,17 @@ declare extern type SessionCx with
 	function tabs(self): { TabInfo }
 	function focused(self): number?
 	function resolve(self, spec: string): number?
+	function block_types(self): { BlockTypeInfo }
 end
 ```
 
 | Method | Returns |
 | --- | --- |
-| `panes()` | Every pane in the window's tabs, as [`PaneInfo`](#ternchromestatus) (`cwd` is always a string here) |
+| `panes()` | Every pane of the window, in a tab or parked, as [`PaneInfo`](#ternchromestatus) (`cwd` is always a string here) |
 | `tabs()` | Every tab of the window, in every session, as [`TabInfo`](#ternchrometab_title) |
 | `focused()` | The focused pane's id, or `nil` |
-| `resolve(spec)` | The pane `spec` names, or `nil`: `"@focused"`, a pane id, an exact title, a title in any case, then a program name; among several matches, one in the active tab first |
+| `resolve(spec)` | The pane `spec` names, or `nil`: `"@focused"`, a pane id, an exact title, a title in any case, then a program name, parked panes included; among several matches, one in the active tab first, then one in any tab before a parked one |
+| `block_types()` | The block types this window can open on its current host, as `{kind, title, icon, palette, fullscreen}`: the native canvas, then every block of each Ready plugin there (`kind` is `"<plugin>.<block>"`; `palette` is whether the palette offers it, `fullscreen` whether the block has its tab to itself) |
 
 ```lua
 local pane = cx.session:resolve("nvim")
@@ -822,7 +1447,7 @@ trees, not the TSP trees returned by `surface`.
 
 #### Pane reads and trees
 
-`pane` and `panes` include window-only kind/tab/focused/floating/busy/at_prompt,
+`pane` and `panes` include window-only kind/tab/focused/floating/parked/busy/at_prompt,
 current `running = {line, ms}`, `last = {line, status, took_ms}`, exited/error/alert,
 browser URL, native path and plugin block kind. Host `tern.pane.list` stays unchanged.
 Inspection supplies `program`, `busy`, `at_prompt`, `running`, `last` and `exited`
@@ -850,9 +1475,12 @@ and one-based file `from` (default follows the view).
 | `database` | `path`, `memory`, `phase`, `read_only`, `dirty`, `area`, `schema`, `browse`, `execute`; cached query rows retain SQL NULL and mark unloaded rows |
 | `notebook` | `path`, `phase`, `kernel`, `dirty`, `active`, `cells` with source, outputs, tags, index, kind, execution count and state |
 | `board` | `path`, `phase`, `view`, `filter`, `hide_done`, `lanes` with title, complete/folded and cards containing text, done, tags, due, subtasks and cursor |
+| `canvas` | `canvas`, `phase`, `shapes`, `selected`, `tool`, `look`, `paper`; `error` when it failed |
 | `procs` | `sampled`, `totals`, `sort`, `descending`, `tree`, `filter`, `rows`, `selected` |
-| `profile` | `process`, `pid`, `take`, `show`, `samples`, `functions` with name/self/total, `focus`, `thread`, `query` |
+| `profile` | `process`, `pid`, `take` (a recording has `hosted = true` while the host's session daemon samples it), `show`, `samples`, `functions` with name/self/total, `focus`, `thread`, `query` |
 | `screen` | `host`, `display`, `phase`, `failure`, `control`, `frame = {w, h}`; pixels are not text |
+| `chooser` | `title`, `choices` (the block types the filter keeps, in order), `selected`, `query` (a new tab or split asking which block to open) |
+| `workplane` | `title`, `sheets` (each `pane`, its place `x`, `y` on the plane and the `tiles` hanging off it), `camera = {x, y, zoom}` once its view is mounted |
 
 Row-shaped lists carry `more` (or `<list>_more`) when capped; where supported,
 `first`/`total` describe the selected window. `as = "text"` names the limit in
@@ -860,6 +1488,24 @@ omission markers. Per-kind fields that are unavailable on this build are absent.
 SQL NULL cells and uncached whole-row slots are `tern.json.null`; a loaded row is
 always a table, even if all its cells are NULL. Empty arrays stay array-tagged.
 
+
+`selection(pane?, {max_chars?})` returns the text the user has selected in a
+block as `{pane, kind, text, chars_clipped?}`, or `nil` when nothing there is
+selected. The text is what copying takes: a terminal's selected cells, else
+the window's selection when it starts inside the block (a TSP surface such as
+omp's transcript, Carly, block UI), with Markdown list markers and paragraph
+breaks kept. `kind` is the block's `read` kind. Without `pane` it reads the
+focused pane, then the first other pane holding a selection. `max_chars`
+defaults to 8000 (maximum 64000); `chars_clipped = true` marks a cut. File
+blocks report their selections as `read` ranges instead. It never focuses or
+scrolls anything.
+
+```lua
+local sel = cx.session:selection()
+if sel then
+	return ("%s %d:\n> %s"):format(sel.kind, sel.pane, (sel.text:gsub("\n", "\n> ")))
+end
+```
 
 `surface` returns `{surface = {id, title?, role?, mode}, main?, dock?, layer?, more?}`.
 It chooses the live surface, else the newest retained inline one. Whole omitted
@@ -1069,18 +1715,19 @@ Dotted paths name nested fields (`carly.model`, `sqlite.drop.quoted`);
 | `keybinds()` | User keybind overrides, not the effective keymap |
 | `bind(chord, action_or_actions)` | Binds an action or priority-ordered action array |
 | `unbind(chord)` | Writes an empty override, leaving the keys to the program |
+| `reset(chord)` | Drops the chord's override, however spelled, restoring its default bindings |
 
 Unknown keys, invalid types/enums and overlapping paths fail without changing
 preferences. Nested object patches merge; `keybinds` replaces the entire override
 map. Numeric values within their storage type clamp through the existing settings
 clamp. Null/nil clears optional preferences; `get` returns nil for them.
 `list` retains unset keys as `tern.json.null`. Headless sessions remain ephemeral.
-Remove a chord from a replacement `keybinds` map to restore its default binding;
 `cx.actions:keys()` shows the effective bindings.
 
 ```lua
 cx.settings:set_many({["carly.model"] = "@smol", notebook = {start_on_open = true}})
 cx.settings:bind("cmd+shift+h", "new_tab")
+cx.settings:reset("cmd+shift+h")
 local font = cx.settings:describe("terminal.font_size")
 ```
 
@@ -1199,7 +1846,32 @@ end)
 `cx.browser:call(op) -> Awaitable<BrowserResult>` runs the `tern browser` op
 vocabulary. Plugins use `:next(function(result, err, cx) ... end)`; Carly uses
 `await`. Answers are `{ok = answer}` or `{error = {kind, message}}`.
-Resetting the conversation drops outstanding Carly answers.
+Resetting the conversation drops outstanding Carly answers. Browser blocks can
+be driven on macOS, Linux and Windows.
+
+`blocks` lists every browser block of the window, the user's included, as
+`{block, url, title, owner, shown, driven}`: `owner` is the block a picture
+in picture floats over (`nil` when docked), `shown` whether it is on screen,
+`driven` whether scripts drive it. Every op that takes `block` takes any of
+them. A driven page stays live at its page size while it is out of sight;
+`release` hands a block back to the user (the settings scripts gave its page
+reset, the block stays).
+
+`open` takes `owner` (the block to float over), optional `url`
+(`about:blank`), `corner = "tl" | "tr" | "bl" | "br"` (`"br"`), `width` and
+`height` (the page size in CSS px, 1280 × 800 by default), `profile` (a
+website data store name, `"agent"` by default, `tern.json.null` for the
+default store)
+and `show` (`true`), or `how = "beside" | "below" | "over"` to dock the block by
+`owner` instead of floating it: a split to its right or below it, or `over` in
+its place (the owner parked, its program running) until the page closes. A
+docked block takes the focus and lays its page out at its own size; `how` with
+`corner` or `show = false` answers `invalid`.
+It answers `{block, url}` once the page takes calls. With `show = false` the
+block opens parked, in the session's deck, instead of floating: it never
+appears on screen or takes the focus, its page runs at `width` × `height`
+and every op works on it as on a shown one (`state` reports that size,
+`viewport` changes it, `shown` stays `false`). Dealing its card shows it.
 
 `snapshot` takes `block`, optional `root` (ref or CSS selector), `depth`, `nodes`
 (400, max 3000), `mode = "outline" | "text"`, and `format = "tree" | "text"`.
@@ -1213,6 +1885,15 @@ native page installs the platform's driver delegate.
 array), `dx` and `dy`. It uses trusted input where possible; stale refs fail with
 `not_found`. Carly can use every browser operation with ordinary window-plugin
 capabilities.
+
+`pick` takes `block` and puts its page in element-picker mode: the element
+under the pointer is outlined, a click picks it (the page doesn't see the
+click) and Escape cancels. It answers `{picked, url, title}`, `picked` being
+`{ref, selector, tag, role, name?, text?, value?, box = {x, y, width, height}}`
+(`box` in viewport CSS px, password values masked), or `{cancelled = true,
+url, title}`. `ref` is a snapshot ref, so `act` takes it. A newer `pick` on
+the page cancels a waiting one; navigating ends it with `failed`. Like
+`snapshot`, it never makes the block driven.
 Headless snapshots fail with `failed: a headless session shows no pages`; sync
 `session:read` still supplies URL/title.
 
@@ -1235,8 +1916,10 @@ declare extern type LayoutCx with
 	function tab(self, spec: TabSpec, reveal: Reveal?): (number?, string?)
 	function move_to_tab(self, pane: number, tab: number, reveal: Reveal?): (boolean, string?)
 	function move_to_new_tab(self, pane: number, session: number?, reveal: Reveal?): (number?, string?)
-	function float(self, pane: number, over: number?, corner: Corner?, reveal: Reveal?): (boolean, string?)
+	function float(self, pane: number, over: number?, corner: Corner?, opts: FloatOpts?): (boolean, string?)
 	function dock(self, pane: number, target: number?, dir: Dir?, reveal: Reveal?): (boolean, string?)
+	function park(self, pane: number): (boolean, string?)
+	function unpark(self, pane: number, reveal: Reveal?): (boolean, string?)
 	function even(self, tab: number): ()
 	function name_tab(self, tab: number, name: string?): ()
 	function color_tab(self, tab: number, color: TabColor?): ()
@@ -1251,6 +1934,7 @@ type Dir = "right" | "down" | "left" | "up"
 type Corner = "tl" | "tr" | "bl" | "br"
 type TabColor = "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink"
 type Reveal = { focus: boolean? }
+type FloatOpts = { focus: boolean?, size: { number }? }
 ```
 
 | Method | Behavior | Returns |
@@ -1259,8 +1943,8 @@ type Reveal = { focus: boolean? }
 | `split(target, dir, launch?)` | Splits pane `target` with a new pane on its `dir` side, on `target`'s host, in `target`'s directory unless `launch.cwd` is set; the new pane takes its tab's focus | The new pane, or `nil` when `target` is in no tab or the block type is missing |
 | `focus(pane)` | Focuses the pane (in this window) | nothing |
 | `close(pane)` | Raw session close for plugins and Carly | nothing |
-| `move(pane, target, dir, reveal?)` | Moves pane to target's edge, or swaps for `"swap"`; reveals by default for plugins and Carly | Boolean |
-| `resize(pane, dir, cells)` | Moves the pane's nearest divider toward dir by about cells; negative moves it the other way | Boolean |
+| `move(pane, target, dir, reveal?)` | Moves pane to target's edge, or swaps for `"swap"`; reveals by default for plugins and Carly | `true` when it moved, `false` when it was refused |
+| `resize(pane, dir, cells)` | Moves the pane's nearest divider toward dir by about cells; negative moves it the other way | `true` when a divider moved, `false` when none did |
 | `tab(spec)` | Builds a workspace tab and names it | The tab id (`nil` when its first pane can't start), then an error string when any pane couldn't start ([Workspaces](#workspaces)) |
 
 `split`, `move` and `resize` raise ``unknown direction `<dir>` (right, down,
@@ -1278,10 +1962,37 @@ Cross-host moves refuse. `float` defaults to the leaf taking over the old
 area and its nearest corner; an existing float may be re-placed. `dock`
 defaults to the original split when still valid, else beside the owner.
 
+`float`'s options are `Reveal` plus `size = {w, h}`, the float's size while it
+glances (focusing it still grows it, as for any float). Each value up to 1 is
+that share of the frame it floats over (`{0.4, 0.3}`); above 1 it is about
+that many terminal cells (`{80, 24}`: columns wide, rows tall under the
+float's head strip). The two may mix. The size is worked out against the
+window as it is at the call, kept like a size the user dragged, and clamped
+by the layout: at least 240 × 150 px, at most a share of the frame. Floats
+still snap to a corner; there is no free position. A size that isn't two
+positive numbers raises ``size must be {w, h}: …``. When the float lands but
+its size can't be worked out yet (the window has not laid out, or no terminal
+has measured its cell), `float` returns `true` and why the size was not
+applied. Calling `float(pane, nil, nil, {size = …})` on a float resizes it in
+place. The [`float_moved`](events.md#float_moved) event says where the user
+drops a float they drag.
+
+`park` takes a block out of its tab into its session's deck of parked panes,
+as **Park pane** (⌃⇧↓) does, with its program still running: its split
+collapses, or its tab closes when it was the tab's only block. It returns
+`false, why` for an unknown or already parked block. `unpark` deals a parked
+block into the current tab beside its focused block, as **Parked panes** does,
+and returns `false, why` for a block that isn't parked. To place a parked
+block elsewhere, `move`, `move_to_tab`, `move_to_new_tab`, `float` with `over`,
+`arrange` and `focus` all take it straight from the deck. A parked block has
+`parked = true` and no `tab`.
+
 `even` equalizes splits by tab id. `name_tab` clears the explicit title for
-nil/blank; `color_tab` clears for nil; `order_tab` uses a one-based session
+nil/blank; `color_tab` clears for nil; both raise for a tab that does not
+exist, naming the session's tabs. `order_tab` uses a one-based session
 position. `rename_session` refuses a blank name or unknown session.
-`snapshot` captures trees, floats, names, colors and order, not programs.
+`snapshot` captures trees, floats, names, colors, order and parked panes, not
+programs.
 `restore` returns `false, why` if blocks opened/closed or a saved session
 disappeared; otherwise restores without stealing shown focus.
 
@@ -1308,16 +2019,19 @@ local tabs, err = cx.layout:arrange({
 `find_tab` spec; `blocks` accept ids or `resolve` specs such as `"@focused"`.
 An absent tab reuses the tab holding most of the group's blocks (ties:
 first), else creates one. Empty blocks move nothing into the tab, allowing
-rename-only calls. Groups lead the tab list in the supplied order; untouched
-tabs keep their relative order. Omitted `split` preserves the target tree,
+rename-only calls. The groups' existing tabs trade their places in the supplied
+order and new tabs follow the last of them; untouched tabs keep their places,
+so a rename moves no tab. Omitted `split` preserves the target tree,
 appending incoming blocks; `columns`, `rows` or balanced `grid` rebuild it.
 Unmentioned blocks stay put (`rest = "keep"`) or collect in one trailing
-**Other** tab (`"last"`). Empty tabs close without ending programs.
+**Other** tab (`"last"`); a parked block named in a group leaves its deck for
+the group's tab. Empty tabs close without ending programs.
 Validation rejects unknown, duplicate or cross-host blocks before changing
 anything. The result contains `{id, position, name, blocks}` for every
 resulting session tab. Focus stays on the same block and follows its tab.
 
-The direct Carly `arrange` tool takes the equivalent JSON and answers with
+The direct Carly `arrange` tool takes the equivalent JSON, except that a
+numeric `tab` text is a tab id (never a position), and answers with
 the same capped window outline as each request's context, including split
 trees. Carly uses that outline for orientation and the shared Lua APIs for
 focus, tab switching, file/URL opening and terminal creation.

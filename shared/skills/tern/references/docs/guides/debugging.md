@@ -41,7 +41,7 @@ scratch`, `bind 0`, `override new_tab`, `route.open`, `status`, `timer`,
 it runs in, one line each, then one line per problem:
 
 ```text
-hello 0.1.0 Hello — 1 blocks, 1 lenses, window  ready
+hello 0.1.0 Hello — 2 blocks, 1 lenses, window  ready
 problem /Users/me/Library/Application Support/Tern/plugins/broken: invalid id "Broken" (lowercase letters, digits and -, 1-32 long)
 ```
 
@@ -134,7 +134,8 @@ for these messages:
 | Message | Means |
 | --- | --- |
 | `plugin handler failed` | A handler raised; the line has `plugin`, `hook` and the error with its traceback. |
-| `plugin hook exceeded its budget; disabled until reload` | A budget tripped. |
+| `plugin hook exceeded its budget; paused` | A budget tripped; `paused_ms` says for how long. |
+| `plugin hook resumed after its pause` | The paused hook runs again. |
 | `plugin failed to load` | A host entry failed. |
 | `plugin window entry failed to load` | A window entry failed. |
 | `not a usable plugin` | A folder problem. |
@@ -146,12 +147,16 @@ for these messages:
 ## Budgets as a signal
 
 A handler that runs past its budget raises `tern: <hook> exceeded <n> ms`,
-is toasted once, and its hook is then **disabled until the next reload**.
-Later calls are skipped without a toast. The symptom is a command, binding,
-formatter or block view that worked once, raised one toast, and then
-silently does nothing. A window logs each skipped call as `plugin handler
-failed` with the error `tern: <hook> is disabled after exceeding its
-budget`; a host logs `disabled plugin hook skipped` at debug level.
+is toasted once, and its hook is then **paused**: 5 s after a first trip,
+twice as long for each trip soon after the last pause (up to 5 minutes).
+Calls during the pause are skipped without a toast and logged at debug
+level as `paused plugin hook skipped`; due timer, process and fetch
+callbacks wait and run when the pause ends. The symptom is a command,
+binding, formatter or block view that raised one toast and then does
+nothing for a while. Preferences › Plugins and, for host halves,
+`tern plugin list` show the paused hooks; a window half hears
+`tern.on("budget", …)` when a hook pauses and resumes.
+`tern plugin reload <id>` ends the pause of one plugin at once.
 
 | Budget | Applies to |
 | --- | --- |
@@ -214,7 +219,7 @@ endpoint and send it commands, including three for plugins:
 | Command | Does |
 | --- | --- |
 | `plugins run <action>` | Runs an action by name, as a key bound to it would: `plugins run plugin.scratch.scratch`, `plugins run new_tab`. |
-| `plugins expect "<text>"` | Waits until a surface of the focused pane (a plugin block's view, a lens block's native view) shows the text. |
+| `plugins expect "<text>"` | Waits until a surface of the focused pane (a plugin block's view, a lens block's native view) shows the text. Headless, while the plugins wait only on their timers, it lets virtual time run until the timers fire. |
 | `plugins fixtures` | Replaces the plugins folder with Tern's test plugins and loads them, host halves included, under the `plugins` and `plugins_disabled` that `settings.json` saves. |
 
 A window started with `--control` runs your plugins as usual, so `plugins
@@ -227,6 +232,11 @@ tern ctl --control /tmp/tern-ctl.sock plugins expect '"Count: 0"'
 tern ctl --control /tmp/tern-ctl.sock css
 tern ctl --control /tmp/tern-ctl.sock tree "[data-surface='plugin.counter.counter']"
 ```
+
+In a Tern pane, `tern ctl` without `--control` drives the window you type it
+in, with no endpoint to set up: `tern ctl css` there lists that window's
+sheets. It refuses `quit` there, so stopping a `tern serve` started from a
+pane never closes the window around it: pass the serve's `--control`.
 
 [Scripts](../scripts/index.md) documents every command a script or `ctl` can
 send.
@@ -254,6 +264,25 @@ plugins expect "Count: 0"
 type "+"
 plugins expect "Count: 1"
 shot plugin-block
+```
+
+Headless runs time plugins on their virtual clock. The host halves they
+start read the run's virtual time for `tern.timer`, `tern.sleep`, `tern.now`
+and lens view updates, so `wait` fires a plugin's timers when virtual time
+reaches them. Each frame waits for the timers due by then to run and for what
+they render to reach the pane. `wait 2000` then `shot` shows a 1.8-second
+timer's result in every run, however long the frames take in real time.
+Handler budgets still count real time. Window halves still run their timers
+on real time. In a window, and on a daemon, host halves use real time as
+well. In the fixture's counter, `t` starts a one-second timer that adds a
+"Rang" badge:
+
+```text
+type "t"
+wait 900
+shot plugin-timer-waiting
+wait 200
+shot plugin-timer
 ```
 
 ## Common mistakes

@@ -8,7 +8,7 @@ attribute you can target, and recipes for common restyles.
 
 Related pages:
 
-- [CSS Variables](variables.md): the theme, surface and palette variables to
+- [CSS Variables](variables.md): the theme and surface variables to
   color with, and how light and dark work.
 - [Supported CSS](css.md): the properties, values, selectors and at-rules
   Tern understands.
@@ -197,23 +197,25 @@ Sheets can read them; don't set them.
 | Class | Meaning |
 | --- | --- |
 | `.sf-region` | Any of the three regions. Sets the terminal font, size and line height and a neutral `--tc`. |
+| `.sf-sans` | The surface opened with `font: "sans"`: the UI face (`13px/18px` Geist), identifiers in tabular figures, code in mono ([Surfaces](../protocol/surfaces.md#open-and-close)). |
 | `.sf-main` / `.sf-dock` / `.sf-layer` | Which region. |
 | `.sf-chat-reader` / `.sf-chat-spine` / `.sf-chat-console` | Tern's Chat style setting. Inline and screen surfaces (omp sessions, plugin blocks); flow output and lens blocks take none. See [Chat skins](#chat-skins). |
-| `.sf-still` | Reduce Motion is on: loops stop, shimmers go plain, indeterminate bars hold still. |
 | `.sf-paused` | The pane is hidden: loops pause and resume where they were. |
-| `.sf-unfocused` | The pane isn't the one being typed in. omp's composer folds to one row. |
+| `.sf-unfocused` | The pane isn't the one being typed in: carets hold steady. |
+| `.sf-folded` | The pane isn't the one being typed in and Tern's Keep composer open setting (`keep_composer_open` in `settings.json`) is off, the default: omp's composer folds to one row. |
 | `.sf-h-annotated` | Markdown headings stay body size with a dim `#` marker (Tern's Markdown headings setting off, the default). |
+| `.sf-md-theme` | Tern's Markdown colors setting is Theme (Automatic picks it in Console): a chat's headings, inline code and list bullets take the theme's `--omp-mdHeading`, `--omp-mdCode` and `--omp-mdListBullet`. Without it, Reader, Spine and Console draw them in the text color. |
+| `.sf-thoughts-open` | Tern's Fold thinking switch is off (the default): omp's thoughts never fold; a finished one drops its head and sits flush with the answer. |
+| `.sf-wrap-code` | Tern's Wrap code setting is on, the default: code blocks without their own `wrap` and Markdown fences wrap long lines instead of scrolling sideways. |
 | `.sf-covered` | On `main` and `dock` while a picker, modal or full overlay sits in `layer`: their animations pause under the dim. |
-| `.sf-pal` | The program's palette is active ("Use program colors"): `--sf-p-<token>` variables are set on the region. |
 | `data-scope="sf<N>"` | The view's scope token for program sheets. |
 | `data-surface` | The surface role. |
 | `data-role` | The region root node's `role`. |
 
 The view also sets inline variables on each region: `--sf-fs`, `--sf-lh`,
-`--sf-cw` (the terminal font size, line height and cell width), `--sf-zoom`
-and the CSS `zoom` that scales a 13px design to the terminal font, plus the
-program palette's variables while `.sf-pal` is on. See
-[CSS Variables](variables.md).
+`--sf-cw` (the terminal font size, line height and cell width), `--sf-tab`
+(columns per tab stop), `--sf-zoom` and the CSS `zoom` that scales a 13px
+design to the UI font size. See [CSS Variables](variables.md).
 
 ### On node elements
 
@@ -223,19 +225,18 @@ program palette's variables while `.sf-pal` is on. See
 | `.sf-hidden` | The node's `hidden` prop is true. `display: none !important`. |
 | `.sf-void` | A `col` or `row` with nothing visible to show (every child hidden or void, and it doesn't grow). Takes no room and no gap. |
 | `.sf-clip` | The node has a `max.h` bound: `overflow: hidden`, so content past it is cut. |
-| `.sf-act` | The node has a `click` or `dblclick` action: an arrow cursor, even over text. |
+| `.sf-act` | The node has a `click` or `dblclick` action: the pointing-hand cursor, even over text. Everything else clickable in a view shows it too (buttons, selectable table rows, tabs, list items, foldable heads, links, `el` labels and controls); disabled and busy controls show the arrow. Don't set `cursor` yourself. |
 | `.sf-back` | A block scrolled back into a virtualized `main`: its arrival animations start finished. |
 | `.sf-hit` | The node holding Find's current match, when the match can't be boxed in text. |
 | Kind state classes | Per kind: `.collapsed`, `.collapsible`, `.on`, `.st-<status>`, `.fresh`, `.done`, … Listed on each element page. |
 
 ### Decorations
 
-Tern adds a few elements that are not nodes. All but the spacers carry
-`.sf-deco`, so `:not(.sf-deco):not(.sf-pad)` skips them.
+Tern adds a few elements that are not nodes. They all carry `.sf-deco`, so
+`:not(.sf-deco)` skips them.
 
 | Element | What |
 | --- | --- |
-| `div.sf-pad[aria-hidden]` | Spacers in a virtualized `main`, standing in for blocks above and below the window. No `.sf-deco`. |
 | `div.sf-deco.sf-find > div.sf-find-mark` | Find's highlight boxes over the current match. |
 | `div.sf-deco.sf-work-head` | The head of a folded run of work in `main` (Tern's fold-work setting). |
 | `span.sf-deco.sf-thought-sum` | The summary on the first head of a chain of thoughts in omp's transcript. |
@@ -264,7 +265,7 @@ Any other `tone` value is dropped (no `data-tone`). With no tone, a node
 inherits `--tc` from its parent, and the region sets it to `--sf-neutral`;
 a `card` without a tone resets it to `--sf-neutral` instead of inheriting.
 Kinds tint with it as `rgb(from var(--tc) r g b/10%)`; a `card` also takes a
-program palette fill `--sf-tint-<tone>` when one is set. The values of
+fill `--sf-tint-<tone>` when one is set. The values of
 `--sf-ok`, `--sf-info` and the rest are on [CSS Variables](variables.md).
 
 ## Span token classes
@@ -285,7 +286,7 @@ Unknown tokens are dropped.
 | `error` | `.sf-t-error` | `color: var(--sf-c-error)` |
 | `info` | `.sf-t-info` | `color: var(--sf-c-info)` |
 | `code` | `.sf-t-code` | `color: var(--sf-c-code)` (the text color), on a chip background with a hairline ring |
-| `mono` | `.sf-t-mono` | Tabular figures (views already use the terminal's monospace face) |
+| `mono` | `.sf-t-mono` | Tabular figures in the text's face |
 | `path` | `.sf-t-path` | `color: var(--sf-c-path)`; a `.dir` part inside is muted |
 | `key` | `.sf-t-key` | `color: var(--sf-c-key)`, keycap look |
 | `link` | `.sf-t-link` | `color: var(--sf-c-link)` |
@@ -298,8 +299,7 @@ Unknown tokens are dropped.
 | `hide` | `.sf-t-hide` | Hidden |
 
 omp's theme tokens (`toolTitle`, `statusLineModel`, `syntaxString`, …) also
-work in `s`: each maps to the nearest semantic token's class, and with
-program colors on, its color comes from `--sf-p-<token>`. The full mapping is
+work in `s`: each maps to the nearest semantic token's class. The full mapping is
 in [Text](../elements/text.md), which also covers spans.
 
 ## Chat skins
@@ -313,8 +313,8 @@ shape `main` itself:
 
 | Skin | What it does to an inline surface's `main` (omp's transcript) |
 | --- | --- |
-| Reader | Centers `main`'s children on a 720px measure, 20px apart, with `24px 16px 0` padding. |
-| Spine | One column at most 920px wide, centered, with a rail drawn by `main::before`. |
+| Reader | Centers `main`'s children on an 880px measure, 20px apart, with `24px 16px 20px` padding; the composer sits 144px inside the measure (Chat width Wide: 1000px; Full width: the pane's, `.sf-width-wide` / `.sf-width-full` on the regions). |
+| Spine | One column at most 920px wide (Chat width Wide: 1240px; Full width: the pane's, `.sf-width-wide` / `.sf-width-full` on the regions), centered, with a rail drawn by `main::before`. |
 | Console | One column at most 1040px wide, centered, with a 3-cell left gutter, children 0.75 lines apart. |
 
 A plugin block is a **screen** surface: its regions mount in the pane's
@@ -347,29 +347,31 @@ for the shown theme. Two ways to follow it:
   (`--sf-info: light-dark(#0e89a8, #35c7e6)`).
 - `[data-theme='dark'] <selector>` for anything that isn't a color.
 
-`@media (prefers-color-scheme: …)` is **not** supported: the parser rejects
-the feature and drops the rule. Better still,
+`@media (prefers-color-scheme: …)` matches the shown theme too. Better still,
 color with Tern's variables (`--t1`…`--t4`, `--accent`, `--ok`, `--sf-c-*`,
 `--tc`), which already switch. See [CSS Variables](variables.md).
 
-## Reduced motion and hidden panes
+## Motion and hidden panes
 
-Tern runs all motion and honors Reduce Motion two ways:
-
-- `.sf-still` on the regions while the setting is on. Tern's sheets stop
-  spinners, shimmers, pulses and effort arcs under it.
-- `@media (prefers-reduced-motion: reduce)`, which Tern supports.
+Tern runs all motion. It does not honor the system's Reduce Motion setting:
+`@media (prefers-reduced-motion: reduce)` parses and never matches.
 
 `.sf-paused` (a hidden pane) and `.sf-covered` (a sheet over the pane) pause
-animations without resetting them. If you add your own animation, stop it
-under `.sf-still` and pause it under `.sf-paused`:
+animations without resetting them. If you add your own endless animation,
+pause it under `.sf-paused`. Transitions and one-off animations need nothing
+from you.
+
+Write endless animations with ordinary easing; Tern paces them. Motion
+(transforms, positions, sizes, background positions) runs at the display's
+rate. An endless animation that only repaints in place (opacity, colors,
+shadows, filters) does too on external power, and while the machine runs on
+battery or in Low Power Mode Tern samples it on its 50 ms beat, together with
+its own indicators, and sleeps in between. Leave `steps()` for what is meant to
+jump, such as a blink:
 
 ```css
 .sf-main[data-surface='plugin.build.status'] [data-role='build.live'] {
 	animation: build-pulse 1.2s ease-in-out infinite;
-}
-.sf-still [data-role='build.live'] {
-	animation: none;
 }
 .sf-paused [data-role='build.live'] {
 	animation-play-state: paused;
@@ -413,6 +415,11 @@ non-zero exit or a run longer than a second.
 
 ## Best practices
 
+- **Reach for a prop before a sheet.** Buttons, selectable tables, panel
+  heads, segmented tabs, stat wells and the sans face are kinds and props
+  that already look like Tern; [Designing Views](../guides/design.md) maps
+  each job to one. Write CSS for what no prop covers, and never set
+  `cursor`.
 - **Give nodes roles under your plugin id** (`role = "todo.row"`) and style
   by `[data-role]`. Role names are yours and won't collide with Tern's or
   another plugin's.
@@ -424,14 +431,14 @@ non-zero exit or a run longer than a second.
   `--accent-fill` (for white text on accent), `--ok`, `--warn`, `--bad`,
   `--sf-c-<token>`. They follow light, dark and the user's theme.
 - **Prefer `tone` and span tokens over CSS** when they say what you mean.
-  They carry meaning the theme and the program palette can recolor.
+  They carry meaning the theme can recolor.
 - **Avoid inner classes.** `.sf-card-head`, `.sf-tbl-c`, `.sf-ck-item` and
   the like are Tern's structure and can change. When you must use one, anchor
   it to a stable hook and expect to revisit it.
 - **Don't fight the layout props.** `grow`, `basis`, `min` and `max` are
   inline style. Set them as props, not in CSS.
-- **Use px for sizes.** The view zooms each region by font size / 13, so plain
-  px follow the terminal font.
+- **Use px for sizes.** The view zooms each region by the UI font size / 13,
+  so plain px follow the interface; `var(--sf-fs)` follows the terminal font.
 
 ## Recipes
 
@@ -529,7 +536,7 @@ local badge = ui.node("badge", { text = "beta", tone = "accent", role = "todo.fl
 ### Dim finished checklist items
 
 A `checklist` item row carries `.st-<status>` (`pending`, `active`, `done`,
-`dropped`, `blocked`); see [Work](../elements/work.md).
+`dropped`, `blocked`); see [Agent, Chat and Task Kinds](../elements/work.md#checklist).
 
 ```css
 .sf-checklist[data-role='todo.steps'] .sf-ck-item.st-done {

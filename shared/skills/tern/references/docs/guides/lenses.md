@@ -15,8 +15,8 @@ command line. Then:
    plain terminal output.
 2. It tries the plugins' `match` globs. On a match, the command's output is
    diverted into a block that the claiming lens reads.
-3. Otherwise it asks the built-in lenses, and with no taker the output stays
-   plain terminal output.
+3. Otherwise it asks the built-in lenses, and with no taker (or one turned
+   off in Settings › Lenses) the output stays plain terminal output.
 
 ### Reading the command line
 
@@ -97,7 +97,11 @@ Lenses also need:
 
 - the shell integration, which reports the command line;
 - Settings › Terminal › **Native command output** (`command_lenses`) on, the
-  default; off, no command gets any lens, plugin or built-in;
+  default; off, no command gets any lens, plugin or built-in, and the blocks
+  already shown switch to their raw output (except one you switched yourself);
+- for a built-in lens, its switch in Settings › **Lenses** on; off, its id
+  (`git.log`) is in `lenses_disabled` and its commands stay plain from their
+  next run, while blocks already shown keep their view;
 - the pane on its main screen with no program surface open.
 
 A capture that turns interactive (the alternate screen, keypad or mouse
@@ -178,11 +182,14 @@ shows them only when it ends.
 
 While the command runs, Tern calls `view` at most once per 250 ms per block,
 and only when lines arrived since the last call; then once at finish, and
-once after every `event`. Each result replaces the previous view whole: a
-lens view is not diffed the way a block's is. Keep `line` cheap and do
-formatting in `view`, but remember `view` may run many times over a long
-capture. Cap what you show: the built-in lenses stop at 5,000 rows and end
-with `tern.ui.overflow(hidden)`.
+once after every `event`. Each result is diffed against the previous one by
+place, not by key as a block's is: a node at the same place with the same
+kind gets only its changed props, so a view that grows with the output
+redraws only what it gained, while a node inserted near the front rewrites
+every node after it. Keep `line` cheap and do formatting in `view`, but
+remember `view` may run many times over a long capture. Cap what you show:
+the built-in lenses stop at 5,000 rows and end with
+`tern.ui.overflow(hidden)`.
 
 ## Actions and events
 
@@ -207,8 +214,9 @@ end,
 The click arrives as `{ev = "action", id = …, act = "sort", value =
 "name"}`: an action name holding `=` is split into `act` and `value`, and
 `mods` lists the modifiers held (`"shift"`, `"ctrl"`, `"alt"`, `"meta"`)
-when there are any. `id` is an id Tern gave the node; it is not stable
-across views, so put what was clicked in the action name instead.
+when there are any. `id` is the id Tern gave the node by its place, which
+changes when nodes before it come or go, so put what was clicked in the
+action name instead.
 [Building Views](views.md#actions-and-events) lists every event and the
 built-in action names.
 
@@ -265,8 +273,9 @@ This rehydration has consequences for how you write a lens:
 | --- | --- |
 | One block | Switch it to **Raw** |
 | Every lens, built-in and plugin | Turn off Settings › Terminal › **Native command output** |
+| One built-in lens | Turn it off in Settings › **Lenses** (it adds its id, such as `git.log`, to `lenses_disabled` in `settings.json`) |
 | One plugin's lenses | Turn the plugin off in Preferences › Plugins (it adds the id to `plugins_disabled` in `settings.json`), which disables the whole plugin |
-| One lens | Narrow or remove its `match` patterns in the manifest; there is no per-lens switch |
+| One plugin lens | Narrow or remove its `match` patterns in the manifest; plugin lenses have no switch of their own |
 
 ## Worked example: `du` as a table
 

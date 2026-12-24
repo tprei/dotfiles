@@ -4,8 +4,8 @@ A plugin ships as a directory with `plugin.toml` at its root, usually a git
 repository. Users install it with `tern plugin install`, which copies it into
 their plugins folder; while you develop, `tern plugin link` loads it from
 where it is. This page covers laying out a repository, every `tern plugin`
-verb that changes the folder, turning plugins on and off, versioning, and
-where to install for iOS and remote hosts.
+verb that changes the folder, turning plugins on and off, versioning,
+where to install for iOS and remote hosts, and finding and sharing plugins.
 
 ```sh
 tern plugin install github.com/you/tern-k8s
@@ -14,8 +14,10 @@ tern plugin install github.com/you/tern-k8s
 ## Packaging a repository
 
 `install` takes the package from the root of the source: the repository root
-(or the directory given) must hold `plugin.toml`. There is no way to name a
-subdirectory, so publish one plugin per repository.
+(or the directory given) must hold `plugin.toml`. A git URL is always
+installed from its root; to ship several plugins from one GitHub repository,
+give each its own directory and install it as
+`github.com/OWNER/REPO/PATH` (see [Installing](#installing)).
 
 ```text
 tern-k8s/
@@ -56,7 +58,8 @@ tern plugin install SRC [--force]
 
 | SRC | Treated as |
 | --- | --- |
-| Starts with `https://`, `http://`, `git@` or `ssh://` | A git URL, cloned as written. |
+| Starts with `https://`, `git@` or `ssh://` | A git URL, cloned as written. |
+| Starts with `http://` | A git URL, cloned as written, with a warning: a plugin runs with your access, and anyone on the network can alter what plain HTTP fetches. Prefer `https://`. |
 | Starts with `github.com/` | `github.com/OWNER/REPO`, cloned from `https://github.com/OWNER/REPO`; anything after `REPO` is the package's directory in it (`github.com/stencil-hq/tern-sdk/plugins/examples/jsonx`). |
 | Anything else | A directory, relative to the current directory. |
 
@@ -69,6 +72,21 @@ repositories. A failed clone reports `git clone URL failed:` and git's
 message. To install a tag or branch other than the default, clone it
 yourself and install the directory.
 
+`install` prints the commit it installed from git, shortened, beside the
+version (`--json` gives the full id as `commit`), and records the
+repository, the package's directory in it and the full commit id in
+`.tern-origin.json` inside the copy:
+
+```json
+{
+  "url": "https://github.com/stencil-hq/tern-sdk",
+  "path": "plugins/examples/jsonx",
+  "commit": "<full commit id>"
+}
+```
+
+A package installed from a local directory, or linked, has no such file.
+
 Before copying, `install` checks the package without running any Lua:
 `plugin.toml` must parse under schema 1, and the `host` and `window` entries
 and every `styles` file must exist. A package that fails reports `DIR is not
@@ -78,9 +96,10 @@ command prints after the copy.
 The package is installed as `<plugins>/<id>`, named after its manifest `id`
 whatever the source directory is called:
 
-1. The source is copied, following symbolic links and leaving out `.git`,
-   into a dot-named staging directory beside the destination (the loader
-   skips dot names, so a half-finished copy is never loaded).
+1. The source is copied, following symbolic links and leaving out `.git`
+   and `.tern-origin.json`, into a dot-named staging directory beside the
+   destination (the loader skips dot names, so a half-finished copy is never
+   loaded). A git install writes its `.tern-origin.json` there.
 2. An existing copy is moved aside to another dot-named directory, the new
    copy is renamed into place, and the old one is removed. If the rename
    fails, the old copy is moved back.
@@ -245,6 +264,45 @@ sheets don't reach them; only its manifest styles do. See
 [Architecture](../concepts/architecture.md#where-each-half-runs) and
 [Chrome and Styling](chrome.md#global-css).
 
+## Finding and sharing plugins
+
+Tern has no official plugin registry and no gallery in the app: Preferences
+› Plugins installs only a source you give it. Plugins other people have
+written are listed in [Awesome Tern](https://github.com/theblazehen/awesome-tern),
+a community catalog of Tern plugins, Surface Protocol apps and tools;
+entries of kind `plugin` are Luau plugins. Stencil doesn't run or review
+the catalog. Many authors also tag their repositories with the
+[`tern-plugin`](https://github.com/topics/tern-plugin) GitHub topic.
+
+Install a plugin from a GitHub repository by its path, adding the folder
+when the package isn't at the repository root:
+
+```sh
+tern plugin install github.com/OWNER/REPO
+tern plugin install github.com/OWNER/REPO/PATH
+```
+
+The folder must hold `plugin.toml`; a repository that keeps several plugins
+in subfolders needs the subfolder. A link to a subfolder in GitHub's web
+view, `https://github.com/OWNER/REPO/tree/BRANCH/PATH`, installs as
+`github.com/OWNER/REPO/PATH`: leave out `https://` and `tree/BRANCH`, since
+an install always takes the default branch (see [Installing](#installing)).
+The same source works in Preferences › Plugins › **Install…**. For other
+git hosts give the full git URL; that installs from the repository root.
+
+To share a plugin:
+
+1. Publish it as a public git repository that installs with
+   `tern plugin install`, with `plugin.toml` at its root or in a folder of
+   its own ([Packaging a repository](#packaging-a-repository)).
+2. Put the exact install command in its README, with anything it needs on
+   `PATH` and the halves it has ([Remote hosts](#remote-hosts)).
+3. Add the `tern-plugin` topic to the repository.
+4. Propose it for the catalog with a pull request that adds an entry to the
+   catalog's `list.yml`, as its
+   [contribution guidelines](https://github.com/theblazehen/awesome-tern/blob/main/CONTRIBUTING.md)
+   describe.
+
 ## Trust
 
 Installing a plugin runs its code with your account's access: `tern.fs` and
@@ -258,3 +316,5 @@ and prefer sources you can review at the commit you install. See
   manifest.
 - [Command Line](../reference/cli.md): `tern plugin` in full.
 - [Debugging](debugging.md): reading what an install printed.
+- [Awesome Tern](https://github.com/theblazehen/awesome-tern): the community
+  catalog of plugins.

@@ -15,6 +15,7 @@ that uses both halves for one feature, with a module they share.
 | `tern.kv` | Host | The history and the threshold, as one writer |
 | `tern.block.define` with `title`, `view`, `key`, `event` | Host | The Slow Commands block, its dock and its keys |
 | `tern.timer`, `BlockCx:render` | Host | Live elapsed times, only while something runs |
+| `tern.chrome.widget`, `tern.chrome.refresh`, `tern.timer` | Host | A "2 slow" widget counting this host's commands past the threshold, in every window attached to it |
 | `tern.command`, `tern.bind` | Window | "Show slow commands" and its key |
 | `cx.session:panes()`, `cx.layout:focus`, `cx:new_block` | Window | Focusing the block, or opening it |
 | Window events, `cx.session:focused()`, `cx.session:panes()` | Window | Refreshing focus and command liveness from current snapshots |
@@ -120,7 +121,10 @@ Keys follow the list conventions: `↑`/`↓` or `j`/`k` select, `Enter`
 copies the selected command line, `c` clears the history and `+`/`-`
 change the threshold by five seconds. The dock repeats the keys and offers
 Copy and Clear badges, whose `actions.click` names arrive in the block's
-`event` handler as `{ev = "action", act = ...}`. The `key` handler returns
+`event` handler as `{ev = "action", act = ...}`. The Copy badge's action is
+`copy_line`, not `copy`: `copy` is one of Tern's own
+[actions](../guides/views.md#actions-and-events), which copies the badge's
+own text and never reaches the plugin. The `key` handler returns
 `true` for every key it acts on and `false` for the rest: an exact `false`
 tells Tern the key changed nothing, so it skips the render and the save.
 
@@ -138,9 +142,10 @@ the command, not a second "New Slow Commands block" row.
 
 ### A status segment that ticks
 
-While the focused pane runs a command, the status line shows its program
-and how long it has been running, "cargo · 1m 12s", counting up; clicking
-it runs `plugin.longrun.show`, which opens the block.
+While the focused pane runs a command, the widget bar's Plugin segments
+widget shows its program and how long it has been running, "cargo · 1m
+12s", counting up; clicking it runs `plugin.longrun.show`, which opens the
+block.
 
 The window half keeps its own `running` table from the window's
 `command_started` and `command_finished` events: the program
@@ -180,6 +185,24 @@ commands don't flash a segment, and writes whole seconds under a minute
 (`42s`), then `common.duration`'s `1m 12s` and `2h 5m`. See
 [Chrome and Styling](../guides/chrome.md#refreshing) for the rules.
 
+### A widget from the host half
+
+The **Slow commands** widget (place it from palette › **Edit widgets…**)
+counts the commands running past the threshold on every pane of the host,
+"2 slow", with their command lines in its tooltip; clicking it runs
+`plugin.longrun.show`. It is offered from `host.luau`, not the window half:
+
+- Its `render` runs on the host, reading the host half's `running` table,
+  so a window on another machine attached to this host shows this host's
+  commands. A window half's widget would read that window's machine.
+- `render` gets no pane and is not called per frame. It runs when the
+  widget is offered and after each `tern.chrome.refresh()`, and windows
+  hear the view only when it changed.
+- `command_started` arms one `tern.timer` for when that command reaches the
+  threshold (`watch`); its callback refreshes the widget if the command
+  still runs. `command_finished`, `pane_exited` and a threshold change
+  refresh it too. None of these needs a `cx`.
+
 ## Limits
 
 - Panes without shell integration report no commands, so nothing is timed.
@@ -198,7 +221,7 @@ schema = 1
 id = "longrun"
 name = "Long-Running Commands"
 version = "0.1.0"
-description = "Toasts when a slow command finishes and lists recent slow commands."
+description = "Toasts when a slow command finishes, lists recent slow commands and counts the running ones in a widget."
 icon = "clock"
 host = "host.luau"
 window = "window.luau"
@@ -354,8 +377,9 @@ return common
 --!strict
 -- longrun, host half: a `command_finished` hook that toasts when a command
 -- took longer than the threshold and keeps the last 50 such commands in
--- `tern.kv`, and the "Slow Commands" block that lists them beside the
--- commands running right now.
+-- `tern.kv`, the "Slow Commands" block that lists them beside the
+-- commands running right now, and a widget-bar widget counting the commands
+-- running past the threshold on this host, in every window attached to it.
 
 local common = require("./common")
 local ui = tern.ui
@@ -457,6 +481,47 @@ local function schedule()
 	end)
 end
 
+-- The widget: how many commands run past the threshold now, on any pane of
+-- this host. It renders here, where the commands run, so a window on another
+-- machine shows this host's count; `tern.chrome.refresh()` renders it again
+-- (from a hook, or from the timer below when a command crosses the
+-- threshold) and windows hear only a changed view.
+tern.chrome.widget("slow", {
+	name = "Slow commands",
+	description = "Commands running past the threshold on this host",
+	icon = "clock",
+	render = function()
+		local now, limit = tern.now(), threshold()
+		local lines: { string } = {}
+		for _, run in running do
+			if now - run.started >= limit and not common.interactive(run.line) then
+				table.insert(lines, common.clip(run.line, 60))
+			end
+		end
+		if #lines == 0 then
+			return nil
+		end
+		table.sort(lines)
+		return {
+			text = `{#lines} slow`,
+			tone = "accent",
+			title = table.concat(lines, "\n"),
+			command = "plugin.longrun.show",
+		}
+	end,
+})
+
+-- Renders the widget again when the command `run` of `pane` reaches the
+-- threshold, if it still runs then: from a timer, no `cx` needed.
+local function watch(pane: number, run: Run)
+	local left = math.max(0, threshold() - (tern.now() - run.started))
+	tern.timer(left, function()
+		if running[pane] == run then
+			tern.chrome.refresh()
+		end
+	end)
+end
+
 local function remember(record: Record)
 	table.insert(slow, 1, record)
 	while #slow > KEEP do
@@ -466,7 +531,9 @@ local function remember(record: Record)
 end
 
 tern.on("command_started", function(ev: CommandStartedEvent, _cx: EffectCx)
-	running[ev.pane] = { line = ev.line, cwd = ev.cwd, started = tern.now() }
+	local run = { line = ev.line, cwd = ev.cwd, started = tern.now() }
+	running[ev.pane] = run
+	watch(ev.pane, run)
 	schedule()
 end)
 
@@ -487,12 +554,14 @@ tern.on("command_finished", function(ev: CommandFinishedEvent, cx: EffectCx)
 		end
 	end
 	refresh()
+	tern.chrome.refresh()
 	schedule()
 end)
 
 tern.on("pane_exited", function(ev: PaneExitedEvent, _cx: EffectCx)
 	running[ev.pane] = nil
 	refresh()
+	tern.chrome.refresh()
 	schedule()
 end)
 
@@ -588,7 +657,8 @@ local function dock(): Node
 			ui.span("+ −", "strong"),
 			ui.span(string.format(" threshold %s", common.duration(threshold())), "muted"),
 		}),
-		badge("Copy", "accent", "copy"),
+		-- Not "copy": that is Tern's own action and would copy the badge's text.
+		badge("Copy", "accent", "copy_line"),
 		badge("Clear", "muted", "clear"),
 	})
 end
@@ -612,6 +682,11 @@ local function nudge(delta: number)
 	local value = math.max(STEP_MS, threshold() + delta)
 	tern.kv.set("threshold_ms", value)
 	refresh()
+	-- The widget counts against the new threshold, now and as runs reach it.
+	for pane, run in running do
+		watch(pane, run)
+	end
+	tern.chrome.refresh()
 end
 
 tern.block.define("slow", {
@@ -656,7 +731,7 @@ tern.block.define("slow", {
 		if ev.ev ~= "action" then
 			return
 		end
-		if ev.act == "copy" then
+		if ev.act == "copy_line" then
 			copy(state, cx)
 		elseif ev.act == "clear" then
 			clear(state)
@@ -670,8 +745,9 @@ tern.block.define("slow", {
 ```lua
 --!strict
 -- longrun, window half: the "Show slow commands" command and its key, and a
--- status line segment with the focused pane's running command and how long
--- it has been running, ticking once a second.
+-- status segment (the widget bar's Plugin segments widget) with the focused
+-- pane's running command and how long it has been running, ticking once a
+-- second.
 
 local common = require("./common")
 
@@ -724,7 +800,7 @@ local function reconcile(cx: WindowCx)
 	focused = cx.session:focused()
 	local busy: { [number]: boolean } = {}
 	for _, pane in cx.session:panes() do
-		busy[pane.pane] = pane.busy
+		busy[pane.pane] = pane.busy == true
 	end
 	for pane in running do
 		if not busy[pane] then

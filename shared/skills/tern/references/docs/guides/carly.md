@@ -20,7 +20,13 @@ Carly can inspect and operate on the active Tern window without a plugin:
   keymap actions. `processes` lists or signals local process IDs.
 - `run_command`, `send_input` and `lua` open or operate blocks; the Lua
   context also exposes the full window-plugin API, including files, documents,
-  boards, agents, screens, browsers, databases, hosts and processes.
+  boards, agents, screens, browsers, databases, hosts and processes, except
+  plugins' own `tern.secrets`.
+- `canvas_read`, `canvas_shot`, `canvas_edit` and `canvas_history` work canvas
+  blocks: list shapes by id with their page boxes, text and style; see an area
+  as a picture; add, move, resize, rotate, restyle, retype, group, align, order
+  or delete shapes (one undo step per call); and list, undo or redo the block's
+  steps.
 
 ## Synchronous and asynchronous results
 
@@ -73,9 +79,18 @@ signature fail; variadic exports may unpack their arguments and trailing handles
 All results are awaitables,
 including immediate returns. Multiple return values become an array. Values cross
 VMs through JSON: tables, strings, booleans, finite numbers and null are supported;
-functions, userdata, threads and cycles fail with the offending path. Encoded
-values are capped at 16 KiB. A missing return and missing answer is an error;
-return `nil` explicitly for a null result.
+functions, userdata, threads and cycles fail with the offending path. Arguments
+and answers are capped at 1 MiB of encoded JSON: a longer string answer is cut to
+fit and ends with `[… N bytes cut]`, any other value over the cap fails. A
+missing return and missing answer is an error; return `nil` explicitly for a null
+result.
+
+An export that has an image for Carly returns its file's path; she looks at it
+with `see(path)` in her Lua call, so pictures enter her context only when she
+asks for them.
+
+Keep the credentials an export needs in [`tern.secrets`](../reference/api-window.md#ternsecrets),
+not `tern.kv`: Carly's own VM cannot read them, only call the exports that use them.
 
 Export names match `[a-z][a-z0-9_]{0,23}`, at most 16 per plugin. Both `sig` and `doc`
 are required, nonempty, and at most 1024 bytes. Registration with the same name

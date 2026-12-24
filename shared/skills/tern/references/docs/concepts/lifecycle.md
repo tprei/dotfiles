@@ -86,6 +86,7 @@ halves, a window reloads its window halves.
 | --- | --- | --- |
 | A change in a watched folder | The daemon (or the window running panes without one) reloads; if the catalog changed, the daemon sends it to every window | Each window on the machine reloads from its own watch |
 | `tern plugin reload` | The daemon reloads and answers with its catalog, which it also sends to every window | Windows of this machine reload when their daemon's catalog arrives |
+| `tern plugin reload ID` | As `tern plugin reload`, for plugin `ID` only; the other plugins keep running | Windows of this machine reload plugin `ID` only |
 | `tern plugin install`, `remove`, `link`, `unlink` | As `tern plugin reload`, after the change | As `tern plugin reload` |
 | Palette: Reload plugins | Every host the window is attached to reloads, remote ones included; a window without a daemon reloads its own runtime | This window reloads |
 | Preferences › Plugins: a switch, Reload, Install… | As the palette command | This window reloads |
@@ -106,8 +107,9 @@ command that edits the plugin folder) runs after that handler returns.
 
 ## What survives a reload
 
-**Host halves.** The old workers are retired and new ones started from the
-current folder and settings.
+**Host halves.** Each old worker runs its plugin's `tern.on("unload")`
+handlers, then is retired, and new ones start from the current folder and
+settings.
 
 | Thing | After a host reload |
 | --- | --- |
@@ -116,10 +118,12 @@ current folder and settings.
 | Running lens captures | Finish on the old worker, under the old code; the old worker exits when its last capture finishes. New commands go to the new worker. |
 | Finished lens captures | Their Lua state goes with the old VM; the next event from such a block rebuilds it on the new worker ([below](#lens-rehydration)). |
 | Hooks, the `spawn` filter, timers, pending process and fetch callbacks | End with the old VM; the new entry registers its own. |
-| Hooks disabled by a tripped budget | Enabled again: the VM is new. |
+| Running `tern.process.run` and `tern.process.spawn` children | Run on, `timeout_ms` included. One that ends after the old VM is gone reaches the new VM as a [`process_exit` event](../reference/events.md#unload-and-process_exit) instead of its callback. |
+| Hooks paused by a tripped budget | Run again at once: the VM is new. |
 | `tern.kv`, files in the data folder | Unchanged. |
 
-**Window halves.** The window drops every plugin VM and builds them again.
+**Window halves.** The window runs every plugin's `tern.on("unload")`
+handlers, then drops every plugin VM and builds them again.
 
 | Thing | After a window reload |
 | --- | --- |
@@ -127,7 +131,8 @@ current folder and settings.
 | Plugin style sheets | `plugin:local:*` sheets removed and installed again. |
 | Keymap, palette rows, formatters | Rebuilt from the new registrations. |
 | `window_start` | Runs only for plugins that have not run it in this window: a newly added or newly enabled plugin runs it, one that already ran it does not. |
-| Hooks disabled by a tripped budget | Enabled again. |
+| Running `tern.process.run` and `tern.process.spawn` children | As on the host: they run on, and the new VM in that window hears each end as `process_exit`. |
+| Hooks paused by a tripped budget | Run again at once. |
 
 Anything a window half needs across reloads belongs in `tern.kv` or a file;
 anything a block needs belongs in its `save` result.
@@ -136,19 +141,30 @@ anything a block needs belongs in its `save` result.
 
 **Restart.** When the daemon starts and finds the state file of one that
 stopped (quit, crashed, or the machine restarted), it loads plugins first
-and then restores the saved panes. Shells come back as login shells; a
-plugin block comes back as the same block type, started from the state its
+and then restores the saved panes. Shells come back as login shells; one
+that was running an agent CLI (`claude`, `codex`, `omp`, …), a terminal
+editor, a monitor or a pager runs that command line again at its first
+prompt, and agent sessions that reported their id resume. Anything else
+(builds, servers, scripts) is not run again. A plugin block comes back as
+the same block type, started from the state its
 `save` returned last, at its last size, on a blank screen. Nothing outside
 the block's view is kept, and a block is never restored as a shell. If no
 Ready plugin on the host defines the block type any more, the pane is not
-restored (the daemon logs `cannot restore plugin block`).
+restored (the daemon logs `cannot restore plugin block`). A pane whose
+restore fails with an internal error (a panic) is left out the same way
+and the others restore; a window that can't restore a block from its
+saved layout leaves it out of its split and names it in a notice.
 
 **Upgrade in place (Unix).** An upgrade hands the daemon over to the new
 build without ending any program: shells keep their pseudoterminals,
 screens and scrollback. Plugin blocks have no pseudoterminal: the plugins
 stop before the handover, their last saved state is kept, and the new
 daemon starts each block again from it, as a restore does. Lens state on
-the workers does not survive.
+the workers does not survive. The host halves' `tern.process.run`
+children run on: the new daemon takes them over, reads their output,
+reaps them, still kills them at their `timeout_ms`, and hands each end to
+its plugin's `process_exit` handlers (their callbacks went with the old
+daemon). `unload` does not run for an upgrade.
 
 Write `save` so its result is enough to rebuild the block. See
 [Blocks](../guides/blocks.md).

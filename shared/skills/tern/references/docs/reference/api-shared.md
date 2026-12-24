@@ -37,7 +37,8 @@ type PluginInfo = {
 | `data` | Absolute path of the plugin's data directory, `<state>/plugin-data/<id>`, created before the entry runs |
 
 The data directory belongs to the plugin; `tern.kv` keeps `kv.json` there and
-processes started with `tern.process.run` see it as `TERN_PLUGIN_DATA`.
+processes started with `tern.process.run` or `tern.process.spawn` see it as
+`TERN_PLUGIN_DATA`.
 
 ### `tern.runtime`
 
@@ -53,9 +54,55 @@ type RuntimeInfo = {
 | Field | Value |
 | --- | --- |
 | `os` | `"macos"`, `"linux"`, `"windows"` or `"ios"` |
-| `jit` | `true` when Luau native code generation is active for this VM; always `false` on iOS |
+| `jit` | `true` when Luau native code generation is active for this VM; always `false` on iOS and in development builds |
 
 See [Runtime, Budgets, and JIT](../concepts/runtime.md#jit).
+
+## Localization
+
+`tern.i18n` is available in both contexts and in Carly. Each VM has its
+own message bundle. It automatically loads `<locale>.toml` and
+`<locale>.json` catalogs from the package's
+[`locales` directory](manifest.md#localization), if one exists.
+
+```lua
+local i18n = tern.i18n
+local text = i18n.t("inbox.unread", { count = 3 })
+```
+
+A catalog uses strings and tables. Nested keys join with dots: `[inbox]`
+in TOML or an `inbox` object in JSON can contain `unread`. Messages support
+ICU interpolation (`{name}`), plurals
+(`{count, plural, one {# message} other {# messages}}`) and selects
+(`{kind, select, error {Error} other {Notice}}`). A leaf table whose keys
+are plural categories (`zero`, `one`, `two`, `few`, `many`, `other`) or exact
+integer matches such as `"=0"` is a plural message, selected by `args.count`.
+`#` is the formatted count in either kind of plural message.
+
+| Function | Result |
+| --- | --- |
+| `locale()` | The active language tag, such as `"fr-CA"` |
+| `dir()` | `"ltr"` or `"rtl"` for the active locale |
+| `fallback_chain()` | The active tag, its parents and `"en"`, in lookup order |
+| `locales()` | Sorted tags loaded in this VM |
+| `t(key, args?)` | Formats a message with string, number or boolean arguments. `args.locale` overrides the active locale; a missing message returns `args.default` or `key` |
+| `has(key, locale?)` | Whether lookup finds the key, including fallbacks |
+| `load(catalogs)` | Merges a Lua table keyed by locale, using the same nesting and plural rules as files; returns the number of messages inserted or replaced |
+| `load_dir(rel_path?)` | Merges locale files from a path inside the package (default `"locales"`); returns the number of locale tags loaded |
+| `plural(n, opts?)` | CLDR plural category; `{ ordinal = true }` asks for the ordinal category instead |
+| `number(n, opts?)` | Grouped number, with optional `decimals` (0–100). `percent = true` formats a ratio (`0.5` as `50%` in English); `bytes = true` formats a byte count with IEC units such as KiB |
+| `ago(unix_secs, opts?)` | Relative age with `form = "compact"` (default) or `"prose"`; `now` overrides the current Unix timestamp in seconds |
+| `list(items, opts?)` | Joins strings using `style = "and"` (default), `"or"` or `"unit"` |
+| `host_t(domain, key, args?)` | Formats a message from a registered built-in catalog, or returns `nil` if absent; accepts `args.locale` |
+
+All formatting options accept a `locale` override. Plugin message lookup
+tries the requested locale and its parents, then the package's
+`default_locale` and its parents before falling back to English.
+`load_dir` rejects absolute paths, `..`, and symlinks that escape the
+package. It reads at most 64 locale files of at most 512 KiB each.
+
+See the [host `locale` event](events.md#locale) for reacting to locale
+changes in a running host plugin.
 
 ## Logging
 
@@ -161,6 +208,48 @@ tern.json.null: JsonNull
 A value that stands for JSON `null` where Lua `nil` cannot (array items,
 explicit nulls in objects).
 
+## Binary data
+
+### `tern.base64`
+
+```lua
+tern.base64.encode: (bytes: string, opts: { url: boolean? }?) -> string
+tern.base64.decode: (text: string) -> string
+```
+
+Converts binary strings to and from base64 text, for HTTP APIs, tokens and
+files. Both halves and Carly's VM have it.
+
+| Function | Behavior |
+| --- | --- |
+| `encode(bytes)` | The standard alphabet (`+`, `/`) with `=` padding |
+| `encode(bytes, { url = true })` | The URL-safe alphabet (`-`, `_`) without padding, as JWTs and Gmail's `raw` use |
+| `decode(text)` | The bytes `text` encodes in either alphabet (not both in one text), padding optional; ASCII whitespace (line breaks of MIME bodies) is ignored |
+
+`decode` raises `tern.base64.decode: <reason>` for anything else:
+``invalid character `<c>` ``, `invalid byte 0x<hh>`, `misplaced padding`,
+`truncated input` or `nonzero trailing bits`.
+
+```lua
+local auth = "Basic " .. tern.base64.encode(user .. ":" .. password)
+local body = tern.base64.decode(part.body.data) -- URL-safe, unpadded
+```
+
+### `tern.sha256`
+
+```lua
+tern.sha256: (data: string) -> string
+```
+
+The SHA-256 of `data`'s bytes as 64 lowercase hex digits, to check a download
+or find a file by the content hash another program recorded. Both halves and
+Carly's VM have it. A digest given in base64 compares after
+`tern.base64.decode` and hex encoding, or hash the other way round:
+
+```lua
+local ok = tern.sha256(tern.fs.read(path, 64 * 1024 * 1024)) == expected_hex
+```
+
 ## Time and environment
 
 ### `tern.now`
@@ -170,7 +259,10 @@ tern.now: () -> number
 ```
 
 Milliseconds on a monotonic clock, with a fractional part. The origin is the
-first call in the process, so only differences mean anything.
+first call in the process, so only differences mean anything. In the host
+context of a headless run (`tern shot`, `tern serve`), it reads the run's
+virtual time. That time only moves on `wait` and settles, so a busy loop on
+`tern.now` never ends there.
 
 ### `tern.getenv`
 
@@ -205,10 +297,13 @@ The callback runs on the thread that owns the VM, never concurrently with
 another handler of the same plugin and context, under the context's normal
 budget, as hook `timer`. In the window context it receives a fresh window
 `cx`; in the host context it receives nothing. A failing host timer is
-toasted to every window.
+toasted to every window. Host timers and `tern.sleep` in a headless run come
+due on its virtual time, so a scenario's `wait` fires them.
 
-Raises `the plugin is gone` when called after the VM was dropped (from a
-callback that outlived a reload).
+Raises `tern.timer: ms must be finite` for `inf` or `nan`, `tern.timer: ms is
+too large` for a delay past what the system clock can schedule, and `the
+plugin is gone` when called after the VM was dropped (from a callback that
+outlived a reload).
 
 ```lua
 local function tick(cx)
@@ -267,7 +362,8 @@ tern.kv.get: (key: string) -> any
 tern.kv.set: (key: string, value: any) -> ()
 ```
 
-A persistent map of JSON values in `<data>/kv.json`.
+A persistent map of JSON values in `<data>/kv.json`. It is a plain file:
+window halves keep credentials in [`tern.secrets`](api-window.md#ternsecrets).
 
 | Function | Behavior |
 | --- | --- |
@@ -376,7 +472,7 @@ status, not an await error.
 
 | Parameter | Type | Meaning |
 | --- | --- | --- |
-| `argv` | `{ string }` | Program and arguments; the program is looked up on `PATH` |
+| `argv` | `{ string }` | Program and arguments; the program is looked up on `PATH` (below) |
 | `opts` | `ProcessOptions?` | May be omitted entirely: `run(argv, cb)` |
 | `cb` | function | Receives the result; in the window context also a fresh window `cx` |
 
@@ -394,7 +490,16 @@ status, not an await error.
 | `stderr` | Captured standard error, at most 16 MiB |
 | `timed_out` | `true` when `timeout_ms` elapsed and the process was killed |
 
-Every process also gets `TERN_PLUGIN_DATA` set to `tern.plugin.data`.
+Every process also gets `TERN_PLUGIN_DATA` set to `tern.plugin.data`. In
+the window context it also gets `TERN_WINDOW_KEY` set to the window's key
+([`cx:window_key()`](api-window.md#window-cx)), so `tern …` commands it
+runs work on that window's sessions; `opts.env` can override either.
+
+On macOS and Linux a process runs with the `PATH` the user's login shell
+builds, and its program is looked up there, as a terminal's prompt finds it:
+a Tern started from the Dock or a desktop launcher otherwise has only the
+system's. `PATH` in `opts.env` replaces it; when the login shell gives no
+answer, a process keeps Tern's own `PATH`. `tern.process.spawn` does the same.
 
 Raises at the call:
 
@@ -406,8 +511,12 @@ Raises at the call:
 - `tern.process is not available on iOS` on iOS, in every case.
 
 A non-zero exit is not an error: check `status`. Pending callbacks are
-dropped when the VM is (a reload); the process itself keeps running to its
-end. A failing host callback is toasted to every window.
+dropped when the VM is (a reload, a daemon upgrade in place); the process
+itself keeps running to its end, `timeout_ms` included, and the plugin's
+new VM hears that end as a
+[`process_exit` event](events.md#unload-and-process_exit) (pid, status, the
+last 64 KiB of each stream). A failing host callback is toasted to every
+window.
 
 ```lua
 local repo = (tern.getenv("HOME") or "") .. "/src/project"
@@ -419,6 +528,101 @@ end)
 ```
 
 (This sample is a window entry; in a host entry `cx` is `nil`.)
+
+### `tern.process.spawn`
+
+```lua
+tern.process.spawn: (argv: { string }, opts: SpawnOptions?) -> Child
+
+type SpawnOptions = {
+	cwd: string?,
+	env: { [string]: string }?,
+	split: ("lines" | "chunks")?,
+	stdout: ((data: string, cx: WindowCx?) -> ())?,
+	stderr: ((data: string, cx: WindowCx?) -> ())?,
+	exit: ((result: SpawnExit, cx: WindowCx?) -> ())?,
+}
+
+type SpawnExit = {
+	pid: number,
+	status: number,
+	stderr: string,
+}
+
+declare extern type Child with
+	pid: number
+	function write(self, data: string): ()
+	function close_stdin(self): ()
+	function kill(self, signal: ("terminate" | "interrupt" | "kill")?): ()
+end
+```
+
+Starts `argv[1]` with arguments `argv[2..]` directly (no shell), on this
+context's machine and on the calling thread, like `run`, and returns its
+handle at once. Its output streams to `stdout` and `stderr` and its end to
+`exit`, each on the VM's thread as hook `process`, in the order they
+happened; `exit` comes after the last of the output.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `cwd` | the plugin directory | Working directory; a relative path resolves against the plugin directory |
+| `env` | none | Variables added to the inherited environment |
+| `split` | `"lines"` | `"lines"`: each complete line without its `\n` or `\r\n`, then what is left unterminated at the stream's end; `"chunks"`: the bytes of each read. A line past 16 MiB comes in pieces of 16 MiB |
+| `stdout` | none | Called with standard output as it arrives; without it the output is read and dropped |
+| `stderr` | none | Called with standard error as it arrives; without it `exit` gets its last 64 KiB |
+| `exit` | none | Called once when the process ended |
+
+| `SpawnExit` field | Meaning |
+| --- | --- |
+| `pid` | Its process id |
+| `status` | Exit code; `-1` when a signal ended it (`child:kill` included) |
+| `stderr` | The last 64 KiB of its standard error when no `stderr` callback took it, else empty |
+
+| `Child` member | Meaning |
+| --- | --- |
+| `pid` | Its process id |
+| `write(data)` | Queues `data` for its stdin in order, without blocking; raises `tern.process.spawn: the child's stdin is closed` once `close_stdin` ran or the child ended |
+| `close_stdin()` | Closes its stdin after what was queued |
+| `kill(signal?)` | `"terminate"` (SIGTERM, default), `"interrupt"` (SIGINT) or `"kill"` (SIGKILL); on Windows each ends the process. No effect once it ended |
+
+A child gets the same environment as `run`'s (`TERN_PLUGIN_DATA`, and
+`TERN_WINDOW_KEY` in the window context). Its stdin stays open until
+`close_stdin` or the VM's end.
+
+At most 16 MiB of output waits for the callbacks (each line or chunk counts
+64 bytes more); past that Tern stops reading, and the child blocks on its
+next write until the VM's owner has taken what waits. While hook `process`
+is paused, its output waits the same way.
+
+Raises at the call:
+
+- `tern.process.spawn: argv is empty`;
+- `tern.process.spawn <program>: <error>` when the program cannot be started;
+- `tern.process.spawn: split must be "lines" or "chunks", not <value>`;
+- `tern.process.spawn is not available to Carly` in Carly's VM;
+- `tern.process is not available on iOS` on iOS, in every case.
+
+`child:kill` raises on any other signal name.
+
+When the VM that spawned it goes (a reload, a daemon upgrade in place), the
+child's stdin closes after what was queued and its callbacks are dropped;
+the child runs on, its output is read and dropped, and the plugin's new VM
+hears its end as a [`process_exit` event](events.md#unload-and-process_exit)
+(pid, status, the last 64 KiB of each stream). A daemon upgrade in place
+hands it over like `run`'s children.
+
+```lua
+local tail = tern.process.spawn({ "tail", "-F", "/var/log/app.log" }, {
+	stdout = function(line)
+		if line:find("ERROR", 1, true) then
+			tern.log.warn(line)
+		end
+	end,
+})
+tern.on("unload", function()
+	tail:kill()
+end)
+```
 
 ## Network
 
@@ -434,6 +638,12 @@ type FetchOptions = {
 	headers: { [string]: string }?,
 	body: string?,
 	timeout_ms: number?,
+	stream: ((chunk: string, head: FetchHead, cx: WindowCx?) -> boolean?)?,
+}
+
+type FetchHead = {
+	status: number,
+	headers: { [string]: string },
 }
 
 type FetchResult = {
@@ -445,13 +655,15 @@ type FetchResult = {
 }
 ```
 
-Sends one HTTP/1.1 request from this context's machine, on its own thread,
+Sends one HTTP/1.1 request from this context's machine, off the VM's thread,
 and returns at once (nothing with a callback, an awaitable without one).
 In the host context that is the session
 daemon's machine, so a remote host's plugins fetch from that host; in the
 window context it is the machine showing the window. When the whole response
 has been read, or the request failed, `cb` runs on the VM's thread as hook
-`fetch`. Unlike `tern.process.run`, it works on iOS.
+`fetch`. Unlike `tern.process.run`, it works on iOS. At most 16 requests of
+all plugins in the process run at once; the rest wait their turn, and their
+timeouts start when they do.
 
 Without `cb`, `fetch(url, opts?)` returns an `Awaitable<FetchResult>`.
 Network errors still set `result.error`; malformed arguments still raise
@@ -469,13 +681,14 @@ at the call. The callback forms retain their existing signatures and hooks.
 | `headers` | none | Request headers, name → value; `User-Agent` is `Tern` unless set here |
 | `body` | none | Request body bytes, sent with `Content-Length`. Without `body` no body is sent; `""` sends an empty one |
 | `timeout_ms` | `30000` | The whole exchange (connecting, TLS, sending, response headers and body, every redirect) must finish within it, or the request fails with `timed_out = true`. Values ≤ 0 mean the default; `math.huge` means no practical limit |
+| `stream` | none | Called with the response body as it arrives instead of collecting it; see [Streaming a response](#streaming-a-response) |
 
 | Result field | Meaning |
 | --- | --- |
 | `status` | The HTTP status. Every status is a response: 404 or 500 is not an error. `0` when `error` is set |
 | `headers` | Response headers by lowercase name; a repeated header's values joined with `", "`. Empty when `error` is set |
-| `body` | Response body bytes (not checked for UTF-8), at most 16 MiB. `""` when `error` is set |
-| `error` | `nil` when a whole response arrived; otherwise why not (no such host, connection refused, TLS failure, timeout, too many redirects, a body over 16 MiB, …) |
+| `body` | Response body bytes (not checked for UTF-8), at most 16 MiB. `""` when `error` is set or `stream` took the body |
+| `error` | `nil` when a whole response arrived; otherwise why not (no such host, connection refused, TLS failure, timeout, too many redirects, a body over 16 MiB, `stopped` by `stream`, …) |
 | `timed_out` | `true` when `timeout_ms` (or the 30 s default) ended the request |
 
 The `error` text comes from the HTTP client (for example `timeout: global`,
@@ -507,7 +720,60 @@ alive and reused across one VM's requests. There is no cap on the number of
 requests in flight.
 
 Pending callbacks are dropped when the VM is (a reload); the request itself
-runs to its end. A failing host callback is toasted to every window.
+runs to its end, unless it streams. A failing host callback is toasted to
+every window.
+
+#### Streaming a response
+
+With `opts.stream`, the request hands the body over as it reads it instead
+of collecting it: `stream(chunk, head, cx?)` runs on the VM's thread as
+hook `fetch` for each read, in order, and `cb` (or the awaitable) gets the
+result after the last of them.
+
+- `chunk` is the bytes of one read (at most 64 KiB), not cut at lines or
+  characters.
+- `head` is `{status, headers}`, the response's status and headers as the
+  result has them; the same table every call of one request.
+- The result's `body` is `""` and the 16 MiB cap does not apply.
+  `timeout_ms` still bounds the whole exchange, body included: raise it for
+  a long stream.
+- At most 16 MiB waits for `stream` (each chunk counting 64 bytes more);
+  past that the request stops reading until the calls catch up, and while
+  hook `fetch` is paused.
+- Return exactly `false` from `stream` to stop the request: `stream` is not
+  called again, and the result has `status` 0 and `error = "stopped"`. Any
+  other return value goes on.
+- When the VM goes (a reload), the request stops at its next read.
+
+A streaming request holds one of the 16 request threads until it ends.
+`stream` raises `tern.fetch: stream is not available to Carly` in Carly's
+VM.
+
+```lua
+-- Server-sent events: one `data:` line per event.
+local pending = ""
+tern.fetch("https://api.example.com/events", {
+	headers = { Accept = "text/event-stream" },
+	timeout_ms = 10 * 60 * 1000,
+	stream = function(chunk, head)
+		if head.status ~= 200 then
+			return false
+		end
+		pending = pending .. chunk
+		for line in pending:gmatch("([^\n]*)\n") do
+			local data = line:match("^data: (.*)")
+			if data then
+				tern.log.info("event", data)
+			end
+		end
+		pending = pending:match("[^\n]*$")
+	end,
+}, function(r)
+	if r.error then
+		tern.log.warn("stream ended", r.error)
+	end
+end)
+```
 
 ```lua
 tern.fetch("https://api.github.com/repos/neovim/neovim/releases/latest", {

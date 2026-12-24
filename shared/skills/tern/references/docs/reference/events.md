@@ -37,10 +37,16 @@ window half with two windows open hears each window event once per window.
 | `cwd` | `(ev, cx)` | `{pane: number, path: string}` |
 | `title` | `(ev, cx)` | `{pane: number, title: string}` |
 | `pane_exited` | `(ev, cx)` | `{pane: number, status: number}` |
+| `process_exit` | `(ev, cx)` | See [`unload` and `process_exit`](#unload-and-process_exit) |
+| `widget_action` | `(ev, cx)` | `{widget: string, row: string, act: string, window: string?}`; see [`widget_action`](#widget_action) |
+| `unload` | `(cx)` | None |
 | `spawn` | `(spec) -> spec?` | See [The spawn filter](#the-spawn-filter) |
+| `reopen` | `(ev) -> string?` | See [The reopen filter](#the-reopen-filter) |
+| `locale` | `(ev)` | `{locale: string, prev: string, dir: "ltr" \| "rtl"}` |
 
-Any other name raises `tern.on: unknown host event "<name>" (spawn,
-command_started, command_finished, cwd, title, pane_exited)`.
+Any other name raises `tern.on: unknown host event "<name>" (spawn, reopen,
+command_started, command_finished, cwd, title, pane_exited, process_exit,
+widget_action, unload, locale)`.
 
 ### `command_started`
 
@@ -101,6 +107,15 @@ exit.
 | --- | --- |
 | `pane` | The pane |
 | `status` | The exit status (a plugin block's `cx:exit` code, `1` when it failed) |
+
+### `locale`
+
+Fires when the host changes its active language tag, not on startup.
+`ev.locale` is the new tag, `ev.prev` the previous tag, and `ev.dir` the
+new reading direction (`"ltr"` or `"rtl"`). Calls to
+[`tern.i18n`](api-shared.md#localization) already use the new locale inside
+the handler. The host rerenders the plugin's widgets and open blocks after
+delivering the event.
 
 ### Delivery and ordering
 
@@ -175,6 +190,107 @@ Semantics:
 
 See [Host Hooks and the Spawn Filter](../guides/hooks.md).
 
+## The reopen filter
+
+```lua
+tern.on("reopen", function(ev)
+	local sandbox = ev.line and string.match(ev.line, "^sandbox %-[kp] ")
+	if sandbox and ev.command == "omp" then
+		return sandbox .. ev.command
+	end
+	return nil
+end)
+```
+
+`reopen` is a synchronous filter over the command Tern opens an agent chat's
+session with again: when a restart of the session daemon (a crash, an
+update, a reboot) brings back a pane that was running omp or a `tern acp`
+chat, and when a chat's `/fork` opens a pane of its own. Tern runs (or types
+at the shell's first prompt) the command, then the flag and the session:
+`omp --restore '/…/session.jsonl'`. Tern can't tell a wrapper you ran the
+chat in (`sandbox -k omp`) from the chat's own command, so a filter puts it
+back.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `pane` | `number` | The pane that ran the chat: the pane a restart starts again, or the pane a fork copies |
+| `cwd` | `string` | The directory it opens in |
+| `shell` | `string` | The pane's shell (`/bin/zsh`), whose syntax the command is written in |
+| `agent` | `"omp" \| "acp"` | omp, or a `tern acp` chat |
+| `session` | `string` | omp's session file, or the `tern acp` chat's `<agent>:<session>` |
+| `how` | `"resume" \| "restore" \| "fork"` | The flag that follows the command: `--restore` for an omp that understands it, `--resume` otherwise, `--fork` in a fork |
+| `command` | `string` | What Tern runs before the flag: `omp` in a shell where it was typed, an agent pane's own command, or `tern acp` |
+| `line` | `string?` | The command line the pane's shell was running (`sandbox -k omp --model x`); `nil` when unknown, as in an agent pane |
+
+Return the command to run in place of `command`, or `nil` to keep it. Tern
+appends the flag and the session, quoted for the shell, so the result is
+only what comes before them, written for `shell`: quote any word that needs
+it.
+
+- An agent pane keeps the command it ran: after a restart that ran your
+  result, the next one hands you that result as `command`. Check whether
+  your wrapper is already there before adding it. A `tern acp` chat always
+  comes as `tern acp`.
+- Only plugins that registered a `reopen` handler are asked, in id order,
+  each seeing the command the previous one returned; one plugin's handlers
+  run in registration order.
+- Each plugin has 50 ms to answer, as for `spawn`; a late answer is
+  discarded and the host logs `plugin reopen filter took over 50 ms;
+  skipped`.
+- A result that is not a string or `nil` is reported as `reopen must return
+  a command line or nil, got <type>`; a blank string, or one with a newline
+  or another control character, as `reopen must return a non-blank command
+  line without control characters`. Either way Tern's command stays.
+- Only the session daemon reopens chats, so the filter never runs in a
+  window that runs its panes itself, nor on iOS.
+
+## `unload` and `process_exit`
+
+Both contexts have these two. They keep a plugin that supervises a
+long-running program (`tern.process.run`, `tern.process.spawn`) in charge
+of it across reloads.
+
+```lua
+-- The server writes its pid to server.pid (in the plugin folder).
+tern.process.run({"sh", "-c", "echo $$ > server.pid; exec ./server"}, function(r)
+	tern.log.warn("server ended with " .. r.status)
+end)
+
+tern.on("unload", function(cx)
+	-- Stop it before the reloaded plugin starts a new one.
+	tern.process.run({"sh", "-c", "kill $(cat server.pid)"}, function() end)
+end)
+
+tern.on("process_exit", function(ev, cx)
+	-- The server the previous VM started ended after that VM was gone.
+	tern.log.warn("server " .. ev.pid .. " ended with " .. ev.status)
+end)
+```
+
+`unload` runs just before a reload replaces the plugin's VM or the plugin
+is turned off, under the context's usual budget (2 s on the host, 50 ms in
+a window). It runs on every reload: `tern plugin reload`, a change under
+a linked plugin's folder, Preferences, or a switch that disables it. It
+does not run when the daemon quits or upgrades in place, nor when a window
+closes.
+
+A child of `tern.process.run` or `tern.process.spawn` doesn't end with the
+VM that started it: it runs on, and so does its `timeout_ms`; a spawned
+child's stdin closes, and its output is read and dropped. If that VM is
+still there when the child ends, its callback runs as usual. If it is gone
+(a reload replaced it, or the daemon upgraded in place), the callbacks went
+with it, and the plugin's new VM hears the end as `process_exit`, in the
+same context and window. A plugin that is turned off and back on hears the
+ends that happened meanwhile (at most 64 per plugin). The payload:
+
+| Field | Meaning |
+| --- | --- |
+| `pid` | The child's process id |
+| `status` | Exit code; `-1` when it was killed (timeout) or ended by a signal |
+| `stdout` | The last 64 KiB it wrote to standard output |
+| `stderr` | The last 64 KiB it wrote to standard error |
+| `timed_out` | `true` when its `timeout_ms` killed it |
+
 ## Window events
 
 | Event | Handler | Payload |
@@ -189,7 +305,16 @@ See [Host Hooks and the Spawn Filter](../guides/hooks.md).
 | `command_finished` | `(ev, cx)` | `{pane: number, line: string, status: number, took_ms: number}` |
 | `cwd` | `(ev, cx)` | `{pane: number, path: string}` |
 | `title` | `(ev, cx)` | `{pane: number, title: string}` |
+| `agent_state` | `(ev, cx)` | `{pane: number, old: string?, new: string}` |
+| `agent_finished` | `(ev, cx)` | `{pane: number, result: "done" \| "failed" \| "exited" \| "closed"}` |
+| `float_moved` | `(ev, cx)` | `{pane: number, tab: number, over: number, corner: string?, stashed: string?, docked: string?}` |
+| `session_ended` | `(ev, cx)` | `{session: number, name: string, shown: boolean}` |
+| `budget` | `(ev, cx)` | `{hook: string, state: "paused" \| "resumed", ms: number?, paused_ms: number?}` |
 | `canvas_action` | `(ev, cx) -> boolean?` | `CanvasAction`: `{pane, owner, act, node, value?, mods?, text?, title?, about?}` |
+| `canvas_resized` | `(ev, cx)` | `CanvasResized`: `{pane, owner, node, sizes}` |
+| `widget_action` | `(ev, cx) -> boolean?` | `{widget: string, row: string, act: string}`; see [`widget_action`](#widget_action) |
+| `process_exit` | `(ev, cx)` | See [`unload` and `process_exit`](#unload-and-process_exit) |
+| `unload` | `(cx)` | None |
 
 Any other name raises ``tern.on: unknown window event `<name>` ``.
 
@@ -221,8 +346,11 @@ The window gaining or losing system focus is not a `focus` event.
 
 ### `pane_created`, `pane_closed`
 
-`pane_created` fires when this window adds a pane: a new tab, a split, a
-pane started from the palette, a plugin block, a pane from `cx.layout`.
+`pane_created` fires when this window adds a pane of any kind: a new tab, a
+split, a pane started from the palette, a plugin block, a pane from
+`cx.layout`, and every native block (browser, including the pictures in
+picture `tern browser` opens, file, git, database, notebook, board, canvas,
+processes, screen, profile and Carly blocks).
 `pane_closed` fires for each pane this window closes, including every pane of
 a closed tab. Panes and tabs that arrive from the daemon instead (restored
 when the window attaches, or created by another window on the same session)
@@ -255,6 +383,88 @@ by the window, from the start report it saw to the finish report.
 As the host events of the same name, for every pane in this window's
 sessions. A remote pane's `path` is a path on its host.
 
+### `agent_state`
+
+An agent block's state changed, as `cx.agents:list()` reports it:
+`working`, `waiting_input` (a question or permission prompt waits, or a
+prompt could not be delivered), `idle` or `exited`. It fires once per
+change, for agents in every session of the window. The window compares
+states after a render, at most every 250 ms, and only while some plugin
+listens: the first comparison after a load only learns the states, and a
+change that reverts within one look fires nothing. An agent that appeared
+since the last look fires with `old` nil. A closed agent fires
+`agent_finished` instead.
+
+| Field | Meaning |
+| --- | --- |
+| `pane` | The agent's pane |
+| `old` | Its state at the last look (`nil`: new since) |
+| `new` | Its state now |
+
+### `agent_finished`
+
+An agent block's turn ended, or the agent did. A turn that ends while a
+prompt waits for the agent is not reported.
+
+| Field | Meaning |
+| --- | --- |
+| `pane` | The agent's pane |
+| `result` | `"done"` or `"failed"` as the agent reported it, `"exited"` when its program exited, `"closed"` when its block closed while the program ran |
+
+### `float_moved`
+
+The user let go of a floating block (a picture in picture) they dragged or
+threw, whether or not it moved: once per release, after Tern snapped it into
+place. Floats always land in a corner of the block they float over, slide off
+an edge as an edge tab, or dock into the split tree. Moving a float with the
+keyboard, the menu or `cx.layout:float` doesn't fire it, and neither does
+resizing one with its grips.
+
+| Field | Meaning |
+| --- | --- |
+| `pane` | The floating block |
+| `tab` | Its tab |
+| `over` | The block it floats over now, or the block it docked beside |
+| `corner` | The corner of `over` it snapped to: `"tl"`, `"tr"`, `"bl"` or `"br"`; `nil` when it docked |
+| `stashed` | `"left"` or `"right"` when it slid off that edge (it keeps `corner` to come back to); else `nil` |
+| `docked` | `"left"`, `"right"`, `"up"` or `"down"` when it docked into the tree on that side of `over` and no longer floats; else `nil` |
+
+### `session_ended`
+
+A session of this window went away: closed in this window (Close session,
+`cx.sessions:close`), ended by a block started with `--end-on-success`
+whose program exited with status 0, or closed by another window on the
+same sessions or by `tern kill session`. It fires after the `tab_closed`
+and `pane_closed` of what it held, when this window closed it. Closing a
+session's last tab leaves the session there, empty, and fires nothing; so
+does closing a window's only session, and a host disconnecting doesn't end
+its sessions either.
+
+When the session ended was the one the window showed, the window shows the
+session it showed before it (the most recent one still there), else the
+next one in the list; `cx.sessions:current()` already names it when the
+handler runs.
+
+| Field | Meaning |
+| --- | --- |
+| `session` | The session's id, as `cx.session:sessions()` gave it |
+| `name` | Its name |
+| `shown` | The window showed it when it ended |
+
+### `budget`
+
+One of this plugin's own hooks ran over its budget and is paused, or its
+pause ended ([Runtime, Budgets, and JIT](../concepts/runtime.md#a-tripped-budget)).
+Only the plugin whose hook it is hears it, in the window where it tripped.
+Host-half pauses are not delivered here; `tern plugin list` shows them.
+
+| Field | Meaning |
+| --- | --- |
+| `hook` | The hook (`timer`, `command <id>`, `status`, …) |
+| `state` | `"paused"` or `"resumed"` |
+| `ms` | The budget it ran over (`paused` only) |
+| `paused_ms` | How long it is paused (`paused` only) |
+
 ### `canvas_action`
 
 A click on a node with a custom `actions` name in a canvas this plugin owns
@@ -266,7 +476,8 @@ delivers the same action without a pointer, after the calling handler
 returns; `id` is the node's id as a click reports it, and `text`, `title`
 and `about` are read from the canvas as the call left it, updates made just
 before included. Toggle, selection and Tern's own actions (`copy`, `open`,
-`zoom`) never arrive.
+`zoom`) never arrive, except a `toggle`, `open` or `zoom` with nothing to
+collapse, open or zoom, which arrives as a custom action.
 
 | Field | Meaning |
 | --- | --- |
@@ -277,6 +488,45 @@ before included. Toggle, selection and Tern's own actions (`copy`, `open`,
 | `mods` | Modifiers held, when any |
 | `text` | The clicked node's text |
 | `title`, `about` | The canvas's title and purpose |
+
+### `canvas_resized`
+
+The user let go of a `split` handle they dragged in a canvas this plugin
+owns ([Canvas cx](api-window.md#canvas-cx)), or double-clicked one back to
+the split's `sizes`, and the panes moved; in the window where they did,
+once per release. Every handler of the owner runs. By then the canvas keeps
+the new shares as the split's `sizes`: `cx.canvas:get(ev.pane)` reads them,
+and the split keeps them when the canvas is recreated.
+
+| Field | Meaning |
+| --- | --- |
+| `pane` | The canvas pane |
+| `owner` | The plugin id that opened it |
+| `node` | The split's id, as a click reports it |
+| `sizes` | One share per pane, as drawn (minimums applied), summing to 1 |
+
+### `widget_action`
+
+A click on a button of a row of one of this plugin's widget cards
+([`tern.chrome.widget`](api-window.md#widget-cards)), in either half. It
+reaches the half that offers the widget: the window half in the clicking
+window when it offers the widget, else the host half on the host whose view
+the card shows (the focused pane's host when it offers the widget, else the
+first host offering it). Only that plugin's handlers run, in registration
+order. In a window half the first truthy return takes the click, and when
+none does the window toasts `Nothing handles “<act>” here`. In a host half
+every handler runs; its `cx` effects go to the clicking window, and
+`ev.window` names that window's key when the host knows it.
+
+| Field | Meaning |
+| --- | --- |
+| `widget` | The widget's id within the plugin |
+| `row` | The row's `id` |
+| `act` | The button's `id` |
+| `window` | Host half: the clicking window's key, when known |
+
+A window attached to a host whose Tern predates widget actions shows the
+buttons of that host's widgets disabled.
 
 ### Delivery and ordering
 
@@ -290,9 +540,9 @@ before included. Toggle, selection and Tern's own actions (`copy`, `open`,
 - Events that happen while the window has no loaded window half are dropped,
   not saved for later.
 - A handler that raises toasts "Plugin *name*: *event* failed" in this
-  window; the next handler still runs. A trip of the 50 ms budget disables
-  that event's handlers in that plugin, in this window, until the next
-  reload.
+  window; the next handler still runs. A trip of the 50 ms budget pauses
+  that event's handlers in that plugin, in this window (5 s, longer if it
+  keeps tripping); events during the pause are skipped.
 - The web client runs no Lua; its window hears nothing.
 
 ## Related pages

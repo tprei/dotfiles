@@ -3,8 +3,9 @@
 The host context runs `host.luau` on one worker thread per plugin, where the
 machine's panes run: inside the session daemon, or inside a window when no
 daemon serves its panes. It owns plugin blocks, command lenses, host events
-with the spawn filter, and writing to panes. Every call into it has a 2 s
-budget. See [Architecture](../concepts/architecture.md) for where the worker
+with the spawn filter, writing to panes, and widgets that show the host's
+state in every attached window. Every call into it has a 2 s budget (a
+widget's `render`, 4 ms). See [Architecture](../concepts/architecture.md) for where the worker
 lives and [Lifecycle and Reload](../concepts/lifecycle.md) for what a reload
 does to running blocks and lenses.
 
@@ -31,7 +32,11 @@ Raises:
 
 - `tern.block.define: block "<id>" is not declared in plugin.toml`;
 - ``tern.block.define: <id>: `init` must be a function`` (and the same for
-  `view`).
+  `view`);
+- `tern.block.define: <id>: unknown feature "<name>" (edit, undo, send)`;
+- `tern.block.define: <id>: unknown mode "<x>" (screen, inline)`;
+- ``tern.block.define: <id>: `chat` must be a boolean, not <type>``;
+- `tern.block.define: <id>: unknown font "<x>" (mono, sans)`.
 
 Calling it again with the same `id` replaces the definition for blocks that
 start afterwards. A block declared in the manifest and still undefined when
@@ -47,6 +52,10 @@ type BlockDef<S> = {
 	title: ((state: S) -> string?)?,
 	key: ((state: S, key: Key, cx: BlockCx) -> boolean?)?,
 	event: ((state: S, ev: UiEvent, cx: BlockCx) -> ())?,
+	features: { "edit" | "undo" | "send" }?,
+	mode: ("screen" | "inline")?,
+	chat: boolean?,
+	font: ("sans" | "mono")?,
 	resize: ((state: S, cols: number, rows: number, cx: BlockCx) -> ())?,
 	save: ((state: S) -> any)?,
 }
@@ -67,6 +76,40 @@ type BlockView = {
 | `event(state, ev, cx)` | no | On each user event from the view's nodes | `<id>.event` |
 | `resize(state, cols, rows, cx)` | no | When the pane's size in cells changes (without it, the block still re-renders) | `<id>.resize` |
 | `save(state)` | no | After every handler (not after a `key` that returned `false`), and on `cx:save()` | `<id>.save` |
+
+`features` is not a handler: it lists the surface protocol features the block
+applies, which its hello advertises. `"edit"` turns on
+[native editing](../elements/input.md#native-editing-edit-and-undo) in the
+block's `editor` and `input` fields (while Settings › Terminal › Native
+composer editing is on): a click places the caret, a drag or ⇧ with the arrows
+selects, and the changes come to `event` as `edit` events. `"undo"` sends ⌃Z
+(⌘Z on macOS) as an `undo` event instead of a key. `"send"` takes the prompts
+Tern submits for the user, Carly or a plugin (`cx.agents:ask`): each comes to
+`event` as a `send` event, and only for an editor whose `sendable` prop is true
+([Sending](../protocol/input.md#native-editing)). Without `features`, every
+key reaches `key`, a click in the focused field does nothing and no prompt
+reaches the block.
+
+`mode` is not a handler: it is the surface's
+[`mode`](../protocol/surfaces.md#open-and-close). `"screen"`, the default,
+fills the pane; `"inline"` grows down the pane like a terminal transcript,
+`main` scrolling with the pane's scrollback while `dock` stays at its bottom.
+An inline block starts on a cleared pane. Clearing the pane (Clear screen and
+scrollback) opens its surface again with the whole view, and when the block
+ends its surface stays in the pane as a transcript (without `dock`), as a
+program's does when it exits.
+
+`chat = true` says the surface is a chat (the `o` message's `chat`): `main`
+holds a transcript and `dock` its composer, their nodes marked with `chatPart`
+and `composerPart` ([Documents](../protocol/documents.md)). Tern draws it in
+the user's chat style and treats the pane as an agent: it wears the Agent
+chip, and the Agents widget, `cx.agents` and Carly reach it. List `"send"` too,
+or they cannot prompt it.
+
+`font` is not a handler either: `"sans"` draws the block's regions in the UI
+face (`"mono"`, the default, in the terminal's), as a TSP surface's
+[`font`](../protocol/surfaces.md#open-and-close) does. Apps should use it; see
+[Designing Views](../guides/design.md#typography).
 
 `init` receives:
 
@@ -197,20 +240,26 @@ changes) does not:
 
 | `ev` | Sent when | Fields |
 | --- | --- | --- |
-| `action` | A pointer action with a custom name runs (`p.actions = { click = "inc" }`) | `id`, `act`, `mods` |
+| `action` | A pointer action with a custom name runs (`p.actions = { click = "inc" }`), a `button` is clicked, a table's button cell or row menu entry is picked, or a drag ends: a child of a `drag` container lands at a new index, or on a `drop` node ([Dragging children](../guides/views.md#dragging-children)) | `id`, `act`, `value`, `item` (the table row; the child dragged), `mods` |
 | `select` | A node's `select` action runs | `id`, `item` |
 | `activate` | A node's `activate` action runs (double-click, Enter) | `id`, `item` |
 | `toggle` | A collapsible node is opened or closed (Tern flips it locally) | `id`, `key`, `collapsed` |
 | `focus` | A click asks for the keys in an `editor` or `input` | `id` |
 | `edit` | Native editing in an editor | `id`, `from`, `to`, `text`, `cursor`, `len` |
-| `undo` | ⌃Z under native editing | `id` |
+| `undo` | ⌃Z (⌘Z on macOS) under native editing | `id` |
+| `send` | Tern submits a prompt into a `sendable` editor | `id`, `text` |
+
+Every event also carries `window`: the window key of the window that sent it,
+when the daemon knows it. Pass it to [`cx:open`](#effect-cx) as
+`{ window = ev.window }` to act in that window's key later, from a timer or a
+fetch callback.
 
 `id` is the node id the worker assigned (`main.0.2`, or `main.rows` for a
 child keyed `rows`; see [View model](#view-model)). The payloads are the
 surface protocol's ([Input and Events](../protocol/input.md#events)). Tern sends
 `edit` only to programs whose hello lists the `edit` feature and `undo` only
-to those listing `undo`; a plugin block's hello lists no features, so these
-two do not arrive in practice.
+to those listing `undo`, and `send` only to those listing `send`: a block gets
+them only with `features = { "edit", "undo", "send" }` in its `BlockDef`.
 
 ### Example
 
@@ -300,7 +349,8 @@ returns.
 | `cx:save()` | Queues `save` and stores the result now if it changed |
 | `cx:exit(code?)` | Ends the block with exit status `code` (default `0`): its surface closes and the pane's program has exited |
 | `cx:frame(ops)` | Sends `ops`, a list of raw surface protocol frame ops, as one frame. Raises `cx:frame: ops must be a list` |
-| `cx:blob(bytes, mime)` | Sends `bytes` as a blob of type `mime` and returns its id (the SHA-256 of the bytes, lowercase hex) for an `image` node's `blob` prop |
+| `cx:blob(bytes, mime)` | Sends `bytes` as a blob of type `mime` and returns its id (the SHA-256 of the bytes, lowercase hex) for an `image` node's `blob` prop. The id keeps working in your other blocks and after a restart (a saved state holding it) while Tern's blob cache keeps the bytes, so a block need not send them again |
+| `cx:status(state?, opts?)` | Says what the block is doing, as a program does with [OSC 7501](https://mitchellh.com/writing/program-status-osc7501): its tab, the inbox and the Agents widget show it, and a `working` or `blocked` block asks before its pane closes. `state` is `"idle"`, `"working"`, `"blocked"`, `"done"` or `"error"`; `nil` clears it. `opts` takes `msg` (one line, at most 2048 bytes), `kind` (what a `blocked` block waits on: `"permission"`, `"question"` or `"auth"`) and `progress` (0–100, rounded; a `working` or `blocked` block without it shows indeterminate progress). Each call replaces the last; the report's `app` is the plugin id. Raises `cx:status: unknown state "<x>" (…)`, `cx:status: unknown kind "<x>" (…)`, `cx:status: progress <n> is outside 0-100`, `cx:status: msg is <n> bytes, over 2048` and `cx:status: msg must be one line without control characters` |
 | `cx:toast`, `cx:open`, `cx:copy` | As on [Effect cx](#effect-cx), aimed at the windows showing this pane |
 
 Requests apply after the current handler returns, in order. A render that
@@ -310,6 +360,10 @@ dropped`.
 
 `cx:frame` bypasses the view diff: the next render still diffs against the
 last `view` result, not against what raw ops changed.
+
+When the block ends, its status goes as a program's does when it exits: an
+`idle`, `working` or `blocked` one is cleared, while a `done` or `error` one
+stays until the user has seen it.
 
 ```lua
 init = function(cx, _args, _saved)
@@ -362,7 +416,7 @@ A declared lens still undefined when the entry finishes fails the plugin:
 type LensDef<S> = {
 	open: (run: LensRun, cx: EffectCx) -> S,
 	line: (state: S, l: LensLine) -> (),
-	finish: (state: S, status: number?) -> (),
+	finish: (state: S, status: number) -> (),
 	view: (state: S) -> Node?,
 	event: ((state: S, ev: UiEvent, cx: EffectCx) -> ())?,
 }
@@ -387,9 +441,9 @@ most once per 250 ms per block (only when lines arrived since the last view),
 then once at finish. If `open` raises, the capture has no state and the block
 keeps its raw output.
 
-`finish` always receives the numeric exit status (the declaration's `nil`
-case does not occur). A capture that ends without finishing (aborted, pane
-closed) gets no `finish`; its state is dropped.
+`finish` always receives the numeric exit status. A capture that ends
+without finishing (aborted, pane closed) gets no `finish`; its state is
+dropped.
 
 ### `LensRun`
 
@@ -484,7 +538,7 @@ match = ["rg TODO*", "grep * TODO *"]
 ```lua
 declare extern type EffectCx with
 	function toast(self, level: ToastLevel, text: string, sub: string?): ()
-	function open(self, target: string): ()
+	function open(self, target: string, opts: { window: string? }?): ()
 	function copy(self, text: string): ()
 end
 ```
@@ -497,7 +551,7 @@ target, so it may be kept and used later.
 | Method | Behavior |
 | --- | --- |
 | `cx:toast(level, text, sub?)` | Shows a toast. `"success"` is success; `"error"`, `"warn"` and `"warning"` show as errors; any other level shows as info |
-| `cx:open(target)` | Opens a path or URL in each receiving window as a link clicked in the pane would open, so that window's `tern.route.link` and `tern.route.open` handlers apply |
+| `cx:open(target, opts?)` | Opens a path or URL in each receiving window as a link clicked in the pane would open, so that window's `tern.route.link` and `tern.route.open` handlers apply. Called while handling a block's or lens's event or key, it goes only to the window that sent it, so a tap on a phone client acts on the phone. `opts.window` names a window key: every window of that key receives it instead |
 | `cx:copy(text)` | Puts `text` on each receiving window's clipboard |
 
 None raise. With no window attached, the requests are dropped.
@@ -515,14 +569,19 @@ different plugins run concurrently and in no defined order.
 | Event | Handler | Payload |
 | --- | --- | --- |
 | `spawn` | `(spec: SpawnSpec) -> SpawnSpec?` | See below |
+| `reopen` | `(ev: ReopenEvent) -> string?` | See below |
 | `command_started` | `(ev, cx: EffectCx)` | `{pane, line, cwd?}` |
 | `command_finished` | `(ev, cx: EffectCx)` | `{pane, line, status, took_ms}` |
 | `cwd` | `(ev, cx: EffectCx)` | `{pane, path}` |
 | `title` | `(ev, cx: EffectCx)` | `{pane, title}` |
 | `pane_exited` | `(ev, cx: EffectCx)` | `{pane, status}` |
+| `process_exit` | `(ev, cx: EffectCx)` | `{pid, status, stdout, stderr, timed_out}` |
+| `widget_action` | `(ev, cx: EffectCx)` | `{widget, row, act, window?}`: a click on a button of one of this plugin's widget cards ([`tern.chrome.widget`](#ternchromewidget)) |
+| `unload` | `(cx: EffectCx)` | None |
 
-Raises `tern.on: unknown host event "<name>" (spawn, command_started,
-command_finished, cwd, title, pane_exited)`.
+Raises `tern.on: unknown host event "<name>" (spawn, reopen,
+command_started, command_finished, cwd, title, pane_exited, process_exit,
+widget_action, unload)`.
 
 The hook name of each handler is the event name. [Events](events.md#host-events)
 gives each event's fields and when it fires.
@@ -578,6 +637,61 @@ tern.on("spawn", function(spec)
 end)
 ```
 
+### The reopen filter
+
+```lua
+type ReopenEvent = {
+	pane: number,
+	cwd: string,
+	shell: string,
+	agent: "omp" | "acp",
+	session: string,
+	how: "resume" | "restore" | "fork",
+	command: string,
+	line: string?,
+}
+```
+
+A `reopen` handler runs synchronously before the session daemon opens an
+agent chat's session again: a pane that was running omp or a `tern acp` chat
+when the daemon ended (it crashed, updated, or the machine restarted), or
+the pane a chat's `/fork` opens. Tern runs or types `command`, then the flag
+`how` names and the session. The handler returns the command to run in its
+place (Tern still appends the flag and the session, quoted for `shell`), or
+`nil` to keep it.
+
+| Field | Meaning |
+| --- | --- |
+| `pane` | The pane that ran the chat: the pane a restart starts again, or the pane a fork copies |
+| `cwd` | The directory it opens in |
+| `shell` | The pane's shell, whose syntax the result is written in |
+| `agent` | `omp`, or `acp` for a `tern acp` chat |
+| `session` | omp's session file, or the chat's `<agent>:<session>` |
+| `how` | `restore` (`--restore`, an omp that understands it), `resume` (`--resume`) or `fork` (`--fork`) |
+| `command` | What runs before the flag: `omp` where it was typed in a shell, an agent pane's own command, or `tern acp`; an earlier plugin's result |
+| `line` | The command line the pane's shell was running, when known |
+
+An agent pane keeps the command a restart ran it with, your result
+included, and hands it back as `command` the next time: check for your
+wrapper before adding it. Plugins run in id order, each seeing the previous
+one's result, with 50 ms each as for `spawn` (`plugin reopen filter took
+over 50 ms; skipped`). A result other than a string or `nil` is reported as
+`reopen must return a command line or nil, got <type>`; a blank string or
+one with control characters as `reopen must return a non-blank command line
+without control characters`. Both keep the command as it was, and are
+toasted in the windows showing the pane.
+
+```lua
+-- Chats run as `sandbox -k omp` or `sandbox -p omp` come back sandboxed.
+tern.on("reopen", function(ev: ReopenEvent): string?
+	local sandbox = ev.line and string.match(ev.line, "^sandbox %-[kp] ")
+	if sandbox and ev.command == "omp" then
+		return sandbox .. ev.command
+	end
+	return nil
+end)
+```
+
 ## `tern.pane`
 
 ### `tern.pane.write`
@@ -622,6 +736,76 @@ reported them. A block's own pane is listed before its `init` runs.
 | `program` | Its program name, or the block kind for a plugin block |
 | `title` | Its title |
 | `busy` | Whether shell integration reports a command running; `false` after exit |
+
+## `tern.chrome.widget`
+
+```lua
+tern.chrome.widget: (id: string, spec: WidgetSpec?) -> ()
+```
+
+Offers widget `id` to the widget bar of every window attached to this host:
+windows on this machine and windows on other machines that show its panes
+(remote hosts), the phone's included. The spec, the view `render` returns,
+the `<plugin>/<id>` name, the styles and the errors are the window half's
+([`tern.chrome.widget`](api-window.md#ternchromewidget)); what differs is
+where `render` runs and when:
+
+- It runs here, on the plugin's worker, so it reads what the host half
+  keeps: a background worker's state, a process's result, `tern.kv` and
+  `tern.fs` on this host.
+- It gets no pane (`nil`): one view, the same in every window.
+- It runs when the widget is offered and again after each
+  [`tern.chrome.refresh`](#ternchromerefresh), once the call that asked
+  returns; windows hear only views that changed. It has a formatter's 4 ms
+  budget, and a failure toasts in every window as `Plugin <name>: widget
+  <id> failed`.
+- A click on a button of its card's rows
+  ([Widget cards](api-window.md#widget-cards)) reaches the `widget_action`
+  handlers here ([`tern.on`](#ternon)), with the clicking window's key as
+  `ev.window`.
+
+A window whose host halves offer widgets hears them when it attaches, and
+again whenever one changes. A widget the plugin's window half offers under
+the same id wins in that window; when several hosts offer it, the focused
+pane's host's shows, else the first host's. Reloading the plugin keeps its
+widgets on screen until the new version renders its own; turning it off
+takes them away.
+
+```lua
+local held = 0
+
+tern.chrome.widget("held", {
+	name = "Held runs",
+	description = "Runs waiting for you",
+	icon = "pause",
+	render = function()
+		if held == 0 then
+			return nil
+		end
+		return { text = `{held} held`, tone = "accent", command = "plugin.kata.show" }
+	end,
+})
+```
+
+### `tern.chrome.refresh`
+
+```lua
+tern.chrome.refresh: () -> ()
+```
+
+Renders this plugin's host widgets again once the current call returns, and
+sends every attached window the views that changed. Call it wherever the
+state a widget shows changes: a `tern.timer` callback, a `tern.process.run`
+or `tern.fetch` callback, a host event, a block's or lens's handler. None of
+these needs a `cx`. Raises `tern.chrome.refresh: not from a formatter` from
+a `render`.
+
+```lua
+tern.process.run({ "kata", "status", "--json" }, {}, function(result)
+	held = #(tern.json.decode(result.stdout).held or {})
+	tern.chrome.refresh()
+end)
+```
 
 ## Related pages
 

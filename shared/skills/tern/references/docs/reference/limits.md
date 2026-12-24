@@ -26,14 +26,19 @@ See [Manifest Reference](manifest.md).
 | Limit | Value | At the limit |
 | --- | --- | --- |
 | Memory per VM | 256 MiB | The allocating call raises a Luau memory error |
-| Host call budget | 2 s per call, including running `host.luau` | Raises `tern: <hook> exceeded 2000 ms`; the hook is disabled in that VM until reload |
-| Window call budget | 50 ms per call, including running `window.luau` | Raises `tern: <hook> exceeded 50 ms`; hook disabled |
-| Chrome formatters and `available` | 4 ms per call | Raises `tern: <hook> exceeded 4 ms`; hook disabled |
+| Host call budget | 2 s of Lua time per call, including running `host.luau` | Raises `tern: <hook> exceeded 2000 ms`; the hook pauses in that VM |
+| Window call budget | 50 ms of Lua time per call, including running `window.luau` | Raises `tern: <hook> exceeded 50 ms`; hook paused |
+| Chrome formatters and `available` | 4 ms of Lua time per call | Raises `tern: <hook> exceeded 4 ms`; hook paused |
+| Thread CPU time per call, native calls included | 10 budgets (20 s, 500 ms, 40 ms) | Raises `tern: <hook> exceeded <n> ms of CPU time, native calls included`; hook paused |
+| Wall time per call, blocked native calls included | 100 budgets (200 s, 5 s, 400 ms) | Raises `tern: <hook> exceeded <n> ms of wall time, blocked native calls included`; hook paused |
 | Nested calls | The outer call's deadline when earlier | |
-| Disabled hook | Until the VM is replaced by a reload | Calls are skipped: `tern: <hook> is disabled after exceeding its budget`, logged at debug |
+| Paused hook | 5 s after a first trip; doubled for a trip within 10 min of the last pause's end, up to 5 min; back to 5 s after 10 min without one. A reload ends it | Calls are skipped: `tern: <hook> is paused for <n> s after exceeding its budget`, logged at debug; due timer, process, fetch and await callbacks run when it ends |
 
-Budgets are checked at Luau's interrupt (function calls and loop
-iterations): a single long native operation finishes before the check. See
+Lua time leaves out native calls (Tern's API, `tern.fs`, `tern.kv`, starting
+a process, compiling a module, long builtins) and waits for the CPU. Budgets
+are checked at Luau's interrupt (function calls, returns and loop
+iterations): a native call finishes before the check, and one that never
+returns (an unbounded `tern.fs.read` of a FIFO) hangs its thread. See
 [Runtime, Budgets, and JIT](../concepts/runtime.md#budgets).
 
 ## Host workers
@@ -74,6 +79,10 @@ truncate, so cap long views yourself.
 | --- | --- | --- |
 | Chrome formatter cache | 256 inputs per formatter | The cache is cleared and refilled |
 | Pane and tab ids in Lua | The host's own id below 2^44; a remote host's tag above it | Ids stay exact in a Lua number |
+| Carly export arguments and answers | 1 MiB of encoded JSON | A longer string answer is cut and ends with `[… N bytes cut]`; anything else fails |
+| `call:fail` message | 16 KiB | The rest is dropped |
+| `tern.secrets` value | 64 KiB | The awaitable fails |
+| `tern.secrets` name | `[a-z0-9][a-z0-9._-]{0,63}` | The awaitable fails |
 
 ## Shared API
 
@@ -81,7 +90,16 @@ truncate, so cap long views yourself.
 | --- | --- | --- |
 | `tern.process.run` output | 16 MiB per stream | The rest is read and discarded |
 | `tern.process.run` timeout | None unless `timeout_ms` is given | The process is killed, `timed_out = true`, `status = -1` |
-| `tern.fetch` response body | 16 MiB | The request fails with `error` (nothing is truncated) |
+| `tern.process.spawn` output waiting for its callbacks | 16 MiB per child, each line or chunk counting 64 bytes more | Tern stops reading: the child blocks on its next write until the callbacks catch up |
+| `tern.process.spawn` line (`split = "lines"`) | 16 MiB | The line comes in pieces of 16 MiB |
+| `tern.process.spawn` `exit` result's `stderr` | The last 64 KiB, only without a `stderr` callback | Earlier bytes are dropped |
+| `process_exit` `stdout` and `stderr` (a `run` or `spawn` child that outlived its VM) | The last 64 KiB of each | Earlier bytes are dropped |
+| `process_exit` ends kept while no VM takes them | 64 per plugin | The oldest are dropped, with a warning in the log |
+| `tern.process.spawn` in Carly's VM | Not available | Raises `tern.process.spawn is not available to Carly` |
+| `tern.fetch` response body | 16 MiB, none with `stream` | The request fails with `error` (nothing is truncated) |
+| `tern.fetch` body waiting for `stream` | 16 MiB per request, each chunk counting 64 bytes more | The request stops reading until the `stream` calls catch up |
+| `tern.fetch` `stream` chunk | 64 KiB (one read) | The next read is the next chunk |
+| `tern.fetch` `stream` in Carly's VM | Not available | Raises `tern.fetch: stream is not available to Carly` |
 | `tern.fetch` timeout | 30 s unless `timeout_ms` is given | The request fails with `timed_out = true` |
 | `tern.fetch` redirects | 10 | The request fails with `error` |
 | `tern.json.encode` nesting | 128 levels | Raises `cannot encode tables nested this deep (or cyclic) as JSON` |

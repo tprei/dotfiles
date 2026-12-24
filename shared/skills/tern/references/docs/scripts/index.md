@@ -25,13 +25,13 @@ shot split-status
 | `tern shot [SCENARIO...] [--out DIR] [--size WxH[@S]] [--scale S] [--theme light\|dark\|both] [--flat]` | Runs scenarios offscreen and writes a PNG plus its layout JSON for every `shot` command, into `DIR/<scenario>/` (default `target/shots/tern`). `SCENARIO` is a `.txt` file, a directory of them or the name of a Tern golden. |
 | `tern serve [--control EP] [--out DIR]` | A headless window on a control endpoint, until `quit`. |
 | `tern --control EP [ARGS]` | An ordinary window that also listens on a control endpoint. |
-| `tern ctl [--control EP] COMMAND...` | Sends one command to `serve` or a window and prints its JSON reply. |
+| `tern ctl [--control EP] COMMAND...` | Sends one command to `serve` or a window and prints its JSON reply. In a Tern pane, without `--control`: to the window showing the pane. |
 | `tern ctl [--control EP] --file SCENARIO` | Sends a script's commands one by one, each after the last one's reply. |
 
 `EP` is a Unix-domain socket path or a TCP port on 127.0.0.1 (`0`: any free
-port); `serve` and `ctl` default to `/tmp/tern.sock` (on Windows, `tern.sock`
-in the temporary directory). `tern help dev` prints
-the same summary with every command family. Every reply is one JSON line:
+port); `serve` defaults to `/tmp/tern.sock` (on Windows, `tern.sock` in the
+temporary directory), and so does `ctl` outside a Tern pane. `tern help dev`
+prints the same summary with every command family. Every reply is one JSON line:
 `{"ok":true,…}` or `{"ok":false,"error":"…"}`.
 
 Headless runs (`shot`, `serve`) are deterministic: default settings that are
@@ -54,6 +54,9 @@ instead of the real screen.
 Each command settles before the next runs: animations finish, or the command
 waits for the work it started (a shell prompt, a git read, a database query).
 Waits that depend on real work give up after 20 seconds and fail the script.
+In a headless run (`tern shot`, `serve`) time stands still while a command
+waits for real work, so however long the work takes, the same script gives
+the same shots; a recording films such waits at their real pace instead.
 `wait MS` advances time by hand; `freeze-anims` and `motion-at MS` stop it to
 capture motion mid-flight.
 
@@ -85,10 +88,10 @@ they drive.
 
 | Family | Commands | Page |
 | --- | --- | --- |
-| Harness | `size`, `wait`, `move`, `down`, `up`, `click`, `dblclick`, `hover`, `key`, `type`, `wheel`, `swipe`, `touch`, `drop`, `shot`, `freeze-anims`, `motion-at`, `appearance`, `menu`, `a11y`, `dialog`, `webview`, `spelling`, … | [Harness Commands](harness.md) |
+| Harness | `size`, `wait`, `move`, `down`, `up`, `click`, `dblclick`, `hover`, `key`, `type`, `wheel`, `swipe`, `touch`, `drop`, `shot`, `record`, `freeze-anims`, `motion-at`, `appearance`, `menu`, `a11y`, `dialog`, `webview`, `spelling`, … | [Harness Commands](harness.md) |
 | Control | `dump`, `tree`, `pick`, `state`, `stats`, `layers`, `a11y`, `menus`, `system`, `css`, `perf`, `trace`, `resize`, `quit`, `webcall`, `webreports` | [Control Commands](control.md) |
-| Terminal and panes | `ready`, `git-read`, `link-read`, `run`, `expect`, `completing`, `split`, `close`, `zoom`, `equalize`, `focus`, `resize`, `tab`, `rename`, `palette`, `find`, `context`, `font`, `font-family`, `font-weight`, `adjust-cell-height`, `ui-font`, `code-font`, `decorations`, `layout`, `theme`, `themes`, `scroll`, `copy`, `alert`, `inbox`, `peek`, `melt`, `feed`, `surface-play`, `plugins` | [Terminal and Panes](terminal.md) |
-| Tabs and navigation | `tabs`, `filter`, `status-bar`, `pane-headers`, `style`, `interface-style`, `picker`, `goto`, `insert-path`, `running`, `drag-pane`, `move-pane`, `tidy`, `previous-tab`, `cross-session-click` | [Tabs and Navigation](navigation.md) |
+| Terminal and panes | `ready`, `git-read`, `link-read`, `run`, `expect`, `expect-gone`, `expect-cursor`, `finished`, `exited`, `completing`, `split`, `close`, `zoom`, `equalize`, `focus`, `resize`, `tab`, `rename`, `palette`, `find`, `context`, `font`, `ui-font-size`, `font-family`, `font-weight`, `adjust-cell-height`, `adjust-cell-width`, `font-thicken`, `padding`, `ui-font`, `code-font`, `program-icon`, `decorations`, `layout`, `theme`, `themes`, `scroll`, `copy`, `alert`, `inbox`, `peek`, `power-off`, `feed`, `surface-play`, `plugins` | [Terminal and Panes](terminal.md) |
+| Tabs and navigation | `tabs`, `filter`, `widgets`, `pane-headers`, `style`, `interface-style`, `picker`, `goto`, `insert-path`, `running`, `drag-pane`, `move-pane`, `tidy`, `previous-tab`, `cross-session-click` | [Tabs and Navigation](navigation.md) |
 | Sessions and blocks | `session`, `sessions`, `block`, `agent-command`, `new-blocks`, `confirm-close` | [Sessions and Blocks](sessions.md) |
 | Remote hosts | `remote` | [Remote Hosts](remote.md) |
 | Preferences | `prefs` | [Preferences](prefs.md) |
@@ -102,6 +105,8 @@ they drive.
 | SQLite blocks | `sqlite` | [SQLite Blocks](sqlite.md) |
 | Notebook blocks | `notebook` | [Notebook Blocks](notebook.md) |
 | Board blocks | `board` | [Board Blocks](board.md) |
+| Canvas blocks | `canvas` | [Canvas Blocks](canvas.md) |
+| Workplanes | `workplane` | [Workplanes](workplane.md) |
 | Profile blocks | `profile` | [Profile Blocks](profile.md) |
 | Account, updates and cloud | `account`, `update`, `kickoff` | [Account, Updates and Kickoff](status.md) |
 | Carly | `carly` | [Carly](carly.md) |

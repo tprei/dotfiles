@@ -44,8 +44,8 @@ Who receives the tree differs:
 | --- | --- | --- |
 | Returns | `{main?, dock?, layer?}`, one tree per region | One node, or `nil` for the raw output |
 | Region root | Drawn as its children only; use a container | The node is drawn as is |
-| Updates | Diffed against the last view by node id | Replaces the previous view whole |
-| Node ids | `main.<key or index>…`, stable with `p.key` | Assigned by Tern; not stable |
+| Updates | Diffed against the last view by node id | Diffed against the last view by place |
+| Node ids | `main.<key or index>…`, stable with `p.key` | Assigned by Tern from each node's place |
 
 See [Blocks](blocks.md#regions-node-ids-and-keys) for ids and keys, and
 [Command Lenses](lenses.md#views-while-the-command-runs) for lens views.
@@ -60,22 +60,27 @@ has each one's exact output.
 | --- | --- |
 | Spans | `span(t, s?)`, `link(t, href, s?)`, `path(p, cwd?)` |
 | Text | `text(spans)` |
-| Layout | `col(children)` (gaps), `lines(children)` (no gaps), `row(children)`, `card(head, children)`, `section(head, children)`, `rule(label)` |
-| Values | `badge(t, tone)`, `kv({ {key, value}, … })`, `meter(value, label)`, `progress(value?, label)` |
-| Tables | `table(cols, rows)`, `meter_cell(value, {warn, bad}?)`, `meter_parts_cell({ {value, token}, … })` |
+| Layout | `col(children)` (gaps), `lines(children)` (no gaps), `row(children)`, `card(head, children, props?)`, `section(head, children)`, `rule(label)` |
+| Actions | `button(text, props?)` |
+| Values | `badge(t, tone)`, `kv({ {key, value}, … })`, `stats({ {label, value, sub?}, … })`, `meter(value, label)`, `progress(value?, label)` |
+| Tables | `table(cols, rows, opts?)`, `meter_cell(value, {warn, bad}?)`, `meter_parts_cell({ {value, token}, … })` |
 | Trees and lists | `tree({ {label, icon?, open?, children?}, … })`, `list({ {label, detail?, value?, icon?, tone?}, … })` |
-| Text and code | `code(text, lang?, start?)`, `diff(text, path?)`, `md(text)`, `ansi(text)` |
+| Text and code | `code(text, lang?, start?)`, `diff(text, path?)`, `md(text, opts?)`, `ansi(text)` |
 | Charts | `bars({ {label, value}, … })`, `spark({ {label, value}, … })` |
 | Results | `diagnostic(d, cwd?)`, `test_summary(passed, failed, skipped, took?)`, `overflow(hidden)` |
 | Anything else | `node(kind, props?, children?)` |
 
 A few that need more than their signature:
 
-- **`table(cols, rows)`.** Each column is `{id, head, align?, priority?,
-  grow?, truncate?}`. `rows[i][j]` is the cell of `cols[j]`: a span list or
-  a meter cell. When the pane is too narrow, columns with the lowest
+- **`table(cols, rows, opts?)`.** Each column is `{id, head, align?,
+  priority?, grow?, truncate?, mono?}`. `rows[i][j]` is the cell of
+  `cols[j]`: a span list, a meter cell, or a text, badge, button or spark
+  cell; a row given as `{id, cells, disabled?, menu?, title?}` keeps its
+  id. When the pane is too narrow, columns with the lowest
   `priority` hide first; `grow` shares out spare width; `truncate` says
-  where a long cell is cut (`"end"`, `"start"`, `"middle"`).
+  where a long cell is cut (`"end"`, `"start"`, `"middle"`). `opts`
+  (`selectable`, `selected`, `empty`) makes rows pickable (see
+  [Data](../elements/data.md#table)).
 - **`path(p, cwd?)`.** A path span linked to the file. Relative paths
   resolve against `cwd` (pass `run.cwd` in a lens, `cx.cwd` in a block);
   without one the span isn't linked.
@@ -105,7 +110,9 @@ styling hooks.
 | `role` | A name of yours, exposed to CSS as `data-role` |
 | `collapsible` | On `card` and `section`, `true` enables the header's disclosure control |
 | `collapsed` | With `collapsible = true`, `true` starts the `card` or `section` collapsed; alone it does not fold the content |
-| `actions` | What a pointer does: `{ click = "name", dblclick = "name" }` |
+| `actions` | What a pointer does: `{ click = "name", dblclick = "name", menu = { … } }` |
+| `drag` | On a container: its children can be dragged to another index, and the release sends this action ([Dragging children](#dragging-children)) |
+| `drop` | A child of another `drag` container can be dropped on the node, and the release sends this action |
 
 Builders leave `p` out when a node has no props, and the declaration types
 `p` as optional, so under `--!strict` set props through a local:
@@ -143,10 +150,18 @@ yours and arrives as an event.
 | `zoom` | Tern shows an `image` node large | none |
 | `select` | Your code decides | `{ev = "select", id, item}` |
 | `activate` | Your code decides (double-click) | `{ev = "activate", id, item}` |
-| any other name | Your code decides | `{ev = "action", id, act, value?, mods?}` |
+| any other name | Your code decides | `{ev = "action", id, act, value?, item?, mods?, checked?}` |
 
 For `select` and `activate` on an item of a `list`, `id` is the list and
-`item` the item; elsewhere both are the node.
+`item` the item; on a row of a `selectable` table, `id` is the table and
+`item` the row's `id`; elsewhere both are the node. A table's button cells
+and row menus send `action` with `item` the row (see
+[Data](../elements/data.md#table)). A [`button`](../elements/input.md#button)
+sends `action` with its `actions.click`, or `act = "click"` without one.
+
+When `toggle`, `copy`, `open` or `zoom` has nothing to act on (a node that
+doesn't collapse, no text or `href` to copy, no `href` or `path`, not an
+`image`), Tern sends it as `{ev = "action", id, act}` like any other name.
 
 A custom action's event is built from its name:
 
@@ -164,6 +179,45 @@ p.actions = { click = "sort=name" }
 - `id` is the node's id: in a block, the id the worker gave it; in a lens,
   an id Tern made up for that view.
 
+`menu` lists what a right-click offers, in order, followed by Tern's Copy
+unless the list names `copy` (`{ id = "copy", hidden = true }` leaves it
+out; otherwise Copy comes after a separator when the menu has icons,
+keys or separators). A string is an action labeled from its name
+(`open-file` reads Open file), `"-"` a separator and `{ header = "…" }` a
+dim section title. An item object takes the fields of a
+[`menu`](../elements/lists.md#menu) row: `id` (the action), `label`,
+`icon`, `keys` (only shown; you bind them), `detail` (its tooltip here),
+`checked` for a check row, `radio` naming a group for a radio row,
+`disabled` (a string is the reason), `danger`, `hidden` (left out), and
+`items` for a submenu.
+Choosing a row runs its `id` as a click does, without `mods`; the event of
+a check or radio row also carries `checked`, the row's new state.
+
+```lua
+p.actions = { menu = {
+	{ header = "deploy.log" },
+	{ id = "open", label = "Open", icon = "file", keys = "enter" },
+	{ id = "follow", label = "Follow output", checked = state.follow },
+	"-",
+	{ id = "sort=name", label = "By name", radio = "sort", checked = state.sort == "name" },
+	{ id = "sort=time", label = "By time", radio = "sort", checked = state.sort == "time" },
+	"-",
+	{ id = "export", label = "Export", icon = "export", items = { "export=json", "export=csv" } },
+	{ id = "trash", label = "Move to Trash", icon = "trash", danger = true, disabled = state.locked and "Locked" or false },
+} }
+-- choosing Follow output while it is checked sends:
+-- { ev = "action", id = "main.0.1", act = "follow", checked = false }
+```
+
+`hold` lists what a long press on a touch screen offers, in the same entry
+shapes as `menu`. A phone's hold menu lifts the held node over the blurred
+view and lists the entries as rows: icon, label, and `detail` dim at the
+row's end; separators and headers are skipped there. Choosing a row runs its
+`id` as a click does (`{ev = "action", id, act, value?}`, without `mods`). A
+desktop ignores `hold`: its right-click keeps `menu`, or the host's own menu
+when there is none. A chat turn, say, might offer
+`hold = { "copy", "edit", "retry", { id = "rewind", label = "Rewind to here…" } }`.
+
 A block's `event(state, ev, cx)` receives `action`, `select`, `activate`,
 `change` and `toggle` events (and `focus` from editor nodes). A lens's `event` receives
 the events of its view the same way. In both, Tern renders again after the
@@ -173,6 +227,72 @@ handler: a block runs its render cycle, a lens runs `view`.
 view is diffed, a `collapsed` prop that stays the same in your view doesn't
 undo the user's choice. Record `ev.collapsed` only if you want to keep it
 across restarts.
+
+### Dragging children
+
+Give a container `drag = "name"` and the user can pick up any of its
+children and put it elsewhere among them: a mouse drag past a few pixels, or
+on a touch screen a touch and hold (instead of the hold menu), then a drag.
+Tern draws it all: the child lifts and follows the pointer, a slot of its
+size opens where it would land, and the siblings make room. Nothing reaches
+your code while it moves. On the release Tern sends one event, as a click
+would:
+
+```lua
+-- { ev = "action", id = "main.layers", act = "reorder-layer", item = "main.layers.b", value = 2 }
+```
+
+`id` is the container, `item` the id of the child moved, and `value` its new
+index among the container's children, counting from 0 (a Lua list wants
+`value + 1`). A release where the child started sends nothing, nor does a
+drag cut short: the pointer lost, or a render of yours that changes the
+container mid-drag, puts the child back.
+
+Give any node `drop = "name"` and a child of another `drag` container can be
+dropped on it, before or after it by the half of the node under the pointer
+(left or right when its siblings run across):
+
+```lua
+-- { ev = "action", id = "main.facts.y", act = "move-fact", item = "main.layers.b", value = "before" }
+```
+
+Put `drop` on each item of a list to land between them, and on the list
+itself to take drops when it is empty. A drag over its own container stays a
+move within it.
+
+Handle the event by changing your state; the next render moves the node.
+Until it arrives the child shows where it landed, so a quick handler shows
+no jump; a move you refuse (no change in the container within about a
+second and a half) goes back. The child's `key` is the last part of its id,
+after the container's id and a dot:
+
+```lua
+local ui = tern.ui
+tern.block.define("layers", {
+	init = function() return { layers = { "a", "b", "c" } } end,
+	view = function(state)
+		local rows = {}
+		for _, name in state.layers do
+			table.insert(rows, ui.node("text", { key = name, text = "Layer " .. name }))
+		end
+		return { main = ui.col({ ui.node("col", { key = "layers", drag = "reorder-layer" }, rows) }) }
+	end,
+	event = function(state, ev)
+		if ev.ev == "action" and ev.act == "reorder-layer" then
+			local key = string.sub(ev.item, #ev.id + 2)
+			local from = table.find(state.layers, key)
+			if from then
+				table.remove(state.layers, from)
+				table.insert(state.layers, ev.value + 1, key)
+			end
+		end
+	end,
+})
+```
+
+Keys are yours too: a drag doesn't replace the moves your block offers on
+the keyboard (⌥↑/⌥↓, a menu's Move up), which stay the way to reorder
+without a pointer.
 
 ## Forms and controls
 
@@ -198,7 +318,7 @@ view = function(state, _cx)
 				ui.el("input", { type = "checkbox", name = "gift", checked = state.gift }),
 				ui.el("span", { text = "Gift wrap" }),
 			}),
-			ui.el("button", { class = "go", text = "Order", actions = { click = "order" } }),
+			ui.button("Order", { variant = "primary", actions = { click = "order" } }),
 		}),
 	}) }
 end,
@@ -216,7 +336,10 @@ Every `action`, `select`, `activate` and `change` event from a node inside an
 A radio group gives its checked `value` (nil when none is checked), a lone
 checkbox a boolean, and several checkboxes sharing a name an array of the
 checked ones' values. So the button's handler reads the whole form without
-tracking each `change`. Radios are grouped by `name` within their form. A
+tracking each `change`. The [`button`](../elements/input.md#button) kind is
+the action outside forms too: Tern's look, keycaps, `busy` and `disabled`
+reasons, with no CSS (see [Designing Views](design.md#buttons)). Radios are
+grouped by `name` within their form. A
 click on a `label` flips the first control inside it. Setting `checked` in
 your view overrides the user's choice; leaving it unchanged keeps it.
 
@@ -244,9 +367,11 @@ A span's `s` is a space-separated list of tokens:
 
 | Tokens | Effect |
 | --- | --- |
-| `accent`, `success`, `warning`, `error`, `info`, `muted`, `dim` | Color |
+| `accent`, `success`, `warning`, `error`, `info`, `pending`, `muted`, `dim` | Color |
 | `strong`, `em` | Weight, italic |
-| `code`, `mono` | Code color, monospaced face |
+| `title` | A page's title in its head row |
+| `code` | Code color, monospaced face |
+| `mono` | Tabular figures in the text's face |
 | `num`, `path`, `key`, `link` | Colors for numbers, paths, keys and links |
 | `ins`, `del` | Added and removed text, as in diffs |
 | `mark` | Highlighted, as a search match |

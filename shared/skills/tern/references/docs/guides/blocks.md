@@ -47,6 +47,16 @@ pane title until your `title` handler gives one. The optional keys `icon`,
 | `resize(state, cols, rows, cx)` | no | When the pane's size in cells changes; without it the block re-renders on its own |
 | `save(state) -> any` | no | After every handler (except a `key` that returned `false`), and on `cx:save()` |
 
+Besides the handlers, the definition sets how the block draws (`features`, for
+native editing and Tern's prompts, is in
+[Host API](../reference/api-host.md#blockdef)):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `"screen"` | `"inline"` grows the block down the pane like a terminal transcript: `main` scrolls with the pane's scrollback while `dock` stays at its bottom, and once the block ends its `main` stays in the pane as a transcript. Any other value than `"screen"` or `"inline"` fails the plugin when the block is defined: `tern.block.define: <id>: unknown mode "<x>" (screen, inline)` |
+| `chat` | `false` | `true` makes the block a chat: `main` holds the transcript and `dock` the composer, their nodes marked with `chatPart` and `composerPart` ([Documents](../protocol/documents.md)). Tern draws it in the user's chat style and treats the pane as an agent (the Agent chip, the Agents widget, `cx.agents`, Carly), prompting it through `send` events when its `features` list `"send"`. A value that is not a boolean fails the plugin |
+| `font` | `"mono"` | `"sans"` draws the block in the UI face, as Tern's own apps are, with ids, paths and numbers in tabular figures through span tokens and `mono` table columns, and only code in mono (see [Designing Views](design.md#typography) and [Surfaces](../protocol/surfaces.md#open-and-close)). Any other value than `"sans"` or `"mono"` fails the plugin when the block is defined: `tern.block.define: <id>: unknown font "<x>" (mono, sans)` |
+
 A block declared but not defined when `host.luau` finishes loading fails the
 plugin. Every call has the host's 2 s budget.
 
@@ -71,6 +81,7 @@ and can still affect the windows after the block ends.
 | `cx:exit(code)` | Ends the block with exit status `code` |
 | `cx:frame(ops)` | Sends raw surface protocol frame ops |
 | `cx:blob(bytes, mime)` | Sends bytes (an `"image/png"`, say) and returns the blob id for an `image` node's `blob` prop |
+| `cx:status(state, opts)` | Says what the block is doing (`"idle"`, `"working"`, `"blocked"`, `"done"`, `"error"`; `nil` clears), with `opts.msg`, `opts.kind` and `opts.progress`, as a program's OSC 7501 report: the tab, the inbox and the Agents widget show it ([Host API](../reference/api-host.md#block-cx)) |
 | `cx:toast(level, text, sub?)` | A toast in the windows showing the pane |
 | `cx:open(target)` | Opens a path or URL in those windows, through their routes |
 | `cx:copy(text)` | Copies to their clipboard |
@@ -92,6 +103,10 @@ the worker:
 A resize of a block without a `resize` handler runs steps 1 to 3: the view
 may read `cx.cols` and `cx.rows`, but nothing changed the state to save.
 
+The `cx` requests the handler and `view` made apply after these steps, so a
+`cx:frame` sent from `view` follows the frame of its changes: its ops (a
+`reveal`, a `focus`) can name the nodes this render adds.
+
 So the model is: mutate `state` in a handler, return, and the view follows.
 A handler that raises loses its call, is reported as a toast "Plugin
 *name*: list.key failed", and the render after it still runs. A `view` that
@@ -106,7 +121,7 @@ good view stays on screen.
 | --- | --- |
 | `main` | The block's area |
 | `dock` | A strip under it |
-| `layer` | A layer over it, for sheets and overlays |
+| `layer` | A layer over it, for sheets and overlays. What you draw in it takes clicks; the rest of it lets them through to `main` |
 
 A region you leave out shows nothing. Each region's root node is the region
 itself: Tern draws its children into the pane, and applies the root's
@@ -335,6 +350,63 @@ current title. Before any title, the pane shows the manifest `title`.
 program counts as exited with that status, and no reload restarts it. The
 pane then behaves like any pane whose program exited. Use it for blocks
 that finish, such as a wizard after its last step.
+
+## A block as a chat
+
+A block can be a chat Tern treats as an agent, as it treats omp. Define it
+with `chat = true` (Tern draws it in the user's chat style and the pane wears
+the Agent chip), usually `mode = "inline"`, and `features = { "edit", "undo",
+"send" }`. Then mark its nodes with the public parts of
+[Chat capabilities](../protocol/documents.md#chat-capabilities) and
+[Composer capabilities](../protocol/documents.md#composer-capabilities):
+
+- in `main`, a `card` with `chatPart = "welcome"` while the transcript is
+  empty, then for each turn a block with `chatPart = "prompt"` and a `col`
+  with `chatPart = "reply"` (thoughts in it are `section`s with
+  `chatPart = "thought"`; `tool` nodes fold with them);
+- in `dock`, a `col` with `composerPart = "composer"` holding an `editor`
+  and a row with `composerPart = "bar"` (its `model` part names the model).
+
+Set the editor's `sendable` to true while the block takes a prompt. Prompts
+from the Agents widget, `cx.agents:ask` and Carly then arrive as `send`
+events (`ev.text`) instead of keystrokes. Report each turn with
+`cx:status("working")` and `cx:status("done")`, so that the tab, the inbox
+and the Agents widget follow it.
+
+```lua
+tern.block.define("echo", {
+	chat = true,
+	mode = "inline",
+	features = { "edit", "undo", "send" },
+	init = function(_cx, _args, saved) return { turns = saved or {} } end,
+	view = function(s)
+		local main = {}
+		for i, prompt in s.turns do
+			table.insert(main, tern.ui.node("col", { key = "p" .. i, chatPart = "prompt" },
+				{ tern.ui.text({ tern.ui.span(prompt) }) }))
+			table.insert(main, tern.ui.node("col", { key = "r" .. i, chatPart = "reply" },
+				{ tern.ui.md("You said: " .. prompt) }))
+		end
+		local composer = tern.ui.node("col", { composerPart = "composer" }, {
+			tern.ui.node("editor", { key = "draft", text = "", sendable = true }),
+			tern.ui.node("row", { composerPart = "bar" }, {
+				tern.ui.node("text", { composerPart = "model", text = "echo" }),
+			}),
+		})
+		return { main = tern.ui.col(main), dock = tern.ui.col({ composer }) }
+	end,
+	event = function(s, ev, cx)
+		if ev.ev == "send" then
+			table.insert(s.turns, ev.text)
+			cx:status("done", { msg = "Echoed" })
+		end
+	end,
+	save = function(s) return s.turns end,
+})
+```
+
+The hello fixture's `echo` block (`crates/plugins/fixtures/hello`) is a
+fuller version, with thoughts, tools and a delayed reply.
 
 ## Worked example: a checklist
 
