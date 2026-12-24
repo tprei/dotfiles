@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+UNREACHABLE = 255
+MAX_SCRIPT_BYTES = 90_000
+HEAD_CHARS = 4_000
+TAIL_CHARS = 16_000
+SSH = [
+    "ssh",
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=10",
+    "-o", "ServerAliveInterval=15",
+    "-o", "ServerAliveCountMax=4",
+]
+PRELUDE = """\
+for d in "$HOME/.local/share/fnm/aliases/default/bin" "$HOME/.bun/bin" "$HOME/.local/bin"; do
+  if [ -d "$d" ]; then PATH="$d:$PATH"; fi
+done
+export PATH
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+"""
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="on",
+        usage="on [--json] [-C DIR] [--timeout SECONDS] HOST COMMAND...\n       on [options] HOST - < script.sh",
+        description="Run bash on another machine. One COMMAND argument is a script; several are passed exactly as given.",
+        epilog="HOST is a name from ~/.ssh/config, such as mini or oracle. The exit status is the command's own, "
+        "or 255 with an `on:` line when the machine could not be reached.",
+    )
+    parser.add_argument("--json", action="store_true", help="print one JSON object, with long output shortened and saved whole")
+    parser.add_argument("-C", dest="cwd", metavar="DIR", help="directory on HOST to run in; ~ is HOST's home")
+    parser.add_argument("--timeout", type=int, metavar="SECONDS", help="stop the command on HOST after this long (exit 124)")
+    parser.add_argument("host", metavar="HOST")
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="COMMAND")
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.error("no command; pass one, or - to read a script from standard input")
+    if args.command[0].startswith("-") and args.command[0] != "-":
+        parser.error(f"options go before HOST: on {args.command[0]} ... {args.host}")
+    return args
+
+
+def script_of(command: list[str]) -> str:
+    if command == ["-"]:
+        return sys.stdin.read()
+    if len(command) == 1:
+        return command[0]
+    return shlex.join(command)
+
+
+def remote_dir(path: str, home: str) -> str:
+    for prefix in ("~", home):
+        if path == prefix:
+            return '"$HOME"'
+        if path.startswith(prefix + "/"):
+            return '"$HOME"/' + shlex.quote(path[len(prefix) + 1 :])
+    return shlex.quote(path)
+
+
+def remote_command(script: str, cwd: str | None, timeout: int | None, home: str) -> str:
+    enter = f"cd -- {remote_dir(cwd, home)} || exit\n" if cwd else ""
+    payload = (PRELUDE + enter + script).encode()
+    if len(payload) > MAX_SCRIPT_BYTES:
+        raise SystemExit(f"on: the script is {len(payload)} bytes; copy files over {MAX_SCRIPT_BYTES} with scp and run them there")
+    limit = f"timeout -k 5 {timeout} " if timeout else ""
+    encoded = base64.b64encode(payload).decode()
+    return f'exec {limit}bash -c "$(echo {encoded} | base64 -d)"'
+
+
+def shorten(text: str, name: str, host: str) -> dict[str, object]:
+    if len(text) <= HEAD_CHARS + TAIL_CHARS:
+        return {name: text}
+    with tempfile.NamedTemporaryFile("w", prefix=f"on-{host}-", suffix=f".{name}", delete=False, encoding="utf-8") as saved:
+        saved.write(text)
+    omitted = len(text) - HEAD_CHARS - TAIL_CHARS
+    return {
+        name: f"{text[:HEAD_CHARS]}\n[... {omitted} characters left out, all of it in {saved.name} ...]\n{text[-TAIL_CHARS:]}",
+        f"{name}_file": saved.name,
+    }
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    command = remote_command(script_of(args.command), args.cwd, args.timeout, os.path.expanduser("~"))
+    stdin = subprocess.DEVNULL if args.command == ["-"] else None
+    capture = subprocess.PIPE if args.json else None
+    with tempfile.NamedTemporaryFile("r", prefix="on-ssh-", encoding="utf-8", errors="replace") as log:
+        started = time.monotonic()
+        result = subprocess.run(
+            [*SSH, "-E", log.name, args.host, command], stdin=stdin, stdout=capture, stderr=capture, check=False
+        )
+        seconds = round(time.monotonic() - started, 2)
+        ssh_said = log.read().strip()
+    reached = result.returncode != UNREACHABLE or not ssh_said
+    if args.json:
+        report: dict[str, object] = {
+            "host": args.host,
+            "reached": reached,
+            "exit": result.returncode if reached else None,
+            "seconds": seconds,
+            **shorten(result.stdout.decode(errors="replace"), "stdout", args.host),
+            **shorten(result.stderr.decode(errors="replace"), "stderr", args.host),
+        }
+        if not reached:
+            report["error"] = ssh_said
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif not reached:
+        print(f"on: could not reach {args.host}: {ssh_said}", file=sys.stderr)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

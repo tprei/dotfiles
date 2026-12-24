@@ -1,9 +1,11 @@
 ---
 name: tern
-description: Tern terminal reference for settings.json, keybinds, plugins, Luau, CSS, remote hosts. Use when configuring Tern.
+description: Read, wait on, start or message agent sessions in Tern, run commands on the mini or oracle, and configure Tern (keybinds, plugins, Luau, CSS). Use before any ssh to those machines.
 ---
 
 # Tern
+
+To see what another agent is doing, wait for it, send it a prompt, or run something on the mini or oracle, read `references/sessions.md`. The rest of this file is about configuring Tern.
 
 Answer Tern configuration and plugin questions from the local mirror of https://docs.stencil.so/tern/ instead of guessing or browsing. The mirror can trail the installed build: when it lacks something, `tern docs PAGE`, `tern docs search WORD…` and `tern plugin types DIR` print the manual and the API of the build you have.
 
