@@ -15,7 +15,10 @@ if [[ "$1" == down ]]; then
   echo "ssh: connect to host down port 22: Connection timed out" > "$log"
   exit 255
 fi
-cd "$HOME" && exec sh -c "$2"
+cd "$HOME" && sh -c "$2"
+status=$?
+if [[ "$1" == drops ]]; then exit 255; fi
+exit "$status"
 """
 
 
@@ -63,19 +66,34 @@ class OnTest(unittest.TestCase):
     def test_timeout_stops_the_command(self):
         self.assertEqual(self.on("--timeout", "1", "box", "sleep 20").returncode, 124)
 
+    def test_command_ignoring_the_timeout_is_killed(self):
+        result = self.on("--timeout", "1", "box", "trap '' TERM; while :; do sleep 0.2; done")
+        self.assertEqual(result.returncode, 137)
+
     def test_unreachable_host_is_named(self):
         result = self.on("down", "true")
         self.assertEqual(result.returncode, 255)
-        self.assertIn("on: could not reach down: ssh: connect to host down", result.stderr)
+        self.assertIn("on: could not reach down, nothing ran: ssh: connect to host down", result.stderr)
 
-    def test_command_exiting_255_still_counts_as_reached(self):
+    def test_connection_lost_without_an_ssh_message_is_not_the_commands_exit(self):
+        result = self.on("drops", "echo partial")
+        self.assertEqual((result.stdout, result.returncode), ("partial\n", 255))
+        self.assertIn("the command may have run", result.stderr)
+        report = json.loads(self.on("--json", "drops", "echo partial").stdout)
+        self.assertEqual((report["outcome"], report["exit"], report["stdout"]), ("connection_lost", None, "partial\n"))
+
+    def test_command_exiting_255_is_told_apart_from_ssh_failing(self):
         report = json.loads(self.on("--json", "box", "echo hi; exit 255").stdout)
-        self.assertEqual((report["reached"], report["exit"], report["stdout"]), (True, 255, "hi\n"))
+        self.assertEqual((report["outcome"], report["exit"], report["stdout"]), ("finished", 254, "hi\n"))
 
     def test_json_reports_an_unreachable_host(self):
         report = json.loads(self.on("--json", "down", "true").stdout)
-        self.assertEqual((report["reached"], report["exit"]), (False, None))
+        self.assertEqual((report["outcome"], report["exit"]), ("not_started", None))
         self.assertIn("Connection timed out", report["error"])
+
+    def test_empty_directory_is_refused(self):
+        result = self.on("-C", "", "box", "echo ran")
+        self.assertEqual((result.stdout, result.returncode), ("", 2))
 
     def test_json_shortens_long_output_and_keeps_a_full_copy(self):
         report = json.loads(self.on("--json", "box", "echo first; head -c 50000 /dev/zero | tr '\\0' x; echo; echo last").stdout)

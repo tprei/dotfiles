@@ -59,6 +59,8 @@ update omp. Restart running sessions to pick up the new version.
       ControlMaster auto
       ControlPath ~/.ssh/cm-%C
       ControlPersist 10m
+      ServerAliveInterval 15
+      ServerAliveCountMax 4
   ```
 
 ### Tern sidebar

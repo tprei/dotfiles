@@ -12,7 +12,13 @@ import sys
 import tempfile
 import time
 
-UNREACHABLE = 255
+SSH_FAILED = 255
+NEVER_STARTED = (
+    "ssh: connect to host",
+    "ssh: Could not resolve hostname",
+    "Permission denied (",
+    "Host key verification failed",
+)
 MAX_SCRIPT_BYTES = 90_000
 HEAD_CHARS = 4_000
 TAIL_CHARS = 16_000
@@ -39,8 +45,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         prog="on",
         usage="on [--json] [-C DIR] [--timeout SECONDS] HOST COMMAND...\n       on [options] HOST - < script.sh",
         description="Run bash on another machine. One COMMAND argument is a script; several are passed exactly as given.",
-        epilog="HOST is a name from ~/.ssh/config, such as mini or oracle. The exit status is the command's own, "
-        "or 255 with an `on:` line when the machine could not be reached.",
+        epilog="HOST is a name from ~/.ssh/config, such as mini or oracle. The exit status is the command's own, except "
+        "that 255 always means SSH failed: the `on:` line (or `outcome` with --json) says whether the command never "
+        "started or the connection was lost and it may have run. A command's own 255 is reported as 254.",
     )
     parser.add_argument("--json", action="store_true", help="print one JSON object, with long output shortened and saved whole")
     parser.add_argument("-C", dest="cwd", metavar="DIR", help="directory on HOST to run in; ~ is HOST's home")
@@ -50,6 +57,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("no command; pass one, or - to read a script from standard input")
+    if args.cwd == "":
+        parser.error("-C is empty")
     if args.command[0].startswith("-") and args.command[0] != "-":
         parser.error(f"options go before HOST: on {args.command[0]} ... {args.host}")
     return args
@@ -79,13 +88,21 @@ def remote_command(script: str, cwd: str | None, timeout: int | None, home: str)
         raise SystemExit(f"on: the script is {len(payload)} bytes; copy files over {MAX_SCRIPT_BYTES} with scp and run them there")
     limit = f"timeout -k 5 {timeout} " if timeout else ""
     encoded = base64.b64encode(payload).decode()
-    return f'exec {limit}bash -c "$(echo {encoded} | base64 -d)"'
+    return f'{limit}bash -c "$(echo {encoded} | base64 -d)"; s=$?; if [ "$s" -eq {SSH_FAILED} ]; then s=254; fi; exit "$s"'
 
 
-def shorten(text: str, name: str, host: str) -> dict[str, object]:
+def outcome_of(status: int, ssh_said: str) -> str:
+    if status != SSH_FAILED:
+        return "finished"
+    if any(phrase in ssh_said for phrase in NEVER_STARTED):
+        return "not_started"
+    return "connection_lost"
+
+
+def shorten(text: str, name: str) -> dict[str, object]:
     if len(text) <= HEAD_CHARS + TAIL_CHARS:
         return {name: text}
-    with tempfile.NamedTemporaryFile("w", prefix=f"on-{host}-", suffix=f".{name}", delete=False, encoding="utf-8") as saved:
+    with tempfile.NamedTemporaryFile("w", prefix="on-", suffix=f".{name}", delete=False, encoding="utf-8") as saved:
         saved.write(text)
     omitted = len(text) - HEAD_CHARS - TAIL_CHARS
     return {
@@ -106,21 +123,24 @@ def main(argv: list[str]) -> int:
         )
         seconds = round(time.monotonic() - started, 2)
         ssh_said = log.read().strip()
-    reached = result.returncode != UNREACHABLE or not ssh_said
+    outcome = outcome_of(result.returncode, ssh_said)
+    finished = outcome == "finished"
     if args.json:
         report: dict[str, object] = {
             "host": args.host,
-            "reached": reached,
-            "exit": result.returncode if reached else None,
+            "outcome": outcome,
+            "exit": result.returncode if finished else None,
             "seconds": seconds,
-            **shorten(result.stdout.decode(errors="replace"), "stdout", args.host),
-            **shorten(result.stderr.decode(errors="replace"), "stderr", args.host),
+            **shorten(result.stdout.decode(errors="replace"), "stdout"),
+            **shorten(result.stderr.decode(errors="replace"), "stderr"),
         }
-        if not reached:
+        if not finished:
             report["error"] = ssh_said
         print(json.dumps(report, ensure_ascii=False, indent=2))
-    elif not reached:
-        print(f"on: could not reach {args.host}: {ssh_said}", file=sys.stderr)
+    elif outcome == "not_started":
+        print(f"on: could not reach {args.host}, nothing ran: {ssh_said}", file=sys.stderr)
+    elif not finished:
+        print(f"on: lost the connection to {args.host}; the command may have run: {ssh_said}", file=sys.stderr)
     return result.returncode
 
 

@@ -23,19 +23,21 @@ States are `working`, `idle`, `waiting_input` (a question is open) and `exited`.
 
 ## Sending a prompt
 
-`tern-tell` hands the prompt to `cx.agents:try_ask` through the `tell` plugin (`tern/tell`), because Tern's command line has no command for it. `tern send` types into whatever has focus; don't use it to prompt an agent.
+`tern-tell` works with omp agents. It hands the prompt to `cx.agents:try_ask` through the `tell` plugin (`tern/tell`), because Tern's command line has no command for it. `tern send` types into whatever has focus; don't use it to prompt an agent.
 
 `status` in the output:
 
 | Status | Meaning |
 |---|---|
-| `accepted` | The agent has it. One that is working takes it after the current turn |
-| `queued` | Tern holds it until the agent can take it, for example until an open question is answered |
+| `accepted` | Tern submitted it. An agent that is working takes it after the current turn |
+| `queued` | Tern holds it until the agent is ready. If that fails later, `delivery_error` in `tern.exe agents --json` says why |
 | `draft` | Not sent: the input box holds text the user hasn't sent, and sending would erase it |
+| `question` | Not sent: the agent is waiting for an answer, usually from the user |
 | `busy` | Not sent: a prompt is already waiting there |
 | `exited` | Not sent: the agent is gone |
+| `uncertain` | It may have been sent. Read the transcript before you retry |
 
-It exits 0 for the first two, 1 when nothing was sent, 124 when it was sent and `--wait` ran out.
+It exits 0 when it sent the prompt, 1 when it sent nothing, 3 when uncertain, and 124 when it sent the prompt but `--wait` got no reply (`wait_error` says why).
 
 Another agent's session may be one the user is reading or typing in. Message it only when the user asked for that or it is a session you started. Say who you are in the text, since the prompt looks like the user's own.
 
@@ -45,9 +47,9 @@ Another agent's session may be one the user is reading or typing in. Message it 
 
 - `on -C ~/dividimos mini 'git status'` runs in a folder.
 - `on mini - < script.sh` runs a longer script. With a quoted command, standard input goes to the command: `on mini 'tar x -C /tmp' < files.tar`.
-- `on --json mini '…'` returns `reached`, `exit`, `seconds`, `stdout` and `stderr`. Output over 20,000 characters is shortened, and `stdout_file` names the whole copy.
-- `on --timeout 60 mini '…'` stops the command on the other machine, exit 124.
-- `on: could not reach HOST` with exit 255 means the connection failed. Any other failure is the command's own.
+- `on --json mini '…'` returns `outcome`, `exit`, `seconds`, `stdout` and `stderr`. Output over 20,000 characters is shortened, and `stdout_file` names the whole copy.
+- `on --timeout 60 mini '…'` stops the command on the other machine, exit 124, or 137 if it had to be killed.
+- Exit 255 always means SSH failed. `could not reach` (`not_started`) is safe to retry. `lost the connection` (`connection_lost`) means the command may have run, so check first. Every other exit is the command's own.
 - Work that must outlive the call goes in a Tern session there (`tern new session`), where the user can see it.
 
 Copy files with `scp` or `rsync`, for example `scp file mini:/tmp/`. The mini and oracle accept connections only over Tailscale, and its access rules allow only some ports. Don't open ports, change those rules or start tunnels without asking.

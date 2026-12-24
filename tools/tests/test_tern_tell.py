@@ -1,7 +1,9 @@
 import json
 import os
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -14,6 +16,11 @@ root = Path(os.environ["FAKE_ROOT"])
 scene = json.loads((root / "scene.json").read_text())
 args = sys.argv[1:]
 if args == ["agents", "--json"]:
+    listed = root / "listed"
+    if listed.exists() and "second_list" in scene:
+        print(scene["second_list"])
+        sys.exit(1 if scene["second_list"] else 0)
+    listed.touch()
     print(json.dumps(scene["agents"]))
 elif args[:2] == ["agents", "wait"]:
     time.sleep(scene.get("wait_sleep", 0))
@@ -21,12 +28,18 @@ elif args[:2] == ["agents", "wait"]:
         sys.exit(scene["wait_exit"])
     print(json.dumps({"state": "idle", "last_message": "the reply"}))
 elif args[:3] == ["ctl", "plugins", "run"]:
+    (root / "ctl-started").touch()
+    time.sleep(scene.get("ctl_sleep", 0))
+    if scene.get("plugin_missing"):
+        sys.exit("no such action")
     data = Path(os.environ["TERN_CONFIG_DIR"]) / "plugin-data" / "tell"
     for request in (data / "requests").glob("*.json"):
         (root / "sent.json").write_text(request.read_text())
         request.unlink()
         if "reply" in scene:
             (data / "replies" / request.name).write_text(json.dumps(scene["reply"]))
+    if scene.get("ctl_fails_late"):
+        sys.exit("window went away")
 """
 AGENTS = [
     {"pane": 11, "title": "SYNC: Fix sync", "state": "idle"},
@@ -56,15 +69,21 @@ class TernTellTest(unittest.TestCase):
         }
         self.env.pop("WSL_DISTRO_NAME", None)
 
-    def tell(self, *args, stdin="", **scene):
+    def set_scene(self, **scene):
+        (self.root / "listed").unlink(missing_ok=True)
         (self.root / "scene.json").write_text(json.dumps({"agents": AGENTS, "reply": {"status": "accepted"}, **scene}))
+
+    def tell(self, *args, stdin="", **scene):
+        self.set_scene(**scene)
         return subprocess.run([TELL, *args], input=stdin, capture_output=True, text=True, env=self.env, timeout=30, check=False)
 
     def test_sends_the_text_unchanged_and_reports_the_status(self):
         text = "it's \"ok\" $HOME *\nsecond line é"
         result = self.tell("11", "-", stdin=text)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads((self.root / "sent.json").read_text()), {"pane": 11, "text": text})
+        sent = json.loads((self.root / "sent.json").read_text())
+        self.assertEqual((sent["pane"], sent["text"]), (11, text))
+        self.assertTrue(0 < sent["expires"] - time.time() <= 40)
         self.assertEqual(json.loads(result.stdout), {"pane": 11, "title": "SYNC: Fix sync", "was": "idle", "status": "accepted"})
         self.assertEqual(list(self.data.rglob("*.*")), [])
 
@@ -85,7 +104,7 @@ class TernTellTest(unittest.TestCase):
         self.assertFalse((self.root / "sent.json").exists())
 
     def test_undelivered_statuses_fail(self):
-        for status in ("draft", "busy", "exited"):
+        for status in ("draft", "question", "busy", "exited"):
             result = self.tell("--wait", "5", "11", "hi", reply={"status": status})
             self.assertEqual((result.returncode, json.loads(result.stdout)["status"]), (1, status))
             self.assertNotIn("reply", json.loads(result.stdout))
@@ -103,10 +122,45 @@ class TernTellTest(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual((result.returncode, report["now"], report["reply"]), (0, "waiting_input", None))
 
-    def test_wait_running_out_still_reports_the_delivery(self):
-        result = self.tell("--wait", "1", "11", "hi", wait_exit=124)
-        report = json.loads(result.stdout)
-        self.assertEqual((result.returncode, report["status"], report["timed_out"]), (124, "accepted", True))
+    def test_failed_wait_still_reports_the_delivery(self):
+        scenes = ({"wait_exit": 124}, {"wait_exit": 2}, {"wait_sleep": 9, "second_list": "lost"}, {"wait_sleep": 9, "second_list": ""})
+        for scene in scenes:
+            with self.subTest(scene):
+                started = time.monotonic()
+                result = self.tell("--wait", "9", "11", "hi", **scene)
+                report = json.loads(result.stdout)
+                self.assertEqual((result.returncode, report["status"]), (124, "accepted"))
+                self.assertTrue(report["wait_error"])
+                self.assertLess(time.monotonic() - started, 5)
+
+    def test_reply_is_used_when_tern_fails_after_sending(self):
+        result = self.tell("11", "hi", ctl_fails_late=True)
+        self.assertEqual((result.returncode, json.loads(result.stdout)["status"]), (0, "accepted"))
+
+    def test_prompt_taken_without_an_answer_is_uncertain(self):
+        self.set_scene()
+        scene = json.loads((self.root / "scene.json").read_text())
+        del scene["reply"]
+        (self.root / "scene.json").write_text(json.dumps(scene))
+        result = subprocess.run([TELL, "11", "hi"], capture_output=True, text=True, env=self.env, timeout=30, check=False)
+        self.assertEqual((result.returncode, json.loads(result.stdout)["status"]), (3, "uncertain"))
+
+    def test_prompt_the_plugin_never_took_is_withdrawn(self):
+        result = self.tell("11", "hi", plugin_missing=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("nothing was sent: no such action", result.stderr)
+        self.assertEqual(list(self.data.rglob("*.*")), [])
+
+    def test_terminated_call_leaves_no_prompt_behind(self):
+        self.set_scene(ctl_sleep=3)
+        call = subprocess.Popen([TELL, "11", "hi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env)
+        deadline = time.monotonic() + 10
+        while not (self.root / "ctl-started").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        call.send_signal(signal.SIGTERM)
+        self.assertEqual(call.wait(timeout=10), 143)
+        self.assertEqual(list(self.data.rglob("*.*")), [])
 
     def test_missing_plugin_says_how_to_install_it(self):
         (self.data / "requests").rmdir()
