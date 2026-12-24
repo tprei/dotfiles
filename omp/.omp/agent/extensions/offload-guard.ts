@@ -10,8 +10,8 @@ type Zod = ExtensionAPI["zod"];
 type Task = { run?: string; parallel?: Record<string, string>; where?: string };
 type Match = { root: string; task: string };
 
-const ENVIRONMENT_COMMAND = /^(?:export|source|\.|unset|env) /;
-const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+const ENVIRONMENT_COMMAND = /^(?:export(?! PATH=\S*$)|source|\.|unset|env) /;
+const ASSIGNMENT = /^(?:PATH=\S* )*(?!PATH=)[A-Za-z_]\w*=/;
 const SUBSHELL_CD = /\([^()]*\bcd\b/;
 const WRAPPER = /^(?:time |timeout (?:-\S+ )*\d\S* )+/;
 const LAUNCHER = /^(?:npx |bunx |pnpm exec |(?:\.\/)?node_modules\/\.bin\/)/;
