@@ -21,34 +21,11 @@ In WSL, plain `tern` answers these. If its `--version` differs from `tern.exe --
 
 ## Which machine applies what
 
-Both setups happen, so first settle which machine shows the window and which runs the panes:
+The window runs on Windows or the Mac, and a pane can run there or on a connected machine such as the mini. Each machine has its own `settings.json`, plugins folder and logs, and nothing syncs between them. Settle which machine shows the window and which runs the pane before you change anything:
 
-- Local: the window and its panes on one machine (the Mac, or `tern` inside WSL).
-- Remote: the Mac window attached to WSL as a remote host (`tern remote`). WSL panes run in WSL's daemon, and one window can mix local and remote panes.
-
-Each machine reads its own `settings.json` and plugins folder; nothing syncs between hosts.
-
-| Config | Applied by |
-|--------|------------|
-| `keybinds`, `keymap`, `keymap_prefix`, window halves (`tern.bind`, `tern.command`, overrides, routes, chrome, layout, `tern.css`) | The machine showing the window, for every pane in it, remote ones included |
-| Host halves (blocks, lenses, hooks, the `spawn` filter) | The machine whose panes they serve: WSL's daemon for WSL panes |
-| Manifest `styles` | Either: a remote host's Ready plugins install theirs in your window; its `tern.css` sheets don't travel |
-| `plugins`, `plugins_disabled` | Each machine, for its own plugins folder |
-
-| Machine | `<config>` (`settings.json`, `plugins/`) | `<state>` (`plugin-data/<id>/`) |
-|---------|------------------------------------------|-------------------------------|
-| macOS | `~/Library/Application Support/Tern` | same |
-| Linux, WSL | `~/.config/tern` | `~/.local/state/tern` |
-| Windows | `%APPDATA%\Tern` | `%LOCALAPPDATA%\Tern` |
-
-`TERN_CONFIG_DIR` overrides both. Remote pitfalls:
-
-- A plugin whose host half should serve WSL panes goes on WSL too: run `tern plugin install` in a pane on that host. Plugins with both halves go on both machines.
-- Window-half `tern.fs` and `tern.process` act on the window's machine, so checking a remote pane's `pane.cwd` reads the wrong disk. Do file checks in a host half installed on that host.
-- Disabling a plugin on the Mac leaves it on in WSL, and the other way round. **Reload plugins** reloads every attached host.
-- Host halves log to `tern-daemon.log` on their own machine, window halves to the window's `tern.log`. Log folders: `~/Library/Logs/Tern` on macOS, `~/.local/state/tern/logs` on Linux and WSL, or `$STENCIL_LOG_DIR`. **Open logs and app state** opens the window machine's folder, so read a WSL host half's errors inside WSL. `STENCIL_LOG` works only in the environment of the process running the half: the window for window halves, that machine's daemon for host halves (`tern docs guides/debugging`).
-
-Pages: `guides/distribution`, `concepts/security`, `concepts/architecture`, `concepts/packages`.
+- Which machine applies a setting or runs part of a plugin: `tern docs guides/distribution`, "Remote hosts".
+- Where each machine keeps its files: `tern docs concepts/packages`, "Directories".
+- Which machine has the log you need: `tern docs guides/debugging`, "Logs".
 
 ## The dotfiles setup
 
