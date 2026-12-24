@@ -1,3 +1,0 @@
-// A sample to open once the plugin is installed.
-widget "dial" 3.5
-gadget "lever \"long\"" 12

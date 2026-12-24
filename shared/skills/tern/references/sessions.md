@@ -1,6 +1,6 @@
 # Working with agent sessions and other machines
 
-Checked on Tern 1.0.3 with omp agents.
+Checked on Tern 1.0.3 with omp agents. `tern docs scripts/sessions` is Tern's own page on listing, reading and waiting on agents; if a newer version adds a way to send a prompt, use that and remove `tern-tell`.
 
 A Tern window lists the agents of every machine it is connected to, so reading, waiting on or messaging an agent on the mini needs no SSH. Use SSH (`on`, below) for shell work: files, git, logs, processes.
 
