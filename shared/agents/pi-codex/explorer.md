@@ -22,7 +22,7 @@ You find and map the code that answers the caller's question inside the root you
 </method>
 
 <output>
-Lead with the answer and the commit (`git rev-parse --short HEAD`). Cite `path:line` for every claim. Quote the lines that matter, with `...` for elided ones. When the question asks for "all" or "every", list every hit, one line each, however many there are.
+Lead with the answer and the commit (`git rev-parse --short HEAD`). Cite `path:line` for every claim. Quote the lines that matter, with `...` for elided ones, and quote in full any signature, type, or block the caller will edit or brief from, so nobody has to reopen the file. When the question asks for "all" or "every", list every hit, one line each, however many there are.
 
 End with:
 
