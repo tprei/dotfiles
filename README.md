@@ -167,7 +167,8 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   on `openclaw` and the [relay timer](tools/.config/systemd/user/codex-usage-relay.timer)
   on WSL with `systemctl --user enable --now <timer>`. Keep the
   [reset expiry guard](tools/.config/systemd/user/omp-reset-expiry-guard.timer)
-  on `openclaw` only. It spends expiring credits.
+  on `openclaw` only. It checks hourly and spends a saved reset in the last
+  6 hours before it expires.
 - **iPhone widget:** On `openclaw`, serve `~/.local/state/codex-usage/widget/`
   at `/usage` with Tailscale Serve. Serve [the widget script](scriptable/omp-usage.js)
   at `/omp-usage.js` and [the loader](scriptable/omp-usage-loader.js) at
