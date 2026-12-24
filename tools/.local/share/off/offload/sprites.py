@@ -176,16 +176,13 @@ class Sprites:
 
     def start_exec(
         self, name: str, command: list[str], *, cwd: str, uploads: Sequence[tuple[Path, str]]
-    ) -> subprocess.Popen[str]:
+    ) -> subprocess.Popen[bytes]:
         try:
             return subprocess.Popen(
                 self.exec_argv(name, command, cwd=cwd, uploads=uploads),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                text=True,
-                errors="replace",
-                bufsize=1,
             )
         except FileNotFoundError as error:
             raise SpriteError(f"sprite binary not found: {self._binary}") from error

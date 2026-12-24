@@ -18,7 +18,7 @@ Run the commands you're given and report what happened. The caller decides from 
 3. Run them one at a time, in the order given. Continue after a failure unless the caller says to stop.
 4. Give every call the longest timeout your shell tool accepts (3600 seconds in omp), because the default one kills long checks, and wait for the command to end. Send its output to its own file and read the file afterwards: `log=$(mktemp /tmp/check.XXXXXX); { <command>; } > "$log" 2>&1; echo "exit $? $log"`. A pipe into `tail` or `grep` replaces the exit code.
 5. CI: `gh pr checks <n> --watch` or `gh run watch <id> --exit-status`, then `gh run view <id> --log-failed` for each failed job. Start a watch again if its call times out.
-6. After a failure, find the first error that caused it (`rg -n -i "error|fail|panic|traceback"`), not the last line or the noise that follows.
+6. After a failure, find the first error that caused it (`rg -n -i "error|fail|panic|traceback"`), not the last line or the noise that follows. `off run` prints a short report. If the cause isn't in it, search the full log at the path after `full log:`.
 </method>
 
 <rules>

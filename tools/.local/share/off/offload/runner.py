@@ -20,12 +20,26 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
-from typing import Final, TextIO
+from typing import IO, Final, TextIO
 
 from .config import ConfigError, OffloadConfig, TaskSpec, load_config
 from .identity import base_key, host_slug, repo_slug, worker_name, worker_prefix
-from .policy import LOCKED_PRIVILEGES, memory_policy, policy_hash, run_network_rules, setup_network_rules
-from .sprites import Checkpoint, SpriteCallError, SpriteError, Sprites, SpriteInfo, summarize_output
+from .policy import (
+    LOCKED_PRIVILEGES,
+    memory_policy,
+    policy_hash,
+    run_network_rules,
+    setup_network_rules,
+)
+from .report import error_report, task_report
+from .sprites import (
+    Checkpoint,
+    SpriteCallError,
+    SpriteError,
+    SpriteInfo,
+    Sprites,
+    summarize_output,
+)
 from .state import (
     Lease,
     WorkerCache,
@@ -64,6 +78,7 @@ RSYNC_TRANSPORT_CODES: Final = frozenset({10, 12, 30, 35, 255})
 TASK_ATTEMPTS: Final = 2
 MIN_RETRY_S: Final = 60
 RESET_POLL_S: Final = 0.2
+LOG_DRAIN_S: Final = 2
 WARM_TIMEOUT_S: Final = 600
 # Worker .bashrc runs readline setup that warns without a tty; the exported stub silences it for login shells.
 NO_BIND: Final = "bind() { :; }; export -f bind; "
@@ -148,11 +163,11 @@ class OffError(Exception):
 class _Live:
     def __init__(self) -> None:
         self.interrupted = threading.Event()
-        self._procs: set[subprocess.Popen[str]] = set()
+        self._procs: set[subprocess.Popen[bytes]] = set()
         self._lock = threading.Lock()
 
     @contextlib.contextmanager
-    def track(self, proc: subprocess.Popen[str]) -> Iterator[None]:
+    def track(self, proc: subprocess.Popen[bytes]) -> Iterator[None]:
         with self._lock:
             self._procs.add(proc)
             if self.interrupted.is_set():
@@ -170,6 +185,33 @@ class _Live:
                 proc.kill()
 
 
+class _Log:
+    """A shard's log file. `task_start` is where the last attempt's own output begins, after setup and sync."""
+
+    def __init__(self, handle: IO[bytes], prefix: str, *, echo: bool) -> None:
+        self.task_start = 0
+        self._handle = handle
+        self._prefix = prefix
+        self._echo = echo
+        self._mid_line = False
+
+    def begin_task(self) -> None:
+        self.task_start = self._handle.tell()
+
+    def write(self, line: str) -> None:
+        self._handle.write(f"{self.line_break()}{line}".encode("utf-8", "replace"))
+        self._handle.flush()
+        self._mid_line = not line.endswith("\n")
+
+    def emit(self, line: str) -> None:
+        if self._echo:
+            _say(sys.stdout, f"{self.line_break()}{self._prefix}{line}")
+        self.write(line)
+
+    def line_break(self) -> str:
+        return "\n" if self._mid_line else ""
+
+
 @dataclass(frozen=True)
 class _Run:
     sprites: Sprites
@@ -180,6 +222,7 @@ class _Run:
     command: str
     env: Mapping[str, str]
     live: _Live
+    verbose: bool
 
 
 @dataclass(frozen=True)
@@ -241,12 +284,19 @@ def base_marker(config: OffloadConfig) -> str:
     return f"off:base:{base_key(config)}:{policy_hash(config.worker)}"
 
 
-def run_task(config: OffloadConfig, task: TaskSpec, extra_args: list[str], *, launcher: Path | None = None) -> int:
+def run_task(
+    config: OffloadConfig,
+    task: TaskSpec,
+    extra_args: list[str],
+    *,
+    launcher: Path | None = None,
+    verbose: bool = False,
+) -> int:
     previous = signal.signal(signal.SIGTERM, _raise_interrupt)
     try:
         if task.where == "local":
-            return _run_local(config, task, extra_args)
-        return _run_sprite(config, task, extra_args, launcher)
+            return _run_local(config, task, extra_args, verbose=verbose)
+        return _run_sprite(config, task, extra_args, launcher, verbose=verbose)
     except (OffError, SpriteError, OSError) as error:
         _say(sys.stderr, f"off: error: {error}\n")
         return EXIT_OFF_ERROR
@@ -655,13 +705,47 @@ def _reset_workers(sprites: Sprites, workers: list[str], launcher: Path | None, 
             _warn(f"could not reset worker {name}: {error}")
 
 
-def _run_local(config: OffloadConfig, task: TaskSpec, extra_args: list[str]) -> int:
+def _run_local(config: OffloadConfig, task: TaskSpec, extra_args: list[str], *, verbose: bool) -> int:
+    command = _command(task, extra_args)
+    if verbose:
+        return _local_exit_code(config, task, command, None)
+    run_id = new_run_id(task.name)
+    log = run_log(run_id, 1)
+    _say(sys.stderr, f"off: run {run_id} ({task.name}, local) log: {log}\n")
+    run_pid(run_id).write_text(str(os.getpid()), encoding="utf-8")
+    started = time.monotonic()
+    code = _logged_exit_code(config, task, command, log)
+    done_marker(run_id, 1).write_text(f"{code}\n", encoding="utf-8")
+    lines = task_report(_read_log(log), code, _step_labels(task))
+    _say_result(task, "", lines, _outcome(code), code, started, log)
+    return code
+
+
+def _logged_exit_code(config: OffloadConfig, task: TaskSpec, command: str, log: Path) -> int:
+    """Log through a pipe, because a command that opens /dev/stderr would truncate a plain file.
+
+    A background child that keeps the pipe open can't hold this up; its later output still reaches the log.
+    """
+    with log.open("wb") as output:
+        copier = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=output, start_new_session=True)
+    if copier.stdin is None:
+        raise OffError("cat has no input stream")
+    with copier.stdin as pipe:
+        code = _local_exit_code(config, task, command, pipe)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        copier.wait(timeout=LOG_DRAIN_S)
+    return code
+
+
+def _local_exit_code(config: OffloadConfig, task: TaskSpec, command: str, output: IO[bytes] | None) -> int:
     env = {**os.environ, **task.env, "OFF": "1"}
     proc = subprocess.Popen(
-        ["bash", "-lc", _command(task, extra_args)],
+        ["bash", "-lc", command],
         cwd=config.root,
         env=env,
         start_new_session=True,
+        stdout=output,
+        stderr=None if output is None else subprocess.STDOUT,
     )
     try:
         return proc.wait(timeout=task.timeout_s)
@@ -676,7 +760,9 @@ def _run_local(config: OffloadConfig, task: TaskSpec, extra_args: list[str]) -> 
         return EXIT_INTERRUPTED
 
 
-def _run_sprite(config: OffloadConfig, task: TaskSpec, extra_args: list[str], launcher: Path | None) -> int:
+def _run_sprite(
+    config: OffloadConfig, task: TaskSpec, extra_args: list[str], launcher: Path | None, *, verbose: bool
+) -> int:
     env = _base_env(config, task)
     command = _command(task, extra_args)
     sprites = Sprites()
@@ -692,7 +778,7 @@ def _run_sprite(config: OffloadConfig, task: TaskSpec, extra_args: list[str], la
     run_pid(run_id).write_text(str(os.getpid()), encoding="utf-8")
     if launcher is not None:
         open_viewers(run_id, task.name, task.shards, config.root, launcher)
-    ctx = _Run(sprites, config, task, run_id, repo, command, env, _Live())
+    ctx = _Run(sprites, config, task, run_id, repo, command, env, _Live(), verbose)
     try:
         exit_code = _combine(_run_shards(ctx, workers))
     except KeyboardInterrupt:
@@ -758,26 +844,58 @@ def _run_shard(ctx: _Run, index: int, name: str) -> int:
     count = ctx.task.shards
     prefix = "" if count == 1 else f"[{index}/{count}] "
     code = EXIT_OFF_ERROR
-    with run_log(ctx.run_id, index).open("w", encoding="utf-8") as log:
-
-        def emit(line: str) -> None:
-            log.write(line)
-            log.flush()
-            _say(sys.stdout, f"{prefix}{line}")
-
+    off_failed = False
+    path = run_log(ctx.run_id, index)
+    started = time.monotonic()
+    with path.open("wb") as handle:
+        log = _Log(handle, prefix, echo=ctx.verbose)
         try:
-            code = _execute(ctx, index, name, emit)
+            code = _execute(ctx, index, name, log)
         except (OffError, SpriteError, OSError) as error:
+            off_failed = True
+            if ctx.live.interrupted.is_set():
+                code = EXIT_INTERRUPTED
             where = "" if count == 1 else f"shard {index}/{count}: "
             message = f"off: error: {where}{error}\n"
+            if ctx.verbose:
+                _say(sys.stderr, f"{log.line_break()}{message}")
             log.write(message)
-            _say(sys.stderr, message)
         finally:
             done_marker(ctx.run_id, index).write_text(f"{code}\n", encoding="utf-8")
+    if ctx.verbose:
+        return code
+    if off_failed:
+        lines = error_report(_read_log(path))
+        outcome = _outcome(code) if code == EXIT_INTERRUPTED else "didn't finish, off itself failed"
+    else:
+        lines = task_report(_read_log(path, log.task_start), code, _step_labels(ctx.task))
+        outcome = _outcome(code)
+    _say_result(ctx.task, prefix, lines, outcome, code, started, path)
     return code
 
 
-def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> int:
+def _read_log(path: Path, start: int = 0) -> str:
+    return path.read_bytes()[start:].decode("utf-8", "replace")
+
+
+def _step_labels(task: TaskSpec) -> list[str]:
+    return [label for label, _ in task.parallel]
+
+
+def _outcome(code: int) -> str:
+    return {0: "passed", EXIT_TIMEOUT: "timed out", EXIT_INTERRUPTED: "was interrupted"}.get(code, "failed")
+
+
+def _say_result(
+    task: TaskSpec, prefix: str, lines: list[str], outcome: str, code: int, started: float, log: Path
+) -> None:
+    result = f"off: {task.name} {outcome} (exit {code}, {time.monotonic() - started:.0f}s), full log: {log}"
+    _say(sys.stdout, "".join(f"{prefix}{line}\n" for line in [*lines, result]))
+
+
+def _execute(ctx: _Run, index: int, name: str, log: _Log) -> int:
+    emit = log.emit
+
     def setup_emit(line: str) -> None:
         emit(f"[setup] {line}")
 
@@ -786,7 +904,7 @@ def _execute(ctx: _Run, index: int, name: str, emit: Callable[[str], None]) -> i
     attempt = 1
     while True:
         limit = max(1, math.ceil(deadline - time.monotonic()))
-        result = _attempt(ctx, index, name, base_id, limit, emit)
+        result = _attempt(ctx, index, name, base_id, limit, log)
         if result.task_code is not None:
             _pull_artifacts(ctx, name, index)
             _touch(ctx.config, name, base_id, clean=False)
@@ -863,10 +981,10 @@ def _fly_reachable(sprites: Sprites, name: str) -> bool:
     return True
 
 
-def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: Callable[[str], None]) -> _Exec:
+def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, log: _Log) -> _Exec:
     _touch(ctx.config, name, base_id, clean=False)
     files = sync_files(ctx.config)
-    drift = _sync_up(ctx.sprites, ctx.config, name, files, emit, by_content=not _built_from(ctx.config, name))
+    drift = _sync_up(ctx.sprites, ctx.config, name, files, log.emit, by_content=not _built_from(ctx.config, name))
     _touch(ctx.config, name, base_id, clean=False, drift=drift)
     listing = _write_file_list(files)
     envfile = _write_env_file(
@@ -891,7 +1009,8 @@ def _attempt(ctx: _Run, index: int, name: str, base_id: str, limit: int, emit: C
             uploads=[(envfile, ENV_FILE), (listing, RUN_LIST)],
         )
         with ctx.live.track(proc):
-            result = _pump(proc, emit, limit + KILL_GRACE_S, nonce)
+            log.begin_task()
+            result = _pump(proc, log.emit, limit + KILL_GRACE_S, nonce)
     finally:
         envfile.unlink(missing_ok=True)
         listing.unlink(missing_ok=True)
@@ -907,7 +1026,13 @@ def _stop_remote(sprites: Sprites, config: OffloadConfig, name: str, base_id: st
         _touch(config, name, base_id, clean=True)
 
 
-def _pump(proc: subprocess.Popen[str], emit: Callable[[str], None], limit_s: float, nonce: str) -> _Exec:
+def _output_lines(stream: IO[bytes]) -> Iterator[str]:
+    """Lines end at `\\n` only: splitting progress output at its carriage returns would cut a step's `[label]` off."""
+    for line in stream:
+        yield line.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def _pump(proc: subprocess.Popen[bytes], emit: Callable[[str], None], limit_s: float, nonce: str) -> _Exec:
     """Stream output until EOF; the exit code comes from the wrapper's nonce-tagged sentinel line.
 
     Output after the sentinel (background processes, logout scripts) is still shown.
@@ -926,7 +1051,7 @@ def _pump(proc: subprocess.Popen[str], emit: Callable[[str], None], limit_s: flo
     held: list[str] = []
     try:
         with proc.stdout:
-            for line in proc.stdout:
+            for line in _output_lines(proc.stdout):
                 code = _sentinel_code(line, nonce) if task_code is None else None
                 if code is not None:
                     held.clear()
@@ -1068,7 +1193,7 @@ def _exec_status(
     timer.start()
     try:
         with proc.stdout, live.track(proc):
-            for line in proc.stdout:
+            for line in _output_lines(proc.stdout):
                 output(line)
     finally:
         timer.cancel()

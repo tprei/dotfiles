@@ -10,7 +10,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from offload.config import ConfigError, OffloadConfig, TaskSpec, load_config, parse_timeout
+from offload.config import (
+    ConfigError,
+    OffloadConfig,
+    TaskSpec,
+    load_config,
+    parse_timeout,
+)
 from offload.heavy import refusal
 from offload.identity import base_key, host_slug, repo_slug, worker_prefix
 from offload.policy import (
@@ -62,8 +68,10 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("task", nargs="?")
     run = commands.add_parser("run", help="run a task; arguments after -- go to the task")
     run.add_argument("task")
+    _add_verbose(run)
     execute = commands.add_parser("exec", help="run a command on a Sprite worker; arguments after -- are the command")
     execute.add_argument("--timeout", type=_timeout_arg, default="30m")
+    _add_verbose(execute)
     commands.add_parser("status", help="list this host's workers")
     down = commands.add_parser("down", help="destroy this repo's workers")
     down.add_argument("--all", action="store_true", help="destroy every worker on this host")
@@ -80,6 +88,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_verbose(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="stream all output; the default prints the result, any errors and the full log's path",
+    )
+
+
 def _split_extra(argv: list[str]) -> tuple[list[str], list[str] | None]:
     if "--" not in argv:
         return argv, None
@@ -92,9 +109,9 @@ def _dispatch(args: argparse.Namespace, extra: list[str]) -> int:
     if command == "plan":
         return _plan(args.task)
     if command == "run":
-        return _run(args.task, extra)
+        return _run(args.task, extra, verbose=args.verbose)
     if command == "exec":
-        return _exec(args.timeout, extra)
+        return _exec(args.timeout, extra, verbose=args.verbose)
     if command == "_reset":
         return _reset(args.name, args.checkpoint, args.root)
     if command == "status":
@@ -107,9 +124,9 @@ def _dispatch(args: argparse.Namespace, extra: list[str]) -> int:
     return _down(args.all)
 
 
-def _run(name: str, extra: list[str]) -> int:
+def _run(name: str, extra: list[str], *, verbose: bool) -> int:
     config = load_config(_repo_root())
-    return run_task(config, _task(config, name), extra, launcher=Path(sys.argv[0]).resolve())
+    return run_task(config, _task(config, name), extra, launcher=Path(sys.argv[0]).resolve(), verbose=verbose)
 
 
 def _timeout_arg(text: str) -> int:
@@ -119,7 +136,7 @@ def _timeout_arg(text: str) -> int:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 
-def _exec(timeout: int, argv: list[str]) -> int:
+def _exec(timeout: int, argv: list[str], *, verbose: bool) -> int:
     command = argv[0] if len(argv) == 1 else shlex.join(argv)
     reason = refusal(command)
     if reason is not None:
@@ -140,7 +157,7 @@ def _exec(timeout: int, argv: list[str]) -> int:
         artifacts=(),
         env={},
     )
-    return run_task(config, spec, [], launcher=Path(sys.argv[0]).resolve())
+    return run_task(config, spec, [], launcher=Path(sys.argv[0]).resolve(), verbose=verbose)
 
 
 def _reset(name: str, checkpoint: str, root: Path) -> int:
