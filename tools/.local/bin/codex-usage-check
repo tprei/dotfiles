@@ -64,7 +64,7 @@ TOKEN_LOOKBACK_DAYS = 30
 HISTORY_LOOKBACK_DAYS = 7
 ACTIVITY_LOOKBACK_DAYS = 7
 TOKEN_DAY_MS = 86_400_000
-TOKEN_SSH_TIMEOUT_SECONDS = 60
+TOKEN_SSH_TIMEOUT_SECONDS = 120
 TOKEN_SSH_HOST_ENV = "OMP_TOKEN_SSH_HOST"
 TOKEN_SSH_PYTHON = "/usr/bin/python3"
 TOKEN_SSH_BINARY = "/usr/bin/ssh"
@@ -1328,6 +1328,8 @@ def remote_collection(host: str, source: bytes, start_ms: int, end_ms: int) -> t
         "-o",
         "ConnectTimeout=10",
         "-o",
+        "Compression=yes",
+        "-o",
         "ServerAliveInterval=10",
         "-o",
         "ServerAliveCountMax=2",
@@ -1832,6 +1834,8 @@ def token_snapshot_section(start_ms: int) -> tuple[token_usage.TokenSnapshot | N
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         print(f"codex-usage-check: token collection failed: {error}", file=sys.stderr)
         return None, 2
+    for issue in snapshot.get("issues", []):
+        print(f"codex-usage-check: tokens: {issue}", file=sys.stderr)
     return snapshot, 2 if snapshot.get("issues") else 0
 
 
@@ -1844,6 +1848,8 @@ def history_snapshot_section(start_ms: int) -> tuple[usage_history.HistorySnapsh
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         print(f"codex-usage-check: history collection failed: {error}", file=sys.stderr)
         return None, 2
+    for issue in snapshot.get("issues", []):
+        print(f"codex-usage-check: history: {issue}", file=sys.stderr)
     return snapshot, 2 if snapshot.get("issues") else 0
 
 
