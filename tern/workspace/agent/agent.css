@@ -786,15 +786,50 @@
 		background: color-mix(in srgb, var(--ink) 35%, var(--wp-face));
 	}
 
+	& .ag-day {
+		position: relative;
+	}
+
 	& .ag-hours {
-		gap: 2px;
+		display: flex;
 		height: 36px;
-		margin-top: 8px;
+		margin: 8px -1px 0;
 		border-bottom: 1px solid var(--l3);
 	}
 
-	& .ag-hours .ag-bar {
+	& .ag-hour {
+		display: flex;
 		flex: 1 1 0;
+		align-items: flex-end;
+		padding: 0 1px;
+	}
+
+	& .ag-hour .ag-bar {
+		flex: 1 1 0;
+	}
+
+	& .ag-hour:hover .ag-bar,
+	& .ag-hours:not(:hover) .ag-hour.last .ag-bar {
+		background: var(--t1);
+	}
+
+	& .ag-read {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		display: none;
+		justify-content: center;
+		gap: 6px;
+		color: var(--t2);
+		font-size: 11.5px;
+		line-height: 16px;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	& .ag-hour:hover .ag-read {
+		display: flex;
 	}
 
 	& .ag-axis {

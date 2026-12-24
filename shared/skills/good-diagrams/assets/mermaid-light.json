@@ -1,0 +1,10 @@
+{
+  "theme": "base", "look": "classic", "fontFamily": "Inter, system-ui, sans-serif",
+  "themeVariables": {
+    "darkMode": false, "background": "#ffffff", "primaryColor": "#ffffff", "primaryTextColor": "#0b0b0b", "primaryBorderColor": "#52514e", "lineColor": "#52514e", "textColor": "#0b0b0b", "titleColor": "#0b0b0b", "mainBkg": "#ffffff", "nodeBorder": "#52514e", "edgeLabelBackground": "#ffffff",
+    "actorBkg": "#ffffff", "actorBorder": "#52514e", "actorTextColor": "#0b0b0b", "actorLineColor": "#52514e", "signalColor": "#0b0b0b", "signalTextColor": "#0b0b0b", "sequenceNumberColor": "#ffffff", "labelBoxBkgColor": "#ffffff", "labelBoxBorderColor": "#52514e", "labelTextColor": "#0b0b0b", "loopTextColor": "#0b0b0b", "noteBkgColor": "#ffffff", "noteBorderColor": "#e1e0d9", "noteTextColor": "#0b0b0b", "fontSize": "15px"
+  },
+  "flowchart": { "curve": "linear", "padding": 14, "nodeSpacing": 56, "rankSpacing": 48 },
+  "sequence": { "mirrorActors": false, "actorMargin": 60, "height": 44, "messageFontWeight": 400 },
+  "themeCSS": ".node rect,.actor{rx:8px;ry:8px} .node rect,.node polygon,rect.actor,.node path{filter:none!important;stroke-width:1.5px} .flowchart-link{stroke-width:1.75px!important} .edge-pattern-dotted{stroke:#d03b3b!important;stroke-dasharray:6 4!important} .edgeLabel,.edgeLabel p{color:#52514e;font-size:14px} .flowchartTitleText,.titleText{font-weight:600;font-size:16px} .actor-line{stroke-dasharray:2 5;stroke-width:1.25px} [id$='-sequencenumber'],[id$='-sequencenumber'] circle{fill:#0b0b0b!important} .sequenceNumber{font-weight:600;font-size:12px} .loopLine{stroke:#52514e!important} .labelBox,.note{filter:none!important}"
+}

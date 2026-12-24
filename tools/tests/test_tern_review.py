@@ -71,12 +71,13 @@ def signs(file):
 
 class ParseDiffTest(unittest.TestCase):
     def test_modified_file_with_two_hunks(self):
-        (file,) = tern_review.parse_diff(MODIFIED)
+        (parsed,) = tern_review.parse_diff(MODIFIED)
+        file = tern_review.rank(parsed, False)
         self.assertEqual(file["path"], "src/cache.ts")
         self.assertEqual(file["status"], "M")
         self.assertEqual(file["lang"], "typescript")
         self.assertEqual((file["added"], file["removed"]), (2, 1))
-        self.assertEqual(file["hunks"], [1, 7])
+        self.assertEqual(file["hunks"], [{"at": 1, "trivial": False}, {"at": 7, "trivial": False}])
         self.assertEqual(
             signs(file),
             [
@@ -124,7 +125,8 @@ class ParseDiffTest(unittest.TestCase):
 
     def test_binary_file(self):
         text = "diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n"
-        (file,) = tern_review.parse_diff(text)
+        (parsed,) = tern_review.parse_diff(text)
+        file = tern_review.rank(parsed, False)
         self.assertEqual(file["path"], "logo.png")
         self.assertEqual([line["text"] for line in file["lines"]], ["Binary file"])
         self.assertEqual(file["hunks"], [])
@@ -132,7 +134,8 @@ class ParseDiffTest(unittest.TestCase):
     def test_long_file_is_capped(self):
         body = "".join(f"+line {n}\n" for n in range(2100))
         text = f"diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,2100 @@\n{body}"
-        (file,) = tern_review.parse_diff(text)
+        (parsed,) = tern_review.parse_diff(text)
+        file = tern_review.rank(parsed, False)
         self.assertEqual(len(file["lines"]), 2001)
         self.assertEqual(file["lines"][-1]["text"], "… 101 more lines")
         self.assertEqual(file["added"], 2100)
@@ -155,7 +158,8 @@ class ParseDiffTest(unittest.TestCase):
 
     def test_mode_only_change_keeps_a_path_with_spaces(self):
         text = "diff --git a/a b/c.sh b/a b/c.sh\nold mode 100644\nnew mode 100755\n"
-        (file,) = tern_review.parse_diff(text)
+        (parsed,) = tern_review.parse_diff(text)
+        file = tern_review.rank(parsed, False)
         self.assertEqual((file["path"], file["lines"], file["hunks"]), ("a b/c.sh", [], []))
 
     def test_crlf_content_loses_the_carriage_return(self):
@@ -169,10 +173,10 @@ class ParseDiffTest(unittest.TestCase):
 
 class UntrackedFileTest(unittest.TestCase):
     def test_whole_file_is_an_addition(self):
-        file = tern_review.untracked_file("docs/new.toml", 'a = 1\n\tb = "x"\n')
+        file = tern_review.rank(tern_review.untracked_file("docs/new.toml", 'a = 1\n\tb = "x"\n'), False)
         self.assertEqual((file["path"], file["status"], file["lang"]), ("docs/new.toml", "A", "toml"))
         self.assertEqual((file["added"], file["removed"]), (2, 0))
-        self.assertEqual(file["hunks"], [1])
+        self.assertEqual(file["hunks"], [{"at": 1, "trivial": False}])
         self.assertEqual(signs(file), [("@", None, None), ("+", None, 1), ("+", None, 2)])
         self.assertEqual(file["lines"][2]["text"], '    b = "x"')
 

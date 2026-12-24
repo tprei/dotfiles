@@ -77,7 +77,7 @@ export type Window = {
 	reset_ms: number?,
 	out_ms: number?,
 }
-export type Day = { usd: number, tokens: number, usd_by_hour: { number } }
+export type Day = { usd: number, tokens: number, usd_by_hour: { number }, starts: { string } }
 export type Limits = { windows: { Window }, day: Day?, read_ms: number?, loading: boolean, problem: string? }
 export type Body = {
 	view: View,

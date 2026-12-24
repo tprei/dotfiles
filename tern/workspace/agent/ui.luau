@@ -735,17 +735,29 @@ local function draw_window(parent: any, key: string | number, window: types.Wind
 	end
 end
 
+local function draw_hours(parent: any, day: types.Day)
+	local top = 0
+	for _, usd in day.usd_by_hour do
+		top = math.max(top, usd)
+	end
+	local label = `Spend by hour, up to {money(top)}`
+	local chart = el(parent, "hours", "div", { class = "ag-hours", role = "img", ["aria-label"] = label })
+	for at, usd in day.usd_by_hour do
+		local till = day.starts[at + 1]
+		local hour = box(chart, at, if till then "ag-hour" else "ag-hour last")
+		el(hour, "bar", "span", { class = "ag-bar", ["--h"] = percent(if top > 0 then usd / top * 100 else 0) })
+		local read = el(hour, "read", "span", { class = "ag-read", text = `{day.starts[at]} to {till or "now"}` })
+		frame.text(read, "usd", "ag-num", money(usd))
+	end
+end
+
 local function draw_day(parent: any, day: types.Day)
 	local group = box(parent, "day", "ag-group ag-day")
 	local line = box(group, "line", "ag-line")
 	frame.text(line, "figure", "ag-figure", money(day.usd))
 	frame.text(line, "name", "ag-name", `in the last {#day.usd_by_hour} hours`)
 	frame.text(line, "tokens", "ag-side", amount(day.tokens) .. " tokens")
-	local top = 0
-	for _, usd in day.usd_by_hour do
-		top = math.max(top, usd)
-	end
-	draw_bars(group, "hours", "ag-hours", `Spend by hour, up to {money(top)}`, day.usd_by_hour)
+	draw_hours(group, day)
 	local axis = box(group, "axis", "ag-axis")
 	frame.text(axis, "from", "", `{#day.usd_by_hour}h ago`)
 	frame.text(axis, "to", "", "now")

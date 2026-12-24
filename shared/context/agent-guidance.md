@@ -37,13 +37,26 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 ## Git and PRs
 
 - Commit through `git-commit-specialist`. Commit messages are concise and explain why. No agent attribution.
+- Let commit and push hooks run on every commit, merge commits included. Never use `--no-verify` or `git commit -n`; if a hook fails, fix the cause or stop and report it. Force-push only with `--force-with-lease`, on a branch you own.
+- Merge PRs without asking when the user told you to work independently or to merge them, once CI is green. Otherwise leave merging to the user. Run each merge as its own command, separate from commits and pushes.
+- Never discard changes with `git stash`, `git clean`, `git reset --hard`, `git restore`, or `git checkout -- <files>`. Stashes are shared between worktrees. Copy files to `/tmp` before a risky script and copy them back to undo it.
 - PR body: at most 40 lines, `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast radius`, `Verification`. Long logs go in a PR comment.
 
 ## Output
 
 - Lead with the answer. Use a short paragraph or only the bullets the answer needs. Don't repeat what the screenshot or diff already shows.
-- Explain flows and branching decisions with a diagram (mermaid, or ASCII at most 76 columns), then a few short lines. Labels are 1 to 3 words or a real symbol name; label every branch.
 - UI work comes with a preview of how it will look: a mockup, SVG, or screenshot.
 - Changes go in `diff` blocks, one `# path` header per file; prose only for why.
 - `path:line` refs over long code blocks.
 - Status reports: done, in progress, and planned, caveats first. Every "verified" names the command and its result.
+
+## Diagrams
+
+The reader looks at the picture first and often at nothing else, so it has to make its point alone.
+
+- When how something works depends on order, branching, who calls whom, or how parts connect, show a diagram first and explain after in a few short lines. If one sentence says it, write the sentence. To compare things, use a table.
+- Use the `good-diagrams` skill for every diagram, in replies, PRs, and docs. Never show one its check fails. If the check can't run, say the diagram is unchecked.
+- One diagram answers one question. When order matters or a flow loops back, use a sequence diagram. If it still tangles, split it.
+- Always: a title that states the point as a sentence, numbered arrows in sequences and maps, a condition on every branch, no crossing lines, and a legend for any dash or color.
+- Draw only what the code or the user says. Leave out any arrow you can't trace, and mark proposed parts as proposed.
+- In a reply, show it as an image: copy the `<img>` tag the check prints, alone on its own line, never Mermaid source. Use the check's `--text` version only in a client that can't show images. Then add a few lines on what the picture doesn't show.
