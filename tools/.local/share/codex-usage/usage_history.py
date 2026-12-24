@@ -95,6 +95,11 @@ def collect_history(root: Path, start_ms: int, end_ms: int) -> HistoryCollection
                 f"file:{path}?mode=ro", uri=True, timeout=SQLITE_TIMEOUT_SECONDS
             )
             try:
+                table = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_history'"
+                ).fetchone()
+                if table is None:
+                    continue
                 cursor = connection.execute(
                     "SELECT recorded_at, provider, account_key, limit_id, used_fraction"
                     " FROM usage_history"

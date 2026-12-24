@@ -7,7 +7,7 @@ import math
 import os
 import sys
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypedDict
 
@@ -123,7 +123,7 @@ def _parse_iso_ms(value: object) -> int | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return int(parsed.timestamp() * 1000)
 
 
@@ -304,10 +304,14 @@ def _build_record(
 def _parse_line(
     text: str, start_ms: int, end_ms: int
 ) -> tuple[str, UsageRecord | None]:
-    if not text.strip():
+    stripped = text.strip()
+    if not stripped:
+        return ("skip", None)
+    whole = stripped[0] == "{" and stripped[-1] == "}"
+    if whole and 'usage"' not in stripped and '"assistant"' not in stripped:
         return ("skip", None)
     try:
-        entry = json.loads(text)
+        entry = json.loads(stripped)
     except ValueError:
         return ("malformed-line", None)
     if not isinstance(entry, dict):

@@ -13,7 +13,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -55,7 +55,7 @@ FIXED_NOW_MS = 1_789_000_000_000
 
 
 def iso_z(ms: int) -> str:
-    moment = datetime.fromtimestamp(ms // 1000, tz=timezone.utc)
+    moment = datetime.fromtimestamp(ms // 1000, tz=UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ms % 1000:03d}Z"
 
 
@@ -456,6 +456,10 @@ class CollectUsageAccountingTests(TempRootMixin):
         self.assertEqual(self.record_ids(collection), ["a1"])
         self.assertTrue(collection["issues"])
 
+    def test_assistant_line_cut_off_before_its_usage_is_still_reported(self):
+        cut_off = '{"type":"message","message":{"role":"assistant","content":[{"a":1}'
+        self.assertEqual(token_usage._parse_line(cut_off, START_MS, END_MS), ("malformed-line", None))
+
     def test_malformed_completed_line_yields_issue_but_keeps_valid_records(self):
         entries = [
             session_header(),
@@ -692,6 +696,19 @@ class UsageHistoryCollectorTests(TempRootMixin, unittest.TestCase):
         collection = self.collect_history()
         self.assertEqual(collection["samples"], [])
         self.assertEqual(collection["issues"], [])
+
+    def test_profile_that_never_recorded_history_is_not_an_issue(self):
+        unused_path = self.root / "profiles" / "codex" / "agent" / "agent.db"
+        unused_path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(unused_path)) as conn, conn:
+            conn.execute("CREATE TABLE settings (key TEXT)")
+        write_history_db(
+            self.root / "agent" / "agent.db",
+            [(START_MS + 1_000, "anthropic", "acct", "limit1", "label1", 0.5)],
+        )
+        collection = self.collect_history()
+        self.assertEqual(collection["issues"], [])
+        self.assertEqual([s["provider"] for s in collection["samples"]], ["anthropic"])
 
     def test_unreadable_database_records_issue_and_keeps_valid_database(self):
         corrupt_path = self.root / "agent" / "agent.db"
@@ -1189,8 +1206,8 @@ class RelayDirMixin(TempRootMixin):
 
 class CollectTokenSnapshotWindowTests(RelayDirMixin):
     def test_collects_thirty_utc_dates_with_partial_today(self):
-        now_ms = int(datetime(2026, 9, 14, 15, 20, tzinfo=timezone.utc).timestamp() * 1000)
-        start_ms = int(datetime(2026, 8, 16, tzinfo=timezone.utc).timestamp() * 1000)
+        now_ms = int(datetime(2026, 9, 14, 15, 20, tzinfo=UTC).timestamp() * 1000)
+        start_ms = int(datetime(2026, 8, 16, tzinfo=UTC).timestamp() * 1000)
         self.assertEqual(start_ms % token_usage.DAY_MS, 0)
         first_record = merge_record("window-start", timestamp_ms=start_ms, tokens=100, estimated_usd=0.25)
         last_record = merge_record("partial-today", timestamp_ms=now_ms - 1_000, tokens=40, estimated_usd=None)
@@ -1219,12 +1236,12 @@ class CollectTokenSnapshotWindowTests(RelayDirMixin):
         self.assertEqual(len(snapshot["days"]), 30)
         first_day, last_day = snapshot["days"][0], snapshot["days"][-1]
         self.assertEqual(
-            datetime.fromtimestamp(first_day["start_ms"] / 1000, tz=timezone.utc),
-            datetime(2026, 8, 16, tzinfo=timezone.utc),
+            datetime.fromtimestamp(first_day["start_ms"] / 1000, tz=UTC),
+            datetime(2026, 8, 16, tzinfo=UTC),
         )
         self.assertEqual(
-            datetime.fromtimestamp(last_day["start_ms"] / 1000, tz=timezone.utc),
-            datetime(2026, 9, 14, tzinfo=timezone.utc),
+            datetime.fromtimestamp(last_day["start_ms"] / 1000, tz=UTC),
+            datetime(2026, 9, 14, tzinfo=UTC),
         )
         self.assertEqual(last_day["end_ms"], now_ms)
         self.assertEqual(first_day["tokens"], 100)
@@ -1660,7 +1677,7 @@ class CollectActivitySnapshotTests(RelayDirMixin):
 
 class RelayRoundTripTests(RelayDirMixin):
     def test_wsl_bundle_merges_into_openclaw_snapshots(self):
-        now_ms = int(datetime(2026, 9, 14, 15, 20, tzinfo=timezone.utc).timestamp() * 1000)
+        now_ms = int(datetime(2026, 9, 14, 15, 20, tzinfo=UTC).timestamp() * 1000)
         wsl_token = merge_record("wsl-token", timestamp_ms=now_ms - 3_000, tokens=10, estimated_usd=0.1)
         mini_token = merge_record("mini-token", timestamp_ms=now_ms - 2_000, tokens=20, estimated_usd=0.2)
         openclaw_token = merge_record("openclaw-token", timestamp_ms=now_ms - 1_000, tokens=30, estimated_usd=0.3)
@@ -2663,10 +2680,12 @@ class RunRelayTests(unittest.TestCase):
                 "-o",
                 "ConnectTimeout=10",
                 "openclaw",
-                "umask 077 && mkdir -p .local/state/codex-usage/relay && "
-                "cat > .local/state/codex-usage/relay/.WSL.tmp && "
-                f"python3 -c '{reporter.RELAY_REMOTE_CHECK}' .local/state/codex-usage/relay/.WSL.tmp && "
-                "mv .local/state/codex-usage/relay/.WSL.tmp .local/state/codex-usage/relay/WSL.json.gz",
+                (
+                    "umask 077 && mkdir -p .local/state/codex-usage/relay && "
+                    "cat > .local/state/codex-usage/relay/.WSL.tmp && "
+                    f"python3 -c '{reporter.RELAY_REMOTE_CHECK}' .local/state/codex-usage/relay/.WSL.tmp && "
+                    "mv .local/state/codex-usage/relay/.WSL.tmp .local/state/codex-usage/relay/WSL.json.gz"
+                ),
             ],
         )
         self.assertEqual(json.loads(gzip.decompress(run.call_args.kwargs["input"])), bundle)
@@ -2946,9 +2965,9 @@ class UpdatePinnedTests(TelegramStateMixin):
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text("not-json{{", encoding="utf-8")
         with mock.patch.object(reporter, "tg_upload") as upload, \
-                mock.patch.object(reporter, "tg_call") as api:
-            with self.assertRaises(reporter.UsageError) as raised:
-                self.publish(self.CAPTION_A)
+                mock.patch.object(reporter, "tg_call") as api, \
+                self.assertRaises(reporter.UsageError) as raised:
+            self.publish(self.CAPTION_A)
         self.assertEqual(raised.exception.exit_code, 2)
         upload.assert_not_called()
         api.assert_not_called()
@@ -4206,7 +4225,7 @@ class FmtDurationTests(unittest.TestCase):
         self.assertEqual(reporter.fmt_duration(2 * DAY_MS), "~in 2 days")
 
     def test_reset_estimate_three_hours_out_matches_duration_text(self):
-        resets_at_ms = int(datetime.now(timezone.utc).timestamp() * 1000) + 3 * HOUR_MS
+        resets_at_ms = int(datetime.now(UTC).timestamp() * 1000) + 3 * HOUR_MS
         self.assertEqual(reporter.fmt_reset_estimate(resets_at_ms), "~in 3 hours")
         self.assertEqual(reporter.fmt_reset_estimate(resets_at_ms), reporter.fmt_duration(3 * HOUR_MS))
 
@@ -4255,7 +4274,7 @@ class ForecastAdviceTests(unittest.TestCase):
         )
 
     def test_exhausted_advice_names_reset_three_days_out(self):
-        resets_at_ms = int(datetime.now(timezone.utc).timestamp() * 1000) + 3 * DAY_MS
+        resets_at_ms = int(datetime.now(UTC).timestamp() * 1000) + 3 * DAY_MS
         shape = forecast_shape(verdict="EXHAUSTED", used=1.0, resets_at_ms=resets_at_ms)
         self.assertEqual(
             reporter.forecast_advice(shape, self.NOW_MS),
