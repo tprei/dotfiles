@@ -50,6 +50,7 @@ Another agent's session may be one the user is reading or typing in. Message it 
 - `on --json mini '…'` returns `outcome`, `exit`, `seconds`, `stdout` and `stderr`. Output over 20,000 characters is shortened, and `stdout_file` names the whole copy.
 - `on --timeout 60 mini '…'` stops the command on the other machine, exit 124, or 137 if it had to be killed.
 - Exit 255 always means SSH failed. `could not reach` (`not_started`) is safe to retry. `lost the connection` (`connection_lost`) means the command may have run, so check first. Every other exit is the command's own.
+- Never put a secret in the command, or in a script read from `-`: other users on that machine can see it in `ps`. Send it on standard input: `on oracle 'read -r TOKEN; …' < token-file`.
 - Work that must outlive the call goes in a Tern session there (`tern new session`), where the user can see it.
 
 Copy files with `scp` or `rsync`, for example `scp file mini:/tmp/`. The mini and oracle accept connections only over Tailscale, and its access rules allow only some ports. Don't open ports, change those rules or start tunnels without asking.

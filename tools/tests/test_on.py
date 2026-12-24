@@ -107,6 +107,17 @@ class OnTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("options go before HOST", result.stderr)
 
+    def test_host_that_looks_like_an_ssh_option_is_refused(self):
+        for args in (("-oProxyCommand=touch ran", "true"), ("--", "-oProxyCommand=touch ran", "box", "true")):
+            result = self.on(*args)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("HOST cannot start with -", result.stderr)
+
+    def test_shell_syntax_in_the_directory_is_not_run(self):
+        for path in ("$(touch ran)", '~/x"; touch ran; "'):
+            self.assertEqual(self.on("-C", path, "box", "true").returncode, 1)
+        self.assertEqual(list(self.home.rglob("ran")), [])
+
     def test_oversized_script_is_refused(self):
         result = self.on("box", "-", stdin="#" * 95_000)
         self.assertEqual(result.returncode, 1)

@@ -47,7 +47,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="Run bash on another machine. One COMMAND argument is a script; several are passed exactly as given.",
         epilog="HOST is a name from ~/.ssh/config, such as mini or oracle. The exit status is the command's own, except "
         "that 255 always means SSH failed: the `on:` line (or `outcome` with --json) says whether the command never "
-        "started or the connection was lost and it may have run. A command's own 255 is reported as 254.",
+        "started or the connection was lost and it may have run. A command's own 255 is reported as 254. Other users of "
+        "HOST can see the command and a script read from -, so pass secrets on standard input to a quoted COMMAND.",
     )
     parser.add_argument("--json", action="store_true", help="print one JSON object, with long output shortened and saved whole")
     parser.add_argument("-C", dest="cwd", metavar="DIR", help="directory on HOST to run in; ~ is HOST's home")
@@ -57,6 +58,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("no command; pass one, or - to read a script from standard input")
+    if args.host.startswith("-"):
+        parser.error(f"HOST cannot start with -: {args.host}")
     if args.cwd == "":
         parser.error("-C is empty")
     if args.command[0].startswith("-") and args.command[0] != "-":
