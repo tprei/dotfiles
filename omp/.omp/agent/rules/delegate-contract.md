@@ -2,7 +2,7 @@
 name: delegate-contract
 description: "Delegated implementation: the assignment's bar is the whole bar; no extra checks, gates, or review rounds; no questions"
 alwaysApply: true
-agents: ["task", "ui-implementer", "git-commit-specialist", "explorer", "surveyor", "reader"]
+agents: ["task", "ui-implementer", "git-commit-specialist", "explorer", "surveyor", "reader", "check-runner"]
 ---
 
 The assignment's stated bar is the whole bar. Add no checks, gates, or review rounds beyond it.

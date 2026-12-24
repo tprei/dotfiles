@@ -12,12 +12,14 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 | Anything a user sees: layout, styling, copy | `ui-designer`, one at a time | top |
 | Write code | `task` (`worker` in Codex and Pi), `ui-implementer` for wiring finished UI | middle |
 | Find code, read logs, PRs, and docs | `explorer`, `reader`, in parallel | fast and cheap |
+| Run tests, builds, and CI, and report the result | `check-runner` | fast and cheap |
 | Commit | `git-commit-specialist` | fast and cheap |
 | Try to break a change | `enemy`, `reviewer` | strong, and a different model than wrote it where the harness has one |
 
 - Delegate coding that you can brief with paths, interfaces, and a check command, and run slices that share no files in parallel. Do a small edit yourself when writing the brief would take longer than the edit.
 - Brief with the goal, the smallest change that meets it, exact paths, decisions already made, and the command that proves it works. Always name subagents.
 - `explorer`: one per directory or package, each with an explicit root and one question. Check its `Coverage` section and send another for anything not covered. Then work from the report: open only the lines it cites, to edit them or to check something that looks wrong. When a missed hit is expensive (deletions, renames, migrations, security), run `surveyor` on the same question and take the union.
+- `check-runner`: hand it a full check, a build, a CI watch, or several commands in a row, with the directory and the exact commands. It reports exit codes and the first error, and you decide what to do. Run a single quick command yourself.
 - UI: `ui-designer` owns presentation and copy across all states. After its report lands, `ui-implementer` or `task` wires data, state, and tests. Send missing states back to the designer.
 - An implementer that hits an architectural decision, or fails the same check twice, hands back. Fix the brief or do that part yourself; don't send the same brief to the same tier again, and don't move a running agent to another model.
 - Fixes and the next item go to a fresh subagent with the original task, the new instruction, the previous report, and the branch. Resume one only for uncommitted changes, a running process, or a pending question, and never past about 70% context.
@@ -31,7 +33,7 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 - Every blocking finding from any reviewer ends as a fix, an issue, or a written reason to leave it. List the ones you didn't fix in your answer.
 - New issue: new worktree and branch.
 - Dotfile edits: detect platform and shell first, keep edits idempotent and scoped.
-- In a repo with `offload.toml`, run heavy checks with `off run <task>` (see the `offload` skill).
+- In a repo with `offload.toml`, run every check it declares with `off run <task>` (see the `offload` skill). omp blocks the plain command. A lone typecheck, a few test files, or a test that needs this machine's services or files runs here.
 
 ## Git and PRs
 

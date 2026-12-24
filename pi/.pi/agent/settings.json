@@ -35,6 +35,10 @@
         "model": "gpt-6-luna",
         "thinking": "high"
       },
+      "check-runner": {
+        "model": "gpt-6-luna",
+        "thinking": "medium"
+      },
       "codex.git-commit-specialist": {
         "model": "gpt-6-luna",
         "thinking": "medium"
