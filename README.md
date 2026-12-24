@@ -173,6 +173,8 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   `just windows-keyboard` to deploy the [Caps layer and workspace bar](windows/).
   If you used the old Caps remap, apply the [undo file](nvim/caps-to-escape-undo.reg)
   as administrator and reboot first.
+- `Caps+T` puts the focused window back into the tiling layout when it is stuck
+  floating or covering the workspace bar and taskbar.
 - `Caps+F` forks the OMP chat in Tern's focused pane into a new tab. The
   chat must run in a terminal opened after `just tern-keys` made
   `wsl-pane.cmd` Tern's shell, and `just tern-host` must have linked

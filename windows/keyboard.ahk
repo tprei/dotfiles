@@ -44,7 +44,7 @@ StartGlazeWM()
 #HotIf
 
 HotIf (*) => GetKeyState("CapsLock", "P") && !WinActive("ahk_group Riot")
-Loop Parse "abcdegimoqrstuvxyz089"
+Loop Parse "abcdegimoqrsuvxyz089"
     Hotkey "*" A_LoopField, (*) => ""
 HotIf
 
@@ -63,6 +63,7 @@ HotIf
 }
 
 *w::Glaze "close"
+*t::Glaze "set-tiling"
 *Space::Send "^{Space}"
 
 1::Glaze "focus --workspace 1"
