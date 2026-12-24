@@ -36,6 +36,7 @@ Inspect `state.carly.open`, `peek`, `target`, `field` and `attachments` for the
 | `carly fail "<message>"` | Finishes the user turn with an error, including a waiting question. |
 | `carly step run\|ok\|bad ["<label>"]` | Records a running, completed or failed tool step. |
 | `carly command run\|ok\|bad ["<command line>"]` | Records the same step states, displayed as a shell command. |
+| `carly history "<file>"` | Supplies what omp kept from before this window: a JSON array of omp's messages, as its RPC `get_messages` answers. |
 
 These commands supply conversation events; `command` does not execute its
  command line. Repeating a step label updates that step. Text for `ask`,
@@ -43,9 +44,15 @@ These commands supply conversation events; `command` does not execute its
  step labels may be empty. In a real window, submitting a question can also
  reach the running agent; the simulation does not wait for an agent answer.
 
-`state.carly.phase` describes the current activity. `turns` holds each turn's
- `kind`, `started`, `task`, `asked`, `steps`, `unfolded`, `answer`, `error` and
- `done`. Step state values are `running`, `done` and `failed`.
+`state.carly.phase` describes the current activity. `turns` holds the whole
+ conversation, oldest first, each turn's `kind` (`asked`, `spoken`, `task`,
+ `alert` or `flush`), `past` (it came from `history`), `started`, `task`,
+ `asked`, `steps`, `unfolded`, `answer`, `error` and `done`. Step state values
+ are `running`, `done` and `failed`. `state.carly.past` is `unasked`,
+ `loading`, `loaded` or `{ "failed": … }`: whether a Carly block (palette New
+ Carly block) has the conversation from before this window yet. Headless
+ windows never ask omp for it: a Carly block showing marks it loaded, and
+ `history` supplies one.
 
 ```text
 ready
@@ -60,7 +67,8 @@ shot carly-answer
 ```
 
 This follows the conversation and step progression in the `carly-steps`
- golden.
+ golden. The `carly-block` golden shows a conversation in a Carly block, its
+ earlier part from `carly history "goldens/fixtures/carly-history.json"`.
 
 ## Real tools and assertions
 
@@ -90,6 +98,10 @@ The available tool names are:
 | `read_block` | Reads a block's visible contents, including unsaved file text and native block data. |
 | `send_input` | Sends keys, text and optionally Enter to a terminal, optionally waiting for output. |
 | `run_command` | Runs a Tern command by id through its normal handler. |
+| `canvas_read` | Lists a canvas block's shapes (ids, page boxes, text, style), its view, selection and step counts. |
+| `canvas_shot` | Renders a canvas area (default: what the block shows) as a PNG the model sees. |
+| `canvas_edit` | Adds, moves, resizes, rotates, restyles, retypes, groups, arranges or deletes shapes by id as one undo step; nothing lands if an edit fails. |
+| `canvas_history` | Lists, undoes or redoes the canvas block's steps. |
 | `lua` | Runs Lua against Carly's Tern APIs and registered plugin exports. |
 
 These are real operations, not simulated tool steps. Closing sessions ends

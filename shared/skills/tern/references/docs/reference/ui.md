@@ -129,7 +129,7 @@ tern.ui.text({ tern.ui.span("see "), tern.ui.path("src/main.rs", run.cwd) })
 | `col` | `(children: { Node }) -> Node` | `{k = "col", p = {gap = "sm"}, c}`: a vertical stack with small gaps |
 | `lines` | `(children: { Node }) -> Node` | `{k = "col", p = {gap = "none"}, c}`: lines of one text stream, no gaps |
 | `row` | `(children: { Node }) -> Node` | `{k = "row", p = {gap = "sm"}, c}`: a horizontal row |
-| `card` | `(head: Spans, children: { Node }) -> Node` | `{k = "card", p = {head}, c}` |
+| `card` | `(head: Spans, children: { Node }, props: CardProps?) -> Node` | `{k = "card", p = {head, …props}, c}`; `props` takes `icon`, `meta`, `end` and any common prop |
 | `section` | `(head: Spans, children: { Node }) -> Node` | `{k = "section", p = {head}, c}`: a lighter disclosure group |
 | `rule` | `(label: Spans) -> Node` | `{k = "rule", p = {label?}}`: a divider, labeled when `label` isn't empty (`rule()` is bare) |
 
@@ -140,6 +140,16 @@ A `gap` prop overrides the spacing of `col` and `row`: `none`, `xs`, `sm`,
 tern.ui.card({ tern.ui.span("Build", "strong"), tern.ui.span(" "), tern.ui.span("3 warnings", "warning") }, {
 	tern.ui.lines({ tern.ui.text("first line"), tern.ui.text("second line") }),
 })
+```
+
+A panel with an icon, meta and controls in its head (`end` names a child by
+id; see [`card`](../elements/layout.md#card)):
+
+```lua
+tern.ui.card("Services", {
+	tern.ui.button("Refresh", { key = "end", icon = "repeat", keys = { "r" }, actions = { click = "refresh" } }),
+	services_table,
+}, { key = "services", icon = "server", meta = "24 · 2 degraded", ["end"] = "main.services.end" })
 ```
 
 ## Values
@@ -153,6 +163,32 @@ tern.ui.badge: (t: string, tone: string) -> Node
 A pill chip. Output `{k = "badge", p = {text = t, tone}}`. The runtime
 accepts a missing `tone` (a plain badge).
 
+### `button`
+
+```lua
+tern.ui.button: (text: string?, props: ButtonProps?) -> Node
+
+type ButtonProps = {
+	icon: string?,
+	keys: { string }?,
+	variant: ("default" | "primary" | "quiet" | "danger")?,
+	size: ("sm" | "md")?,
+	on: boolean?,
+	disabled: (boolean | string)?,
+	busy: boolean?,
+	-- and any common prop: key, actions, title, aria, tone, …
+}
+```
+
+A button. Output `{k = "button", p = {text, …props}}`. A wrong prop raises
+with its path (`tern.ui.button: props.variant: expected one of default,
+primary, quiet, danger, got "big"`). See
+[`button`](../elements/input.md#button).
+
+```lua
+tern.ui.button("Deploy", { variant = "primary", keys = { "cmd", "enter" }, actions = { click = "deploy" } })
+```
+
 ### `kv`
 
 ```lua
@@ -164,6 +200,25 @@ Output `{k = "kv", p = {items = {{k = spans, v = spans}, …}}}`.
 
 ```lua
 tern.ui.kv({ { "context", tern.ui.span("prod", "error strong") }, { "namespace", "default" } })
+```
+
+### `stats`
+
+```lua
+tern.ui.stats: (items: { StatItem }) -> Node
+
+type StatItem = { label: Spans, value: Spans, sub: Spans?, tone: string?, title: string? }
+```
+
+A flat strip of stat tiles, for directly under a page's head row (never in a
+card). Output `{k = "stats", p = {items}}`. See
+[`stats`](../elements/data.md#stats).
+
+```lua
+tern.ui.stats({
+	{ label = "Error rate", value = "0.42%", tone = "warning", sub = "last 15 min" },
+	{ label = "p95 latency", value = "182 ms" },
+})
 ```
 
 ### `meter`
@@ -227,7 +282,7 @@ shows only part of long output.
 ### `table`
 
 ```lua
-tern.ui.table: (cols: { Col }, rows: { { Cell } }) -> Node
+tern.ui.table: (cols: { Col }, rows: { { Cell } | TableRow }, opts: TableOpts?) -> Node
 
 type Col = {
 	id: string,
@@ -236,13 +291,33 @@ type Col = {
 	priority: number?,
 	grow: number?,
 	truncate: ("end" | "start" | "middle")?,
+	mono: boolean?,
 }
 
-type Cell = Spans | MeterCell
+type TableRow = {
+	id: string,
+	cells: { Cell },
+	disabled: (boolean | string)?,
+	menu: { string }?,
+	title: string?,
+}
+
+type TableOpts = { selectable: boolean?, selected: string?, empty: Spans? }
+
+type Cell = Spans | TextCell | BadgeCell | ButtonCell | SparkCell | MeterCell
+type TextCell = { text: Spans, icon: string?, dot: string?, tone: string?, title: string? }
+type BadgeCell = { badge: { text: string, tone: string?, title: string? } }
+type ButtonCell = {
+	button: { text: string, act: string, icon: string?, keys: { string }?, variant: string?, disabled: (boolean | string)? },
+}
+type SparkCell = { spark: { values: { number }, tone: string?, min: number?, max: number?, title: string? } }
 ```
 
-`rows[i][j]` is the cell of `cols[j]`; extra cells are ignored, missing ones
-are empty.
+A row is a list of cells, or a `TableRow` with its own `id` (what a
+selectable table needs). Either way `cells[j]` is the cell of `cols[j]`;
+extra cells are ignored, missing ones are empty. Cell tables are passed
+through as written; see [`table`](../elements/data.md#table) for what each
+draws and the events selectable rows, button cells and row menus send.
 
 | Column field | Default | Meaning |
 | --- | --- | --- |
@@ -252,10 +327,13 @@ are empty.
 | `priority` | `0` | Columns with the lowest priority hide first when the table is narrow (an integer) |
 | `grow` | `0` | Share of the spare width this column takes |
 | `truncate` | `"end"` | Where a cell that doesn't fit is cut: `"end"` keeps the start (`abcd…`), `"start"` keeps the end (`…wxyz`), `"middle"` keeps both ends (paths drop directories first). Other values raise ``unknown truncate "<v>" (end\|start\|middle)`` |
+| `mono` | `false` | Cells as identifiers, tabular figures in the region's face (ids, versions, sizes, times) |
 
 Output: `{k = "table", p = {cols = {{id, head, align, truncate, priority,
-grow}, …}, rows = {{id = "r0", cells = {[colId] = cell}}, …}}}`. Rows get ids
-`r0`, `r1`, … in order.
+grow, mono}, …}, rows = {{id = "r0", cells = {[colId] = cell}}, …},
+selectable?, selected?, empty?}}`. Rows given as cell lists get ids `r0`,
+`r1`, … by position; a `TableRow` keeps its `id`, `disabled`, `menu` and
+`title`.
 
 ```lua
 tern.ui.table({
@@ -266,6 +344,25 @@ tern.ui.table({
 	{ "api-7d9f", "120m", tern.ui.meter_cell(0.42, { 0.7, 0.9 }) },
 	{ tern.ui.span("worker-1", "muted"), "15m", tern.ui.meter_cell(0.91, { 0.7, 0.9 }) },
 })
+```
+
+A selectable table with stable row ids and rich cells:
+
+```lua
+tern.ui.table({
+	{ id = "name", head = "Service", grow = 1 },
+	{ id = "state", head = "State" },
+	{ id = "p95", head = "p95", align = "end", mono = true },
+	{ id = "act", head = "", align = "end" },
+}, {
+	{ id = "api", cells = { { text = "api", dot = "success" }, { badge = { text = "live", tone = "success" } }, "182 ms", "" } },
+	{ id = "search", menu = { "logs" }, cells = {
+		{ text = "search", dot = "pending" },
+		{ badge = { text = "waiting", tone = "pending" } },
+		"96 ms",
+		{ button = { text = "Promote", act = "promote" } },
+	} },
+}, { selectable = true, selected = state.selected, empty = "No services" })
 ```
 
 ### `meter_cell`
@@ -364,7 +461,7 @@ tern.ui.list({
 | --- | --- | --- |
 | `code` | `(text: string, lang: string?, start: number?) -> Node` | `{k = "code", p = {text, lang?, start?, numbers?}}`: highlighted code in `lang` (a file extension or language name); with `start`, line numbers show from it |
 | `diff` | `(text: string, path: string?) -> Node` | `{k = "diff", p = {text, path?}}`: a unified diff, `path` picking the grammar |
-| `md` | `(text: string) -> Node` | `{k = "md", p = {text}}`: Markdown |
+| `md` | `(text: string, opts: MdOpts?) -> Node` | `{k = "md", p = {text, cwd?, run?, icons?, head?}}`: Markdown; `opts` set its code blocks' Run folder (`cwd`, `~` and relative paths resolved against the pane's folder), turn Run off (`run = false`), draw icon heads (`icons = true`) and keep heads shown (`head = "always"`); see [`md`](../elements/text.md#md) |
 | `ansi` | `(text: string) -> Node` | `{k = "ansi", p = {text}}`: a mini terminal rendering ANSI escape sequences |
 
 `text`, `md`, `code` and `ansi` are text kinds, as are `math`, `editor`,
@@ -440,6 +537,46 @@ the node is shown, not by the builder.
 local id = cx:blob(tern.fs.read("chart.png"), "image/png")
 return { main = tern.ui.col({ tern.ui.node("image", { blob = id, alt = "Chart" }) }) }
 ```
+
+### Shell visualization
+
+```lua
+return {
+	main = tern.ui.col({
+		tern.ui.node("shell", {
+			key = "command",
+			presentation = state.presentation,
+			trace = state.trace, -- optional metadata, not a trace-only fallback
+			cwd = state.cwd,
+		}),
+	}),
+}
+```
+
+The required [`ShellVizPresentation`](../elements/text.md#shell) is computed by
+the host and shared with ANSI: Raw/Pseudo only, five layers, original-source split/crosslinks,
+actual retained-history replay and faint variable annotations beside their latest
+setter code. `row.annotations` is rendered; the canonical `watches` dataset is not
+a separate strip. Reassignments/replay move the scoped variable's note between
+setter rows; split original source remains unannotated. Python-like Pseudo is the
+default; parsing follows compiled-unit announcements, never an upfront full-script
+parse. Uncompiled source remains verbatim. Inactive code keeps its syntax hues at
+lower opacity, with one playhead on the executing visual part. All source ranges are
+outer-script UTF-16 offsets. Native controls send
+`action {id = shellId, act = "shell-viz", value = "view:pseudo"}` (or
+`layer:inline`, `split`, `play`, `pause`, `step`, `reset`, `live`, `speed:2`,
+`seek:42`, `select:31`, `expand:31`, `inspect`); update preferences and resend
+presentation. Successful commands have no marker; `×` marks failed executable
+parts, including failures inside a successful pipeline/list. There is no header:
+one Raw/Pseudo switch plus a menu sit on the first code line; layers/split/Inspect
+stay in the menu, replay only in an explicit inspector, with no event counter.
+`preview: {lines}` clamps the command under Expand while folded, the window following the
+write head while `stream`, then the playhead, with the enclosing scope heads pinned. Ordinary code
+clicks/drags select text normally, without AST actions or source underlines.
+Actual `executionSeq`/`executedAtNs` identities trail for exactly 500ms and do not
+restart on patches. `inspector` reveals replay/gutter controls, `replayEpoch`
+rebases explicit seeks, and `liveOrigin` is set only for a mount that observed
+real execution, never historical loading.
 
 ### `el`
 

@@ -16,14 +16,14 @@ cross it.
 | Runs in | The session daemon, or a window that runs its panes without one | Every Tern window on the machine |
 | Thread | One worker thread per plugin | The window's UI thread |
 | VMs | One per plugin per host | One per plugin per window |
-| Owns | Block types, command lenses, pane hooks, the `spawn` filter, `tern.pane` | Commands, key binds, overrides, routes, chrome formatters, `tern.css`, window events, `cx.layout` |
-| Budget per call | 2 s | 4 ms for chrome formatters and `available`, 50 ms for everything else |
+| Owns | Block types, command lenses, pane hooks, the `spawn` and `reopen` filters, `tern.pane`, widgets showing the host's state in every attached window | Commands, key binds, overrides, routes, chrome formatters, Files pane buttons, `tern.css`, window events, `cx.layout` |
+| Budget per call | 2 s (a widget's `render`, 4 ms) | 4 ms for chrome formatters and `available`, 50 ms for everything else |
 
 A manifest names at least one entry; a plugin with only one half is
 common. Both halves of a plugin share its package directory and its data
 directory, but not their Lua state: they run in different VMs, usually in
 different processes, and talk to each other only through what Tern carries
-between them (panes, blocks, effects, files).
+between them (panes, blocks, effects, the host half's widgets, files).
 
 ## Why the split exists
 
@@ -60,7 +60,7 @@ host half gets a worker thread; the daemon's event loop never runs Lua. It
 hands workers lens lines, block input and pane events through channels and
 applies what they send back (pane bytes, lens views, effects, saved state)
 when they wake it. The loop waits on plugins in two places only: the `spawn`
-filter (at most 50 ms per plugin, see
+and `reopen` filters (at most 50 ms per plugin, see
 [Host Hooks and the Spawn Filter](../guides/hooks.md)) and loading or
 reloading (each worker reports when its entry has run; a retiring worker gets
 up to 3 s to let go of its blocks).

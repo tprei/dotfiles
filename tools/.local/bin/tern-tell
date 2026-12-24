@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+ACTION = "plugin.tell.deliver"
+REPLY_WAIT_S = 5.0
+REPLY_POLL_S = 0.05
+QUESTION_POLL_S = 1.0
+CALL_TIMEOUT_S = 30
+REQUEST_LIFE_S = 40
+DELIVERED = {"accepted", "queued"}
+UNCERTAIN = 3
+TIMED_OUT = 124
+
+
+class TellError(Exception):
+    pass
+
+
+def on_wsl() -> bool:
+    return "WSL_DISTRO_NAME" in os.environ
+
+
+def run(argv: list[str], timeout: float = CALL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            argv, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise TellError(f"{argv[0]}: {error}") from error
+
+
+def tern_program() -> str:
+    return "tern.exe" if on_wsl() else "tern"
+
+
+def tern(*args: str) -> str:
+    result = run([tern_program(), *args])
+    if result.returncode != 0:
+        raise TellError(result.stderr.strip() or f"tern exited {result.returncode}")
+    return result.stdout
+
+
+def agents() -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = json.loads(tern("agents", "--json"))
+    return rows
+
+
+def has_question(pane: int) -> bool:
+    return any(row["pane"] == pane and row["state"] == "waiting_input" for row in agents())
+
+
+def wait_for(pane: int, seconds: int) -> dict[str, Any]:
+    argv = [tern_program(), "agents", "wait", str(pane), "--until", "idle", "--timeout", str(seconds), "--json"]
+    with subprocess.Popen(
+        argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace"
+    ) as waiting:
+        try:
+            while True:
+                try:
+                    out, err = waiting.communicate(timeout=QUESTION_POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    if has_question(pane):
+                        return {"now": "waiting_input", "reply": None}
+        finally:
+            waiting.kill()
+    if waiting.returncode == TIMED_OUT:
+        return {"wait_error": f"no reply within {seconds} s"}
+    if waiting.returncode != 0:
+        return {"wait_error": err.strip() or f"tern exited {waiting.returncode}"}
+    after = json.loads(out)
+    return {"now": after["state"], "reply": after["last_message"]}
+
+
+def reply_to(pane: int, seconds: int) -> dict[str, Any]:
+    try:
+        return wait_for(pane, seconds)
+    except (TellError, OSError, json.JSONDecodeError) as error:
+        return {"wait_error": str(error)}
+
+
+def data_dir() -> Path:
+    override = os.environ.get("TERN_CONFIG_DIR")
+    if override:
+        state = Path(override)
+    elif on_wsl():
+        local = run(["cmd.exe", "/d", "/c", "echo %LOCALAPPDATA%"]).stdout.strip()
+        state = Path(run(["wslpath", local]).stdout.strip()) / "Tern"
+    elif sys.platform == "darwin":
+        state = Path.home() / "Library/Application Support/Tern"
+    else:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "tern"
+    return state / "plugin-data" / "tell"
+
+
+def find_agent(rows: list[dict[str, Any]], name: str, own_pane: str | None) -> dict[str, Any]:
+    if name.isdigit():
+        found = [row for row in rows if row["pane"] == int(name)]
+    else:
+        found = [row for row in rows if name.casefold() in row["title"].casefold()]
+    if not found:
+        raise TellError(f"no agent matches {name!r}; `tern agents` lists them")
+    if len(found) > 1:
+        listed = "\n".join(f"  {row['pane']}  {row['title']}" for row in found)
+        raise TellError(f"{name!r} matches several agents; use an id:\n{listed}")
+    if str(found[0]["pane"]) == own_pane:
+        raise TellError("that is this session")
+    return found[0]
+
+
+def read_reply(path: Path) -> dict[str, str] | None:
+    deadline = time.monotonic() + REPLY_WAIT_S
+    while True:
+        try:
+            reply: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(REPLY_POLL_S)
+            continue
+        path.unlink()
+        return reply
+
+
+def withdraw(request: Path) -> bool:
+    try:
+        request.unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def deliver(pane: int, text: str) -> str:
+    data = data_dir()
+    requests = data / "requests"
+    if not requests.is_dir():
+        raise TellError("the tell plugin is not installed on the machine showing the window; run `just tern-plugin` there")
+    name = uuid.uuid4().hex
+    draft = requests / f"{name}.tmp"
+    request = requests / f"{name}.json"
+    body = {"pane": pane, "text": text, "expires": int(time.time()) + REQUEST_LIFE_S}
+    draft.write_text(json.dumps(body), encoding="utf-8")
+    draft.rename(request)
+    problem = "the tell plugin did not answer; check it is `ready` in `tern plugin list`"
+    try:
+        tern("ctl", "plugins", "run", ACTION)
+    except TellError as error:
+        problem = str(error)
+    finally:
+        withdrawn = withdraw(request)
+    if withdrawn:
+        raise TellError(f"nothing was sent: {problem}")
+    reply = read_reply(data / "replies" / f"{name}.json")
+    if reply is None:
+        return "uncertain"
+    if "error" in reply:
+        raise TellError(reply["error"])
+    return reply["status"]
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="tern-tell",
+        description="Send a prompt to an omp agent open in this Tern window, on any machine it is connected to.",
+        epilog="Prints JSON. `status` is accepted or queued (Tern sends it when the agent is ready); or, with nothing sent, "
+        "draft (its input box holds unsent text, which sending would erase), question (it is waiting for an answer), busy "
+        "(a prompt is already waiting) or exited. Exits 0 when sent, 1 when nothing was sent, 3 with status uncertain when "
+        "it may have been sent (read the transcript before retrying), and 124 with `wait_error` when it was sent but "
+        "--wait got no reply.",
+    )
+    parser.add_argument(
+        "agent", metavar="AGENT", help="block id (any plain number) or part of the title, as `tern agents` shows them"
+    )
+    parser.add_argument("text", metavar="TEXT", help="the prompt, or - to read it from standard input")
+    parser.add_argument(
+        "--wait", type=int, metavar="SECONDS",
+        help="wait for the reply and include it; `now` is waiting_input when the agent stops on a question instead",
+    )
+    args = parser.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    text = sys.stdin.read() if args.text == "-" else args.text
+    try:
+        if not text.strip():
+            raise TellError("the message is empty")
+        agent = find_agent(agents(), args.agent, os.environ.get("TERN_PANE"))
+        status = deliver(agent["pane"], text)
+        report = {"pane": agent["pane"], "title": agent["title"], "was": agent["state"], "status": status}
+        if args.wait and status in DELIVERED:
+            report |= reply_to(agent["pane"], args.wait)
+    except TellError as error:
+        print(f"tern-tell: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if "wait_error" in report:
+        return TIMED_OUT
+    if status == "uncertain":
+        return UNCERTAIN
+    return 0 if status in DELIVERED else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

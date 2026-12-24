@@ -18,6 +18,35 @@ blank input opens a blank page. An explicit scheme is kept, dotted host
 names gain `https://`, and `localhost` or IP addresses gain `http://`.
 Other text becomes a web search.
 
+A browser block opens on the focused pane's host. On a remote host its
+pages load through that host: the window's link runs a proxy on this
+machine's loopback, and the host connects to each page's server, so the
+host's `localhost` and the names and addresses of its networks load as
+they would there. The toolbar names the host (`.kit-web-via`). The host's
+`access.toml` decides where it connects with `forward`: `"any"` (the
+default), `"private"` (the host itself and private networks), `"local"`
+(the host itself) or `"off"`, which loads pages from this machine as a
+host running an older Tern does. Pages load this way on macOS 14 and later
+and on Linux; Windows, iOS and Android load them from this machine.
+
+Wherever the window runs (iOS and Android included), a remote host's
+`file://` addresses and its `localhost`, `127.0.0.1` and `[::1]` `http://`
+addresses load from that host. A file loads with a media type by its
+extension, and what it loads by relative address beside it or in folders
+under it (styles, scripts, ES modules, images, other pages) comes from the
+host too; nothing above the page's folder is served. A `localhost` page
+reaches the host's port over the link, WebSockets included, where `forward`
+lets the host connect to its own loopback. The address bar keeps showing
+the host's address. Addresses a page writes into its own links or scripts
+as `http://localhost:…`, and `https://localhost`, still load from this
+machine.
+
+Settings › Hosts › Browser blocks › Remote panes reach localhost on picks
+the machine: **Remote host** (the default) as above, or this machine, where
+a remote pane's pages reach `localhost`, its subdomains, `127.0.0.0/8` and
+`[::1]` on the machine the window runs on, while its other addresses and
+its `file://` ones still load from the host.
+
 `address` does nothing when the focused pane is not a browser block. Its
 parser also accepts and ignores trailing words; they have no effect.
 Both commands settle for 450 ms. This is not a real-time page-load wait:
@@ -39,6 +68,10 @@ execute its JavaScript. The command also works in a live window.
 | `webview <selector> history <true\|false> <true\|false>` | Sets whether Back and Forward are available, in that order. |
 | `webview <selector> focus <on\|off>` | Reports whether the page has keyboard focus. |
 | `webview <selector> new-window <url>` | Reports a request to open another page; ordinarily opens a browser block beside this one. |
+| `webview <selector> inspector-page <url>` | Reports the page's Web Inspector as a page at this address (WPE WebKit's inspector server); opens a browser block on it beside this one. |
+| `webview <selector> inspector-unavailable <message>` | Reports that the page's Web Inspector cannot open in Tern; shows the message as a toast. |
+| `webview <selector> security-key` | Reports that the page asked for a security key or passkey (WebAuthn) and the engine refused it; shows the note under the toolbar offering **Open in default browser**. |
+| `webview <selector> media-blocked <hint>` | Reports that the page tried to play audio or video the engine cannot load (WebKitGTK on Linux); shows the hint in a note under the toolbar, with **Open in default browser**. |
 
 The selector targets the first matching element that has a web view.
 For the focused browser block, use `".tn-pane.on .kit-web-page"`; for a
@@ -54,6 +87,18 @@ ended clears the previous error. Title, URL, progress, failure and history
 reports update the session's page so other windows of that session see them
 too. For a browser driven by browser automation, `new-window` is recorded as
 a report instead of opening a block.
+
+## Security keys and passkeys
+
+On macOS, WebKit serves security keys (YubiKey and other FIDO keys) and
+passkeys only to browsers Apple has granted its browser public-key-credential
+entitlement, which Tern doesn't have. When a page's security key or passkey
+request is refused, the browser block shows a note under its toolbar with an
+**Open in default browser** button, which opens the page in your system
+browser, where you can sign in with the key. The note closes with its ✕
+button and goes away when the page loads again. Silent passkey autofill
+requests (`mediation: "conditional"`) and requests the page aborts itself
+don't show it. Linux and Windows browser blocks don't show the note.
 
 ## State and examples
 

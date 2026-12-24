@@ -46,6 +46,22 @@ update omp. Restart running sessions to pick up the new version.
   WSL and knows its Tern pane.
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
+- **Other machines:** `on mini 'command'` runs bash on another machine without a
+  second round of quoting, and `tern-tell AGENT 'text'` sends a prompt to any
+  agent the Tern window shows. Both have `--help`. `on` takes host names from
+  `~/.ssh/config`, which is not in this repo. Add this there, with the right
+  user and Tailscale address, so calls share one connection:
+
+  ```
+  Host mini
+      HostName 100.x.y.z
+      User me
+      ControlMaster auto
+      ControlPath ~/.ssh/cm-%C
+      ControlPersist 10m
+      ServerAliveInterval 15
+      ServerAliveCountMax 4
+  ```
 
 ### Tern sidebar
 

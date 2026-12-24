@@ -13,6 +13,7 @@ up a workspace or give an agent block a predictable command in a script.
 | `session rename <name>` | Renames the current session. |
 | `session close` | Requests closure of the current session and its tabs' programs. |
 | `session lock` | Toggles the current session's lock. |
+| `session end-on-success` | Makes the focused block end its session once its program exits with status 0, as `tern new … --end-on-success` starts one. |
 | `sessions [<query>]` | Opens the palette's Sessions scope with the query filled in. |
 
 Quote names and queries containing spaces. An omitted or blank new-session
@@ -20,12 +21,17 @@ name produces a unique random two-word name. New sessions start unlocked;
 their first tab uses the new-tab directory and the `new-blocks` setting.
 Explicit names need not be unique. Switching to an unknown name fails with
 `no session named …`; switching and renaming require a nonempty name.
-Unknown `session` subcommands fail. `session close` and `session lock` do
-not take arguments, though the parser ignores trailing words for them.
+Unknown `session` subcommands fail. `session close`, `session lock` and
+`session end-on-success` do not take arguments, though the parser ignores
+trailing words for them. `session end-on-success` fails with `no focused
+block` when the current session has no tab. A block marked so that exits
+with any other status stays, its status shown, as any other; in a locked
+session a success closes only the block.
 
-Closing a session normally selects the next session, or the previous one
-if there is no next session. Closing the only session leaves it present
-with no tabs. A lock refuses closure of the session, its tabs and its
+Closing the current session goes back to the session the window showed
+before it; when none of those is left, it selects the next session, or the
+previous one if there is no next session. Closing the only session leaves
+it present with no tabs. A lock refuses closure of the session, its tabs and its
 blocks, showing a toast rather than failing the script. Toggle the lock
 again to unlock it. Confirmation and unsaved-data questions can leave the
 session open; a successful command reply does not mean it was closed.
@@ -63,20 +69,31 @@ Setting it uses the same prompt wait and 450 ms settle as above.
 | Command | Does |
 | --- | --- |
 | `block shell\|agent` | Opens the explicitly chosen kind of block and focuses it. |
-| `agent-command <command>` | Sets the command future agent blocks run through the login shell. |
-| `new-blocks shell\|agent` | Chooses the kind opened by new tabs and splits. |
+| `agent-command <command>` | Sets the command future agent blocks run through the login shell. `{fixtures}` is the file fixtures' directory, as `run` writes it. |
+| `new-blocks shell\|agent\|ask` | Chooses what new tabs and splits open; `ask` opens a block chooser. |
 
 A shell block opens beside the focused pane, in its directory; with no tab
 open it gets a tab of its own. Agent blocks follow the agent-placement
-preference: by default a split to the right, optionally a new tab or
+preference: by default a new pane where the tab has room (automatic
+placement, as other blocks), optionally a new tab or
 replacement of the tab's only idle shell. Explicit `block` commands ignore
 `new-blocks`.
+
+With `ask`, a new tab or split opens a block chooser in the directory and on
+the host the new block would start in: a filter over the block types
+(terminal, agent, the New tab button's blocks, Carly, the current host's
+plugin blocks). `type` filters, `key Enter` opens the selected one,
+`key 1`…`key 9` the numbered one, and `key Escape` clears the filter, then
+closes the chooser. The chosen block takes the chooser's place. State shows a
+focused chooser's `label` as `New block`; reading the block reports kind
+`chooser` with its `choices`.
 
 New tabs and splits default to `shell`. The default agent command is `omp`;
 set a deterministic command for screenshots instead of relying on an
 installed agent. Changing `agent-command` does not restart existing blocks.
-It requires nonempty text. `block` and `new-blocks` accept only `shell` or
-`agent`; missing, extra or invalid words fail.
+It requires nonempty text. `block` accepts only `shell` or `agent`,
+`new-blocks` only `shell`, `agent` or `ask`; missing, extra or invalid words
+fail.
 
 These commands wait in real time for visible program panes to be at a
 prompt or ended, then settle for 450 ms, with the normal 20-second timeout.

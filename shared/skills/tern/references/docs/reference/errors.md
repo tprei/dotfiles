@@ -33,8 +33,8 @@ failures toast in that window.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `tern: <hook> exceeded <n> ms` | The call ran past its budget: 2000 (host), 50 (window) or 4 (formatters, `available`). Every later interrupt in that call raises again, so `pcall` can't recover | Move the work to `tern.process.run`, split it across `tern.timer` callbacks, or cap the input. The hook stays disabled in that VM until the next reload |
-| `tern: <hook> is disabled after exceeding its budget` | A call of a hook that tripped earlier; skipped without running, logged at debug, never toasted | Fix the slow hook and reload |
+| `tern: <hook> exceeded <n> ms` | The call ran past its budget: 2000 (host), 50 (window) or 4 (formatters, `available`). Every later interrupt in that call raises again, so `pcall` can't recover | Move the work to `tern.process.run`, split it across `tern.timer` callbacks, or cap the input. The hook pauses in that VM, 5 s at first and longer for repeated trips |
+| `tern: <hook> is paused for <n> s after exceeding its budget` | A call of a hook that tripped earlier and is still paused; skipped without running, logged at debug, never toasted | Fix the slow hook; it runs again when the pause ends, or at once after `tern plugin reload <id>` |
 | A Luau memory error | The VM reached 256 MiB | Keep less state; drop references to large strings and tables |
 | `cx is already in use` | A window `cx` call made while another call of the same `cx` is still running (for example from a nested handler) | Use the `cx` your handler received, one call at a time |
 | `the plugin is gone` | `tern.timer` was called after its VM was dropped (from a callback that outlived a reload) | None needed; the old VM is gone |
@@ -98,14 +98,16 @@ plugin) or from a handler.
 | --- | --- |
 | `tern.block.define: block "<id>" is not declared in plugin.toml` | Declare the block in a `[[blocks]]` table first |
 | ``tern.block.define: <id>: `<init\|view>` must be a function`` | A required handler is missing or not a function |
+| `tern.block.define: <id>: unknown font "<x>" (mono, sans)` | `font` is neither `"sans"` nor `"mono"` |
 | `tern.lens.define: lens "<id>" is not declared in plugin.toml` | Declare the lens in a `[[lenses]]` table first |
 | ``tern.lens.define: <id>: `<open\|line\|finish\|view>` must be a function`` | A required handler is missing or not a function |
-| `tern.on: unknown host event "<name>" (spawn, command_started, command_finished, cwd, title, pane_exited)` | A name the host context doesn't deliver ([Events](events.md#host-events)) |
+| `tern.on: unknown host event "<name>" (spawn, reopen, command_started, command_finished, cwd, title, pane_exited, process_exit, widget_action, unload)` | A name the host context doesn't deliver ([Events](events.md#host-events)) |
 | ``tern.on: unknown window event `<name>` `` | A name the window context doesn't deliver ([Events](events.md#window-events)) |
 | ``tern.command: bad id `<id>` (letters, digits, `_` and `-`; not `bind`)`` | |
 | `tern.bind: the action is a name or a function` | The second argument is neither |
 | ``tern.override: unknown command `<id>` `` | Not a built-in command id ([Built-in Actions](actions.md#commands)) |
 | ``tern.css: bad name `<name>` (letters, digits, `_` and `-`; not `styles`)`` | |
+| ``tern.files.button: bad id `<id>` (letters, digits, `_` and `-`)`` | |
 | ``attempt to index nil with 'define'``, `attempt to call a nil value` | A member of the other context: `tern.block.define` in `window.luau`, `tern.command` in `host.luau` ([Contexts](api.md#contexts)) |
 
 `tern.bind` checks nothing else at the call. When the keymap is rebuilt, a
@@ -123,11 +125,15 @@ hook name.
 | --- | --- | --- |
 | `view: expected {main?, dock?, layer?}, got <value>` and the node errors listed under [View model](api-host.md#view-model) | `<block>.view` | The block view is malformed; the last good view stays |
 | `spawn must return a spec table or nil, got <type>` | `spawn` | The filter returned a string, number or boolean; its result is ignored |
+| `reopen must return a command line or nil, got <type>` | `reopen` | The filter returned a table, number or boolean; Tern's command stays |
+| `reopen must return a non-blank command line without control characters` | `reopen` | The filter returned a blank string or one with a newline; Tern's command stays |
 | `a route returns a decision table or nil` | `route.open`, `route.link` | |
 | `a route decision sets block, url, path or handled = true` | `route.open`, `route.link` | A table with none of the decision keys |
-| ``a route decision has an unknown how `<how>` `` | `route.open`, `route.link` | `how` is not `default`, `beside`, `below`, `split`, `tab`, `replace` or `preview` |
+| ``a route decision has an unknown how `<how>` `` | `route.open`, `route.link` | `how` is not `default`, `beside`, `below`, `split`, `tab`, `replace`, `over`, `preview` or `glimpse` |
 | `a title formatter returns a string or nil` | `tab_title`, `window_title` | |
 | `a status formatter returns a list of segments or nil` | `status` | |
+| `a widget's render returns a view table or nil` | `widget <id>` | |
+| ``a widget view's `<field>` is <type>`` | `widget <id>` | `text` missing, or a field of the wrong type ([Widgets](../guides/chrome.md#widgets)) |
 
 A route handler that fails counts as declining; the next handler, or Tern's
 own open, runs.
@@ -140,6 +146,10 @@ Raised by `tern` members; the member pages give each in context.
 | --- | --- | --- |
 | `cannot encode a <type> as JSON`, `cannot encode a <type> key as JSON`, `cannot encode <n> as JSON`, `cannot encode tables nested this deep (or cyclic) as JSON` | `tern.json.encode`, `tern.kv.set`, anything that sends Lua values (views, `save`, `spawn`) | Functions, userdata, non-string keys, NaN or infinity, cycles or more than 128 levels |
 | `tern.json.decode: <parser message>` | `tern.json.decode` | Invalid JSON |
+| `tern.base64.decode: <reason>` | `tern.base64.decode` | Not base64: ``invalid character `<c>` `` (including a character of the other alphabet than the one the text started with), `invalid byte 0x<hh>`, `misplaced padding`, `truncated input` or `nonzero trailing bits` |
+| ``tern.secrets.get: bad name `<name>` …``, ``tern.secrets.set: bad name `<name>` …`` | `tern.secrets.get`, `set` (the awaitable fails) | The name doesn't match `[a-z0-9][a-z0-9._-]{0,63}` |
+| `tern.secrets.set: the value is <n> bytes, more than 65536` | `tern.secrets.set` (the awaitable fails) | The value is over 64 KiB |
+| `tern.secrets.get: <store error>`, `tern.secrets.set: <store error>` | `tern.secrets.get`, `set` (the awaitable fails) | The system keychain is unavailable or locked and the user refused to unlock it |
 | `tern.kv.set: <io error>` | `tern.kv.set` | `kv.json` cannot be written |
 | `tern.fs.<verb> <path>: <io error>` | `tern.fs.read`, `write`, `list`, `mkdir`, `remove` | The operation failed |
 | `tern.process.run: argv is empty` | `tern.process.run` | |
@@ -157,7 +167,12 @@ Raised by `tern` members; the member pages give each in context.
 | ``unknown toast level `<level>` (success, info or error)`` | Window `cx:toast` | Host `cx:toast` accepts any level instead |
 | ``unknown how `<how>` `` | Window `cx:open`, `cx:new_block` | |
 | ``unknown direction `<dir>` (right, down, left or up)`` | `cx.layout` methods | |
-| `tern.chrome.refresh: not from a formatter` | `tern.chrome.refresh` | Called while a chrome formatter runs; call it from a timer, event or command |
+| `tern.chrome.refresh: not from a formatter` | `tern.chrome.refresh` | Called while a chrome formatter or a widget's `render` runs (either half); call it from a timer, event, callback or command |
+| ``tern.chrome.program_icon: unknown icon `<name>` `` | `tern.chrome.program_icon` | No Tern icon has that name; see [Icon names](../elements/data.md#icon-names) |
+| `tern.chrome.program_icon: empty program` | `tern.chrome.program_icon` | The program is blank |
+| ``tern.chrome.widget: bad id `<id>` (…)`` | `tern.chrome.widget` | The id is not a lowercase letter followed by up to 31 lowercase letters, digits and `-` |
+| ``tern.chrome.widget `<id>`: no name`` / `no render function` | `tern.chrome.widget` | The spec lacks `name` or `render` |
+| ``tern.chrome.widget `<id>`: unknown icon `<name>` `` / ``unknown style `<word>` (…)`` | `tern.chrome.widget` | No Tern icon has that name, or a style isn't `text`, `bar`, `ring` or `graph` |
 
 ## Blocks that cannot start
 
@@ -179,8 +194,10 @@ These go to the log at warn level and never toast:
 | Message | Meaning |
 | --- | --- |
 | `plugin spawn filter took over 50 ms; skipped` | A plugin's `spawn` answer came too late and was discarded |
+| `plugin reopen filter took over 50 ms; skipped` | A plugin's `reopen` answer came too late and was discarded |
 | `plugin keeps re-rendering; requests dropped` | `cx` requests were still queued after 8 rounds (a `view` that calls `cx:render`) |
-| `plugin hook exceeded its budget; disabled until reload` | A budget trip (also toasted, once) |
+| `plugin hook exceeded its budget; paused` | A budget trip (also toasted, once), with `paused_ms` |
+| `plugin hook resumed after its pause` | The pause of a hook that tripped ended |
 | `plugin style sheet has errors` | CSS in `styles` or `tern.css` didn't parse cleanly; valid rules still apply |
 | `plugin worker didn't retire in time` | A reload waited 3 s for an old worker |
 | `cannot create the plugin data directory` | `<state>/plugin-data/<id>` could not be made; `tern.kv` writes will fail |

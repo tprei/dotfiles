@@ -49,11 +49,12 @@ as `nil`; the next handler runs.
 | `how` | Placement |
 | --- | --- |
 | `default` | Tern's usual place: the block already showing the file, else a new block per the open's context. |
-| `beside` | A split beside the focused pane. |
+| `beside` | A new pane where the tab has room ([automatic placement](../guide/tabs-panes-sessions.md#splits)). |
 | `below` | A split below it. |
 | `split` | A split the gesture picked (a drop onto a pane's edge). In a decision, `split` means `beside`. |
 | `tab` | A new tab. |
 | `replace` | In place of the block it came from (a link in a file block, a peek). |
+| `over` | A new block in the focused pane's slot, that pane parked until the block closes and then put back there. Tern's own opens never ask for it; a `path` decision's `how` may. |
 | `preview` | The tab's preview block. |
 
 `origin` names the path through the UI:
@@ -109,7 +110,7 @@ them is an error: `a route decision sets block, url, path or handled = true`.
 | `{block = "<plugin>.<block>", args = {…}}` | Opens that plugin block with `args` (default `{}`) on the file's host (`req.host`), beside the focused pane (in a new tab or below it when `req.how` is `tab` or `below`), starting in the file's folder. | Opens that plugin block with `args` on the link's pane's host, beside that pane, starting in its directory. |
 | `{url = "…"}` | Follows the URL instead: `tern.route.link` handlers see it once, then the built-in link handling, which doesn't route a file URL back through `tern.route.open`. | Follows that URL with the built-in handling; no route sees it again. |
 | `{path = "…", how? = …}` | Opens that path with the built-in open, placed by `how` when given, else by `req.how`. | Opens that path in a file block on the pane's host, placed by `how` when given, else in the default place (beside the pane with ⌥). |
-| `{handled = true}` | Nothing else runs. | Nothing else runs. |
+| `{handled = true}` | Nothing else runs. `tern open` succeeds without a block for that file (`--wait` doesn't wait on it); its other files open as usual. | Nothing else runs. |
 
 A `how` in a decision that isn't one of the seven names is an error. A
 `block` kind must be a block type of a Ready plugin on the host the block

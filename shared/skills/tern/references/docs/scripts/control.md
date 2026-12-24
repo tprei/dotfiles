@@ -20,6 +20,14 @@ Unix and `tern.sock` in the user's temporary directory on Windows. Windows
 socket endpoints require Windows 10 1803 or later. Several clients may
 connect; commands run one at a time.
 
+In a Tern pane, `tern ctl` without `--control` needs no endpoint: the session
+daemon relays each line to the Tern window on this machine showing the pane,
+which runs it on itself (`state`, world commands and `quit` included) and
+answers as an endpoint would. With no such window (the pane is shown only by
+a window on another machine, or its window is closed), the reply is
+`{"ok":false,"error":"…"}`. `tern ctl --control <endpoint>` in a pane still
+goes to that endpoint.
+
 The wire protocol is one command line followed by one JSON reply line:
 
 - No result: `{"ok":true}`.
@@ -35,9 +43,9 @@ not add a wait. Control-only commands are not accepted by `tern shot`.
 Control syntax differs from the [scenario syntax](index.md#syntax):
 `dump`, `tree` and `webreports` take the entire remaining line as a selector,
 without removing quotes. `webcall` takes everything before the first `{` as
-its selector and parses the remainder as JSON. `css` splits on whitespace;
-its names and paths cannot contain spaces. Do not add script quotes or
-trailing comments to these arguments.
+its selector and parses the remainder as JSON. `css` takes the first word as
+the sheet name and the rest of the line as the path, which may contain
+spaces. Do not add script quotes or trailing comments to these arguments.
 
 ## Inspecting a window
 
@@ -81,12 +89,13 @@ inactive features may be `null` or empty.
 | `tabs`, `focused`, `panes`, `sessions`, `decks`, `tabs_out` | Tabs, focused terminal, pane grid dimensions and session/navigation layout. |
 | `palette`, `palette_scope`, `find`, `menu`, `picker`, `pane_drag`, `focused_element` | Open navigation UI, search and element focus. |
 | `theme_dark`, `theme_light`, `theme_preview`, `theme` | Selected themes and preview. |
-| `layout`, `tab_orientation`, `tab_badges`, `status_bar`, `pane_headers` | Pane and tab presentation. |
+| `layout`, `tab_orientation`, `tab_badges`, `pane_headers` | Pane and tab presentation. |
+| `widgets` | The widget bar: its `ids`, whether it is `shown`, whether its editor is `editing`. |
 | `material`, `opacity`, `blur`, `glass_hud`, `density`, `viewport`, `csd` | Window appearance, viewport and decorations. |
-| `font`, `font_family`, `face`, `faces` | Font size, requested family and resolved faces by style. |
+| `font`, `ui_font`, `font_family`, `face`, `faces` | Terminal and interface font sizes, requested family and resolved faces by style. |
 | `inbox`, `hosts`, `prefs`, `peek`, `pips`, `pip_commits`, `files` | Feature-specific state. |
 | `file_blocks`, `task_manager_blocks`, `screen_blocks`, `sqlite_blocks`, `board_blocks`, `profile_blocks` | Block-specific state. |
-| `quicklook`, `lightbox`, `term_link`, `gate`, `melt` | Preview, link, account gate and screen-effect state. |
+| `quicklook`, `lightbox`, `term_link`, `account`, `screen_effect` | Preview, link, Stencil account and screen-effect state. |
 | `git_blocks`, `notebook_blocks`, `carly` | Desktop-only block and assistant state; absent on web and iOS. |
 | `update` | Update state; absent on iOS. |
 
@@ -95,6 +104,43 @@ command, busy state, last command/status, exit/error state, prompt readiness
 and selected terminal text. `viewport` reflects resizing; CSS patches,
 profiling and web calls have no dedicated Tern state field.
 
+## Desktop pet (Clawdi)
+
+Use these commands from a Tern pane, or use `tern ctl --control <endpoint>`
+against a running desktop Tern window. They work on macOS, Windows and Linux,
+not in `tern serve` (except `clawdi help`). They do not require `target clawdi`.
+
+| Command | Does |
+| --- | --- |
+| `clawdi help` | Lists the available commands. |
+| `clawdi show` / `clawdi hide` | Shows or hides Clawdi and saves that preference. |
+| `clawdi state` | Reports `visible`; when shown, also reports the window `frame`, its local `catRect`, `skin`, `petSize` and current behavior. Rectangles are `[x, y, width, height]`. |
+| `clawdi move <x> <y>` | Moves the top-left of the resting pet's square in desktop points, with y increasing downward. It keeps the pet on the nearest display's usable area. On Wayland, the compositor may restrict placement to the current output. |
+| `clawdi reset-position` | Brings the pet back to its default spot on the primary display. |
+| `clawdi shape cat` / `clawdi shape flower-claude` | Picks Cat or Flowery Claude. |
+| `clawdi size <points>` | Changes the pet's size (20–400 points). |
+| `clawdi preset <id>` | Applies a coat preset, such as `brown-tabby` or `calico-cat`, to Cat. |
+| `clawdi yawn [<seconds>]` | Plays a yawn while idle (default 1.5 seconds). |
+| `clawdi react jump\|tilt\|pop\|shake\|none` | Plays a body reaction; `none` perks its ears. |
+| `clawdi stretch` / `clawdi sleep` / `clawdi wake` / `clawdi shake` | Stretches, simulates an idle period, wakes, or cues the hunting crouch. |
+| `clawdi speak <text...>` | Shows a speech bubble for four seconds. |
+| `clawdi demo complete\|ask\|plan\|knead\|edit\|all` | Previews a reaction or plays all five in order, without starting an agent. |
+| `clawdi demo edit [flight <seconds>] [rise <fraction>]` | Previews a flying edit pill with optional flight time (0.1–10 seconds) and height (0–2 times the pet's height). |
+
+Show Clawdi first, then send actions. The animation continues after the
+command replies. If Clawdi is stretching, a move sets where it returns
+afterward. If a saved position would put Clawdi off-screen when it reopens,
+it returns to the primary display instead.
+
+```sh
+tern ctl clawdi show
+tern ctl clawdi move 120 180
+tern ctl clawdi shape cat
+tern ctl clawdi size 40
+tern ctl clawdi yawn
+tern ctl clawdi demo all
+```
+
 ## CSS patches
 
 | Command | Does |
@@ -102,8 +148,16 @@ profiling and web calls have no dedicated Tern state field.
 | `css` | Lists `sheets` with `name` and `rules`, in cascade order. |
 | `css <name> <path>` | Reads a CSS file and replaces the named sheet, or appends a new patch. |
 | `css <name>` | Drops every sheet with that name, including a built-in. |
+| `css reload [<dir>]` | Reads every sheet's file again and swaps in those that changed. |
 
-Paths are relative to the running app's working directory, not the client's.
+`tern ctl` sends paths absolute, resolved against the directory it runs in;
+over a raw connection a relative path resolves against the running app's
+working directory. `css reload` finds a built-in sheet's file (its path in
+Tern's source tree, which only a developer build records) from `<dir>` or a
+parent directory, so run `tern ctl css reload` inside the checkout. It replies
+with `reloaded` (each sheet with its `errors`), `failed` (files it could not
+read) and the `unchanged` count.
+
 Replacing a sheet keeps its cascade position; a new sheet goes last and wins
 against equal-specificity earlier rules. Loading replies with `sheet`,
 `rules` and `errors` (`file`, `line`, `column`, `message`). Invalid CSS rules
@@ -118,6 +172,8 @@ check the patch.
 | Command | Does |
 | --- | --- |
 | `perf` | Returns frame timing since the last reset. |
+| `estimate-frame-costs` | Uses reproducible frame-cost estimates for headless DevTools screenshots. `perf on` still measures actual timings. |
+| `devtools open quiet` | Opens DevTools without informational and debug process logs in Console. Warnings, errors and REPL output still appear. |
 | `perf on` | Starts a fresh collection, with GPU timestamps when available. |
 | `perf off` | Stops headless timing; a desktop window keeps CPU timing. |
 | `perf reset` | Restarts the existing collection. |
@@ -147,7 +203,15 @@ recording fails. These measurements are separate replies, not Tern state.
 | --- | --- |
 | `resize <width> <height>` | Sets headless viewport or live window content size without a settle. |
 | `thaw` | Resumes a document timeline stopped by `freeze-anims` or `motion-at`. |
-| `quit` | Stops the headless server or closes the live app. |
+| `quit` | Stops the headless server, or ends the live app: every window closes, the endpoint goes and the process exits. |
+
+`quit` replies `{"ok":true}` first, then the process ends, whichever window
+runs it (a `tern ctl quit` in a pane included): a socket endpoint's file is
+removed right away, so a script can wait for the path to disappear or the
+process to exit. It does not close one window and keep the app running, and
+it does not ask about busy programs or unsaved text the way ⌘Q can. If the
+app's teardown stalls, the process is killed 10 seconds later and the log
+says so. A phone app does not quit: `quit` fails there.
 
 `resize` requires exactly two numbers, both at least 1 CSS pixel. Headless
 resizing preserves device scale and draws a frame. At a control endpoint it
@@ -225,7 +289,11 @@ Operations without a listed result return only success. Page input accepts:
 Mouse, wheel and key events accept `mods`, an array of `shift`,
 `ctrl|control`, `alt|option` and `meta|cmd|command` (default empty).
 Native page capabilities vary by platform; parsing a call does not guarantee
-that the host supports it. Tern browser operations such as `snapshot` and
+that the host supports it. Pages are driven on macOS, Linux and Windows. On
+Windows (WebView2), frames another process renders, such as cross-site
+frames, are out of reach: `eval` with their `frame` fails and their messages
+are not reported; `credentials` answers HTTP basic authentication only. Tern
+browser operations such as `snapshot` and
 `act` are not accepted here; use [Browser Blocks](browser.md).
 
 ## See also

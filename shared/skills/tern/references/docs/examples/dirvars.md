@@ -115,11 +115,12 @@ daemon itself sets on top of the pane's base environment:
 
 | In `spec.env` | Not in `spec.env` |
 | --- | --- |
-| `TERN_PANE`, `TERN_IDENTITY`, `TERN_PANE_SOCKET`, `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_LENSES`, `TERN_COMPLETE` | `HOME`, `PATH`, `USER`, `SHELL`, anything from your profile |
+| `TERN_PANE`, `TERN_IDENTITY`, `TERN_PANE_SOCKET`, `TERN_WINDOW_KEY`, `TERN_WINDOW_SOCKET`, `TERN_EXE`, `TERN_LENSES`, `TERN_COMPLETE`, `TERN_BLOB_DIR` | `HOME`, `PATH`, `USER`, `SHELL`, anything from your profile |
 
 A local pane starts from a fresh login's environment (your account's
-`HOME`, `USER`, `SHELL` and a `PATH` the login shell builds), not from the
-daemon's, and the
+`HOME`, `USER`, `SHELL` and a `PATH` the login shell builds; on Windows the
+system and user variables as they are set when the pane starts), not from
+the daemon's, and the
 daemon applies `spec.env` over it. So `dirvars` can add and override
 variables but cannot read the pane's base environment. When `${NAME}`
 names something no file set and `spec.env` doesn't hold, it falls back to
@@ -594,7 +595,7 @@ type State = { cwd: string?, review: { Review } }
 
 local function button(label: string, action: string): Node
 	local node = ui.badge(label, "accent")
-	local props = node.p or {}
+	local props: { [string]: any } = node.p or {}
 	props.actions = { click = action }
 	node.p = props
 	return node
@@ -677,7 +678,7 @@ tern.block.define("approve", {
 			local current = load(review.path)
 			if current == nil or current.text ~= review.text then
 				approved(review.path, current)
-				cx:toast("warn", "File changed; not approved", "Refresh and review the new contents.")
+				cx:toast("error", "File changed; not approved", "Refresh and review the new contents.")
 			else
 				tern.kv.set(APPROVAL .. review.path, review.text)
 				invalidated[review.path] = nil

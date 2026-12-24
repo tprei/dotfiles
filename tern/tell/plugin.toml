@@ -1,0 +1,7 @@
+schema = 1
+id = "tell"
+name = "Tell"
+version = "0.1.0"
+description = "Delivers prompts from the tern-tell command to agents in this window."
+icon = "send"
+window = "window.luau"

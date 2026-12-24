@@ -5,11 +5,14 @@ the session daemon to reload them. It works on files and on the running
 daemon only; it never runs plugin Lua itself. iOS has no command line: copy
 packages into the Files app's Tern › Plugins folder instead.
 
+`tern docs` prints this book from the command line, without a network or a
+browser: see [`tern docs`](#tern-docs) below.
+
 ## Synopsis
 
 ```sh
 tern plugin list [--json]
-tern plugin reload [--json]
+tern plugin reload [ID] [--json]
 tern plugin dir [--json]
 tern plugin install SRC [--force] [--json]
 tern plugin remove ID [--json]
@@ -24,7 +27,7 @@ tern plugin --help
 | Flag | Meaning |
 | --- | --- |
 | `--json` | Print the result as pretty-printed JSON instead of text |
-| `--window KEY` | Accepted as by every `tern` command (the window whose daemon connection is used: `--window`, else `$TERN_WINDOW_KEY`, else the first window). There is one daemon per user, so it doesn't change which plugins a verb sees |
+| `--window KEY` | Accepted as by every `tern` command (the window whose daemon connection is used: `--window`, else the window of the pane the command runs in, else the first window). There is one daemon per user, so it doesn't change which plugins a verb sees |
 | `--help`, `-h` | Print the usage below and exit 0 |
 
 Flags may come before or after the words, and `--name=value` works for
@@ -76,7 +79,7 @@ doesn't know about it.
 Text output, one line per plugin, then one per problem:
 
 ```text
-hello 0.1.0 Hello — 1 blocks, 1 lenses, window  ready
+hello 0.1.0 Hello — 2 blocks, 1 lenses, window  ready
 k8s 0.3.0 Kubernetes — 2 blocks, 1 lenses  disabled
 jsonx 1.0.0 JSON Explorer — 0 blocks, 1 lenses  failed: lens tree is declared in plugin.toml but not defined with tern.lens.define
 problem /Users/me/Library/Application Support/Tern/plugins/broken: no plugin.toml
@@ -87,7 +90,7 @@ problem /Users/me/Library/Application Support/Tern/plugins/broken: no plugin.tom
 | `ID VERSION NAME` | From the manifest |
 | `— N blocks, M lenses` | Counts of `[[blocks]]` and `[[lenses]]` |
 | `, window` | Present when the manifest has a `window` entry |
-| Status (after two spaces) | `ready`, `disabled`, or `failed: ` and the first line of the error |
+| Status (after two spaces) | `ready`, `disabled`, or `failed: ` and the first line of the error; a ready plugin whose host-half hooks are paused for running over budget adds `, paused over budget: ` and their names (`ready, paused over budget: timer`) |
 | `problem DIR: ERROR` | A folder entry that is not a usable plugin |
 
 An empty folder prints `no plugins`. Exit code 0.
@@ -126,14 +129,18 @@ An empty folder prints `no plugins`. Exit code 0.
 | `.lenses[].patterns` | The manifest `match` globs |
 | `.host`, `.window` | Whether each entry exists |
 | `.status` | `"ready"`, `"disabled"`, or `{"failed": "<full error>"}` |
+| `.paused` | Host-half hooks paused now for running over their budget; left out when none |
 | `problems[]` | `{dir, error}` per unusable folder entry |
 | `jit` | Whether the daemon runs Luau with native code generation; always `false` without a daemon |
 
 ## `tern plugin reload`
 
 Has the daemon re-read `settings.json` and the plugins folder and reload
-every plugin, then prints the new catalog as `list` does. Running blocks
-restart from their last saved state; see
+every plugin, or only plugin `ID` when given, then prints the new catalog as
+`list` does. The windows of this machine reload the same: all their window
+halves, or only `ID`'s. Running blocks of the reloaded plugins restart from
+their last saved state; the other plugins keep running untouched. A daemon
+older than this reloads every plugin even when `ID` is given. See
 [Lifecycle and Reload](../concepts/lifecycle.md#reloading).
 
 Exits 1 when a plugin is Failed or the folder has problems, after printing
@@ -141,6 +148,7 @@ the catalog, so scripts and CI can check a package:
 
 ```sh
 tern plugin link . && tern plugin reload
+tern plugin reload hello   # only the plugin you're working on
 ```
 
 | Error | Exit |
@@ -170,7 +178,9 @@ the manifest id, then reloads.
 
 `SRC` is a git source when it starts with `https://`, `http://`, `git@` or
 `ssh://`, or is `github.com/OWNER/REPO[/PATH]` (`https://github.com/OWNER/REPO`
-is cloned, and the package is its directory `PATH`).
+is cloned, and the package is its directory `PATH`). An `http://` URL
+installs with a warning: a plugin runs with your access, and anyone on the
+network can alter what plain HTTP fetches.
 Git sources are cloned with `git clone --depth 1 --quiet` into a temporary
 directory, with `GIT_TERMINAL_PROMPT=0` so a private repository fails instead
 of asking for a password. Anything else is a local directory, relative to
@@ -183,16 +193,24 @@ the manifest passes every
 [text rule](manifest.md#how-the-manifest-is-read), the entries it names
 exist, and the style sheets it names can be read and fit the size limit.
 The copy follows symbolic links, leaves out
-`.git`, is staged in a dot-named sibling the loader skips, and is renamed
-into place; replacing an existing copy moves the old one aside first and
-puts it back if the rename fails.
+`.git` and `.tern-origin.json`, is staged in a dot-named sibling the loader
+skips, and is renamed into place; replacing an existing copy moves the old
+one aside first and puts it back if the rename fails. A copy from git gets a
+`.tern-origin.json` recording where it came from: `url` (the repository,
+without any user or token an `https://` URL carries),
+`path` (the package's directory in it, when there is one) and `commit` (the
+full id of the commit installed).
 
 | Flag | Meaning |
 | --- | --- |
 | `--force` | Replace an installed package with the same id. If that package lives in a differently named folder inside the plugins folder, the old folder is removed after the new copy is in place |
 
-Output: `installed ID VERSION → DIR`. `--json` prints
-`{"id", "version", "dir"}`.
+Output: `installed ID VERSION → DIR`; from git,
+`installed ID VERSION (COMMIT) → DIR` with the commit shortened. `--json`
+prints `{"id", "version", "dir"}`, from git with `"commit"`, the full commit
+id. A clone over `http://` also prints
+`tern plugin: warning: URL is plain http, which anyone on the network can alter; prefer https://`
+on standard error, and `--json` adds that text as `"warning"`.
 
 | Error | Cause |
 | --- | --- |
@@ -289,6 +307,35 @@ Usage errors exit 2 and print the message, then the usage:
 Every other failure exits 1 (or 124 for a timeout) with
 `tern plugin: <message>`; the messages are in each verb's table above and in
 [Errors](errors.md#command-line).
+
+## `tern docs`
+
+```sh
+tern docs [--json]
+tern docs PAGE [--json]
+tern docs search WORD... [--limit N] [--json]
+tern docs --help
+```
+
+Every build carries this book, so `tern docs` reads the pages of the Tern
+it belongs to, with each example's included files written out.
+
+| Command | Prints |
+| --- | --- |
+| `tern docs` | Every page's path and title, under its part of the book |
+| `tern docs PAGE` | The page's Markdown. `PAGE` is its path (`guide/remote`, `guide/remote.md`, `docs/src/guide/remote.md`; a folder names its `index` page) or its title (`"Remote Hosts and Phones"`), in any case |
+| `tern docs search WORD...` | The sections holding every word, best first, a line each: `PAGE:LINE  HEADING — EXCERPT`. Words match anywhere in a word and ignore case; a page that holds them only across sections comes after the sections. At most 20 hits unless `--limit N` says |
+
+With `--json`, the list is an array of `{"path", "title", "part"}`, a page
+is `{"path", "title", "part", "text"}` and the hits are an array of
+`{"path", "title", "line", "heading", "excerpt"}` (`heading` is `null`
+before a page's first heading).
+
+A search that finds nothing prints `tern docs: nothing matches …` on
+standard error (`[]` with `--json`) and exits 0. An unknown page prints
+`tern docs: no page PAGE` with the nearest pages and exits 2, as does a
+usage error (an unknown flag, `search` without words, a `--limit` that is
+no count of 1 or more).
 
 ## Related pages
 

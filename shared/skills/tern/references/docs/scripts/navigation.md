@@ -10,8 +10,14 @@ states or move a pane without clicking through menus.
 | --- | --- |
 | `tabs [horizontal\|vertical\|toggle]` | Sets the tab orientation, or toggles it when omitted. |
 | `tabs autohide on\|off` | Hides or keeps the vertical tab column at the window's edge. |
+| `tabs global-numbers on\|off` | Numbers the vertical tab list through every session (so `goto_tab:N` reaches any session's tab), or the current session's tabs only. |
 | `filter ["<query>"]` | Sets the vertical tab list's filter; omit the query to clear it. |
-| `status-bar [on\|off]` | Shows or hides the status line; omission toggles it. |
+| `widgets classic` | Fills the widget bar with the widgets of the old status line (directory, branch, last command, scrollback, grid size, plugin segments). |
+| `widgets set [ID[@STYLE]...]` | Fills the widget bar with these widgets, each in its style (`text`, `bar`, `ring`, `graph`) or its default; no ids empties it. |
+| `widgets edit [on\|off]` | Opens or closes the widget bar's editor; bare, opens it. |
+| `widgets fixture` | Feeds the meters, usage and clock widgets fixed data, so shots are deterministic. |
+| `widgets look plain\|pills\|outline\|divided` | Sets how the bar sets its widgets apart: an even space, soft pills, hairline outlines, or hairlines between them. |
+| `widgets card [ID]` | Pins the card of the bar's first widget `ID` (as a click on it does), settling once what the card reads in the background arrived; bare, hides the card. |
 | `pane-headers never\|split\|always` | Shows no pane headers, headers only in split tabs, or headers on every pane. |
 | `style rail\|float\|tiles\|studio\|glass\|clear\|solid\|islands\|compact` | Keeps a layout, material or density choice. |
 | `cross-session-click switch\|stay` | Makes a single press on another session's tab switch to it or keep the current session. |
@@ -21,10 +27,12 @@ settle for 450 ms. `style` choices are case-insensitive and change only the
 chosen category. With `cross-session-click stay`, a double click or an
 explicit selection still switches sessions.
 
-State exposes `tab_orientation`, `status_bar`, `pane_headers`, `layout`,
+State exposes `tab_orientation`, `pane_headers`, `layout`,
 `material` and `density`. `pane_headers` uses the labels `Never`, `When
-split` and `Always`. There is no dedicated state field for the filter,
-autohide or cross-session-click setting; inspect the visible list with
+split` and `Always`. `widgets` holds the bar's `ids` (as `widgets set`
+takes them), whether it is `shown`, and whether its editor is open
+(`editing`). There is no dedicated state field for the filter,
+autohide, global-numbers or cross-session-click setting; inspect the visible list with
 `tree` or `dump`, and session selection with `sessions`.
 
 ## Pickers and paths
@@ -33,9 +41,9 @@ autohide or cross-session-click setting; inspect the visible list with
 | --- | --- |
 | `interface-style` | Opens Change interface style. |
 | `picker up\|down [<n>]` | Moves the open picker's highlight by a count of rows, previewing style choices. |
-| `picker enter` | Chooses the highlighted row. |
+| `picker enter` | Chooses the highlighted row; in a plugin's `cx:prompt`, answers with the field's text. |
 | `picker split` | Chooses with the split action, like Command–Enter. |
-| `picker esc` | Cancels the picker, restoring an uncommitted style preview. |
+| `picker esc` | Cancels the picker, restoring an uncommitted style preview; a plugin's question answers `nil`. |
 | `goto ["<path/query>"]` | Opens Go to directory at the focused pane's directory. |
 | `insert-path ["<path/query>"]` | Opens Insert path at the focused pane's directory. |
 
@@ -60,8 +68,9 @@ also browse on remote hosts; they are not desktop-only.
 
 State's `picker` is null when closed. When open it reports `mode`, `query`,
 `dir`, `rows`, `walked` and `selected`. A style picker uses mode `style`;
-path pickers use `goto` and `insert`. Style previews also appear in
-`layout`, `material` and `density`.
+path pickers use `goto` and `insert`; a plugin's `cx:pick` and `cx:prompt`
+use `pick` and `prompt`. Style previews also appear in `layout`,
+`material` and `density`.
 
 ```text
 ready

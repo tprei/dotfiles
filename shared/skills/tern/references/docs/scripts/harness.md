@@ -11,15 +11,22 @@ cannot receive from the operating system.
 | --- | --- |
 | `size <W> <H> [scale]` | Sets the viewport in CSS pixels; optionally sets headless device scale. |
 | `wait <MS>` | Lets time pass, in milliseconds. |
-| `freeze-anims` | Stops the document timeline, including timers. |
+| `freeze-anims` | Stops the document timeline, including timers; animations sample every frame while it stands still. |
 | `thaw` | Resumes the stopped timeline. |
 | `motion-at <MS>` | Stops time and seeks every running animation to that many milliseconds into its own run. |
 | `shot <name>` | Writes a PNG and matching layout JSON. |
+| `record start <name> [fps N] [speed X]` | Starts filming the window into `<name>.mp4`. |
+| `record speed <X>` | Films at another pace from the next frame on. |
+| `record stop` | Finishes the video and reports its path, frame count, how many frames changed (`encoded`), length and size. |
 
 Omitting `scale` preserves the current scale. It must be positive; live
 windows ignore it. `size` settles the resize; the control command `resize`
 does not. `wait` advances simulated time headlessly and waits real time in a
-live window. It is not a wait for a shell, file or network result: use the
+live window. Headlessly, it also fires the timers of plugin host halves when
+simulated time reaches them. Each frame waits for those timers to run and
+for their output to reach the pane
+([debugging plugins](../guides/debugging.md#driving-a-window-from-a-script)).
+It is not a wait for a shell, file or network result: use the
 relevant family's wait command for those. Real-work waits described in the
 [overview](index.md#timing) fail after 20 seconds.
 
@@ -29,10 +36,40 @@ Frozen time does not fire end-of-motion timers. `shot` names may contain only
 ASCII letters, digits, `_`, `.` and `-`, and must not be empty. Captures go to
 the runner's output directory.
 
+`record` films headless runs (`shot`, `serve`) and needs `ffmpeg` on the
+`PATH`. It takes a frame every `X × 1000 / N` milliseconds of the script's
+time, so every `wait`, typed key, gesture and settle shows as it happened:
+`fps` defaults to 60 (a whole number up to 240) and `speed` to 1, real time.
+A higher speed makes a time-lapse (`speed 20` plays 20 seconds as one), a
+lower one slow motion (`speed 0.25`). Commands that wait for real work, such
+as `run` followed by `expect`, film it at its real pace. The video goes
+beside the shots, named like them (`-dark` in a dark run), and shows the
+focused text field's caret. A frame identical to the one before is not
+encoded again: the earlier one stays on screen, so a still window costs
+almost nothing and the `.mp4` has a variable frame rate. A script's end
+stops a recording still running.
+In `serve`, the quiet time between commands is left out. Resizing the window
+while recording fails the recording; one recording runs at a time.
+
+```text
+size 1280 800
+ready
+record start palette-demo
+palette theme
+wait 600
+key Escape
+wait 400
+record stop
+record start steps fps 30 speed 10
+run "for i in $(seq 1 20); do echo step $i; sleep 0.5; done"
+expect "step 20"
+record stop
+```
+
 State: `viewport` reports size and scale; `panes` reports terminal dimensions.
-`melt` reports a playing screen effect and its progress. There is no general
-animation-clock or screenshot field in `tern ctl state`; use `stats` for
-clock information and the capture's reply for its paths.
+`screen_effect` reports a playing screen effect and its progress. There is no
+general animation-clock or screenshot field in `tern ctl state`; use `stats`
+for clock information and the capture's reply for its paths.
 
 ## Pointer and scrolling
 
@@ -41,10 +78,10 @@ clock information and the capture's reply for its paths.
 | `move <X> <Y>` | Moves the pointer, including while a button is held. |
 | `down [X Y]` | Presses the primary button, optionally moving first. |
 | `up [X Y]` | Releases the primary button, optionally moving first. |
-| `click <X> <Y> [right] [ctrl] [meta] [alt] [shift]` | Clicks coordinates with an optional secondary button and modifiers. |
-| `click <selector> [right] [ctrl] [meta] [alt] [shift]` | Clicks the center of the first matching element. |
-| `dblclick <X> <Y> [right] [ctrl] [meta] [alt] [shift]` | Clicks twice, with the second press marked as a double-click. |
-| `dblclick <selector> [right] [ctrl] [meta] [alt] [shift]` | Double-clicks the first matching element. |
+| `click <X> <Y> [right\|middle] [ctrl] [meta] [alt] [shift]` | Clicks coordinates with an optional secondary or middle button and modifiers. A middle click that asks to paste the primary selection pastes it on Linux and from the session's own primary selection headless. |
+| `click <selector> [right\|middle] [ctrl] [meta] [alt] [shift]` | Clicks the center of the first matching element. |
+| `dblclick <X> <Y> [right\|middle] [ctrl] [meta] [alt] [shift]` | Clicks twice, with the second press marked as a double-click. |
+| `dblclick <selector> [right\|middle] [ctrl] [meta] [alt] [shift]` | Double-clicks the first matching element. |
 | `hover <selector>` | Moves to the center of the first matching element. |
 | `wheel <DX> <DY> [ctrl] [meta] [alt] [shift] [lines] [phase <phase>] [momentum <phase>]` | Scrolls at the current pointer. |
 
@@ -103,6 +140,7 @@ key-window-focus field.
 | `touch down\|up <ID> <X> <Y>` | Places or lifts a touch-screen finger. |
 | `touch move <ID> <X> <Y> [steps N]` | Moves a held finger over interpolated steps. |
 | `touch cancel <ID>` | Cancels a held finger. |
+| `touch tap <ID> <X> <Y> [taps N]` | Taps `N` times in quick succession, each press counting its taps (`taps 2`: a double tap). |
 
 Pinch scale must be positive. Pinch and rotation default to eight changed
 steps; touch moves default to one. `N` must be a whole number from 1 through
@@ -120,7 +158,9 @@ as click selectors, but take no button or modifier options.
 Touch IDs are whole numbers from 0 through 4294967295. The first finger down
 is the primary pointer. Reusing a held ID for `down`, or moving, lifting or
 canceling an ID that is not down, fails. A long press is a `touch down`,
-`wait 600`, then `touch up`.
+`wait 600`, then `touch up`. Two `touch down`/`up` pairs are two single
+taps; a double tap is `touch tap` with `taps 2`, whose second press carries
+a tap count of 2 as a finger's does.
 
 State: effects depend on the receiving surface (`panes`, `pane_drag`,
 `file_blocks`, for example). There are no gesture-progress or touch-ID fields.
@@ -162,8 +202,7 @@ shot file-drop-split
 | Command | Does |
 | --- | --- |
 | `appearance light\|dark` | Changes the simulated system appearance. |
-| `reduce-motion on\|off` | Makes animations and transitions jump to their end. |
-| `reduce-transparency on\|off` | Changes the session's Reduce Transparency preference. |
+| `battery on\|off` | The machine runs on battery (off by default): endless animations sample at half rate (motion 30 Hz, repaint-only 15 Hz; otherwise 60 / 30 Hz, as in a window). Live, it overrides the system's power state for the target window until it closes. |
 | `increase-contrast on\|off` | Changes the session's Increase Contrast preference. |
 | `differentiate-without-color on\|off` | Changes the session's Differentiate Without Color preference. |
 
@@ -220,17 +259,32 @@ in Tern's app state.
 | `open-url <URL>` | Sends the system's request to open a URL. |
 | `second-instance [arg...]` | Delivers arguments from a second launch. |
 | `power suspend\|resume\|lock\|unlock` | Sends a power or session-change event. |
+| `app-phase active\|inactive\|background` | Sends a phone app's lifecycle phase (active, interrupted, off screen). |
+| `push-token <TOKEN>` | Answers the app's push registration with a device token; said again, the system replaced the token. |
+| `push-token fail <reason>` | Refuses the app's push registration with a reason. |
+| `live-activity-token [ID] <TOKEN>\|none` | Gives the app the push token of its live activity `ID` (without `ID`: the token that starts one by push); `none` takes it away. |
+| `live-activity-answer <ID> <ASK> <ANSWER>` | Presses a button on live activity `ID`: the answer (`allow-once`, `allow-session`, `deny`) to question `ASK`. |
 | `share-finish [service\|cancel]` | Completes or cancels a shown share UI. |
 
 `dialog`, `haptic-reply` and `share-finish` are headless-only. A live window
 requires its native dialog, haptic backend or share UI instead. These
 commands answer already-pending requests; they do not wait for one to appear.
+Headless, `push-token` fails until the app registered for push (`system`
+shows `push.registering`, and under `push.keys` the grants it set keys for).
+The two `live-activity` commands need no shown activity: the system hands a
+token or a button press to an app it launched for it too. `system` lists the
+activities the app showed and has not ended under `liveActivities.shown`,
+each with its state, and whether the system has them under
+`liveActivities.available` (always true headless).
 Without `ID`, dialog and haptic replies answer the oldest pending request.
 Get IDs and pending requests from `system`. Dialog button indices start at
 zero. An absent request, wrong answer kind, unavailable button or too many
 paths for a single-file picker fails. Saving a pending file-save request
 writes the file. A haptic `submitted` reply acknowledges submission, not
-physical delivery; only `failed` takes a message.
+physical delivery; only `failed` takes a message. Pending haptics and their
+`system` log entries name the feedback: `selection`, `impact-light`,
+`impact-medium`, `impact-heavy`, `impact-soft`, `impact-rigid`, `success`,
+`warning` or `error`.
 
 Notification clicks fail for unknown notifications or actions. Global
 shortcuts use accelerator syntax such as `CmdOrCtrl+Shift+K` and fail unless
@@ -256,6 +310,10 @@ App effects appear in the appropriate fields, such as `file_blocks` and
 | `webview <selector> history <true\|false> <true\|false>` | Reports whether back and forward history exist. |
 | `webview <selector> focus on\|off` | Reports page keyboard focus. |
 | `webview <selector> new-window <URL>` | Reports a page's request for a new window. |
+| `webview <selector> inspector-page <URL>` | Reports a page's Web Inspector served as a page at this address. |
+| `webview <selector> inspector-unavailable <message>` | Reports where a page's Web Inspector is instead of opening, for the user. |
+| `webview <selector> security-key` | Reports that a page's security key or passkey (WebAuthn) request was refused by the engine. |
+| `webview <selector> media-blocked <hint>` | Reports that a page's audio or video cannot load in the engine, with what the user can do about it. |
 | `spelling [WORD[=GUESS,...]...]` | Marks exactly these words as misspelled, with optional replacement suggestions. |
 | `spelling off` | Turns spell checking off. |
 

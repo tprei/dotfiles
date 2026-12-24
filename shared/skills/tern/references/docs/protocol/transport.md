@@ -34,7 +34,7 @@ The parameters Tern reads:
 | Parameter | On | Meaning |
 | --- | --- | --- |
 | `c`, `m` | any verb | [Chunking](#chunking) |
-| `id`, `mime` | `b` | The blob's SHA-256 and MIME type ([Blobs](#blobs)) |
+| `mime` | `b` | The blob's MIME type ([Blobs](#blobs)) |
 | `key`, `buf`, `seeded` | `o` | Reserved for the snapshots Tern's session daemon replays, and read only there: on a program's `o` they are ignored. |
 
 | Verb | Direction | Meaning |
@@ -43,8 +43,8 @@ The parameters Tern reads:
 | `o` | program → terminal | Open a surface ([Surfaces](surfaces.md)) |
 | `f` | program → terminal | A frame: an atomic batch of document ops ([Documents and Frames](documents.md)) |
 | `b` | program → terminal | A blob (below) |
-| `t` | program → terminal | The program palette ([Palette, Stylesheets and Icons](theme.md#program-palette)) |
-| `s` | program → terminal | A stylesheet ([Palette, Stylesheets and Icons](theme.md#stylesheets)) |
+| `t` | program → terminal | Obsolete; ignored ([Stylesheets and Icons](theme.md)) |
+| `s` | program → terminal | A stylesheet ([Stylesheets and Icons](theme.md#stylesheets)) |
 | `x` | program → terminal | Close a surface ([Surfaces](surfaces.md)) |
 | `r` | terminal → program | The reply to a `q` |
 | `e` | terminal → program | An event ([Input and Events](input.md)) |
@@ -70,8 +70,7 @@ carrying `c=<chunk-id>` (a token you choose) and, on every chunk except the
 last, `m=1`. Tern joins the bodies byte by byte before parsing, so a split
 may fall inside a UTF-8 character, but not where the next chunk's body would
 start with a parameter-shaped segment (below). The joined message keeps the
-first chunk's other parameters (a blob's `id` and `mime`); later chunks' are
-ignored:
+first chunk's other parameters (a blob's `mime`); later chunks' are ignored:
 
 ```text
 ESC _ tsp;f;c=k7;m=1;{"sf":"s1","s":9,"ops":[["text","log","append","…first 65 000 bytes… ESC \
@@ -82,9 +81,18 @@ Tern joins one sequence at a time, so send a message's chunks back to back.
 A sequence is dropped with an `error` event
 (`{"ev":"error","msg":"chunked f message c=k7 dropped: interrupted"}`) when
 any TSP message other than its next chunk arrives (no `c`, another `c`, or
-another verb), after 1 s without a chunk (`timed out`), or once the joined
-body would pass 24 MiB (`over 25165824 bytes`). RIS drops it silently. A
-message that interrupts a sequence is still handled on its own.
+another verb), or once the joined body would pass its limit: 400 000 000
+bytes for a frame, 24 MiB for any other message (`over 25165824 bytes`). The
+rest of a sequence dropped for its size is skipped up to its last chunk. RIS
+and the program ending (it exits, or the shell prompt returns) drop it
+silently. There is no idle timeout: a sequence waits for its next chunk
+however long that takes. A message that interrupts a sequence is still
+handled on its own.
+
+Don't split a frame to fit: its limit is far past the pane's retention
+budget, which trims a document grown beyond it
+([Retention](operations.md#retention)), so a frame restoring a long
+transcript goes whole.
 
 Every chunk is parsed for parameters like any message, so a chunk's body
 must not itself start with a parameter-shaped segment: a JSON chunk that
@@ -104,20 +112,39 @@ that size, but keep each chunk within `apc`.
 `b` sends binary data, an image an `image` node shows, once:
 
 ```text
-ESC _ tsp;b;id=<sha256 hex>;mime=image/png;<base64> ESC \
+ESC _ tsp;b;mime=image/png;<base64> ESC \
 ```
 
-- The body is standard base64 (`+/`, `=` padding, no line breaks).
-- `id` is the hex SHA-256 of the decoded bytes (64 digits; nodes name the
-  blob by its lowercase form). Tern rejects, with an `error` event, a blob
-  without a valid `id`, with bad base64, or whose bytes don't match `id`.
-  `mime` is optional.
-- A blob is at most 16 MiB decoded, and chunks like any message (`id` and
-  `mime` on the first chunk).
+- The body is standard base64 (`+/`, `=` padding, no line breaks). Tern
+  rejects bad base64 with an `error` event.
+- A blob's id is the lowercase hex SHA-256 of its decoded bytes (64 digits).
+  It isn't sent: Tern hashes what arrives, and you hash the bytes yourself to
+  name the blob in an `image` node or the `blobs` query. Tern ignores an `id`
+  parameter.
+- `mime` is optional.
+- A blob is at most 16 MiB decoded, and chunks like any message (`mime` on
+  the first chunk).
 - Blobs are content-addressed, shared by the pane's surfaces, and kept on
-  disk by Tern, so a restored screen shows its images without a resend. Ask
-  which you still need to send with the `blobs` query
-  ([Handshake](handshake.md#other-queries)).
+  disk by Tern, so a restored screen shows its images without a resend, and
+  an `image` node naming a blob this pane never received draws it from the
+  disk copy when another pane sent it. Ask which you still need to send with
+  the `blobs` query ([Handshake](handshake.md#other-queries)).
+
+### Through Tern's blob cache
+
+A program on the machine that keeps Tern's blob cache finds the cache's
+folder in `TERN_BLOB_DIR`: Tern sets it for every pane it starts, and ssh
+doesn't pass it on. Instead of sending a blob's bytes through the pty:
+
+1. Write them to `$TERN_BLOB_DIR/<id>`, the id being the blob's lowercase hex
+   SHA-256: write `<id>.tmp<pid>` in that folder, then rename it, so Tern
+   never reads a partial file. Skip this when `<id>` is there already.
+2. Ask the `blobs` query for the id. Tern reads the file, checks that its
+   bytes hash to its name and lists the id in `have`; it tells the image
+   type from the bytes.
+3. Send every id missing from `have` with `b` as usual.
+
+You may send the frame that shows the image before the reply comes.
 
 ## Windows
 

@@ -12,9 +12,14 @@
   every frame; a slow one, a busy daemon or ssh latency sees fewer, larger
   frames, and the pty never floods. Credits replace render timers and update
   coalescing.
-- **Who acks.** The window that draws the surface sends the `ack`. While no
-  window shows the pane (a detached session), none arrive: hold your pending
-  ops, and the window that attaches draws the current document and acks it.
+- **Who acks.** The window that draws the surface sends the `ack`. A window
+  that has the pane but draws nothing of it (the pane in another tab, the
+  window covered, minimized or on another Space) acks each frame as it
+  applies it, so your credits keep coming back; once no window shows the
+  pane, a `visible` event says so: pause expensive work until the next one
+  says it shows again. While no window has the pane (a detached session),
+  none arrive: hold your pending ops, and the window that attaches draws
+  the current document and acks it.
   A surface opened with `listen:false` gets no acks, so it sends without
   credits.
 - **Streaming.** Stream text as `text append` ops on an `md`, `ansi` or other
@@ -37,7 +42,7 @@ A surface's anchor is one grid row, so the scrollback's length alone can't
 bound it. Tern gives each pane a surface budget: 64 MiB of document state by
 default, an estimate of each node's id and props plus a fixed per-node
 overhead, summed over every surface and command block of the pane. Each
-frame, palette, stylesheet or close that leaves the pane over budget evicts,
+frame, stylesheet or close that leaves the pane over budget evicts,
 in this order:
 
 1. Closed surfaces and finished command blocks, whole, oldest first.
@@ -64,7 +69,7 @@ applies without laying out anything between it and the viewport.
 - A window attaching to a running pane gets a snapshot that replays, through
   the normal parser, a `hello` with your program's `app` and `features`, then
   each surface (closed ones first) as a synthetic `o` (with its mode,
-  `listen`, `title` and `role`), its palette (`t`) and stylesheets (`s`), and
+  `listen`, `closable`, `title` and `role`), its stylesheets (`s`), and
   one frame with your last `s` adding the whole document followed by
   `settle`s for settled nodes, the focus and `suspend` when suspended. Closed
   surfaces get their `x` (`keep:true`) after it. Every age Tern clocks
@@ -80,7 +85,8 @@ applies without laying out anything between it and the viewport.
   surfaces don't come back.
 - Blobs are kept on disk by their SHA-256 (Tern's cache folder, `blobs/`), so
   a snapshot or a restored pane shows its images without your program
-  resending them.
+  resending them, and the `blobs` query finds them there for a program that
+  restarts.
 - View-only state (folds, control flips, scroll positions) is the window's and
   isn't in a snapshot. Mirror what matters into your props.
 
@@ -88,7 +94,7 @@ applies without laying out anything between it and the viewport.
 
 - **Recording.** Log every TSP message you write and read, with a timestamp,
   as JSONL lines `{"t":ms,"dir":"out"|"in","verb":"f","params":{…},"body":{…}}`
-  (omp writes this with `PI_TUI_TSP_RECORD=<file>`).
+  (`tools/tern/record-omp.ts` records omp's from its terminal output).
 - **Replaying.** Tern's scenario command
   `surface-play "<file.jsonl>" [from <frame>] [until <frame>] [paced [<times>]]`
   feeds a recording's `out` messages (`o`, `t`, `s`, `f`, `x`, `b`) into the
@@ -137,5 +143,5 @@ applies without laying out anything between it and the viewport.
 | Depth | 64 levels |
 | Stylesheets per surface | 256 KiB of CSS, all sheets together (a sheet past it is rejected whole) |
 | One APC string | 262 144 bytes; Tern abandons a longer one silently. Chunk bodies at the `hello`'s `apc` (65 536) |
-| One chunked message | 24 MiB joined; a sequence idle for 1 s or interrupted by another TSP message is dropped with `error` |
+| One chunked message | 400 000 000 bytes joined for a frame, 24 MiB for anything else; a sequence interrupted by another TSP message or passing its limit is dropped with `error`, one cut off by RIS or the program ending silently; there is no idle timeout |
 | Surface state per pane | 64 MiB by default ([Retention](#retention)) |

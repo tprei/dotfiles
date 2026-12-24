@@ -5,7 +5,7 @@ halves: a host-side lens that turns `seq` output into a summary and a
 sparkline, and a window-side palette command that shows a toast. Along the
 way it sets up type checking, reloading and the places errors show up.
 
-You need Tern with its shell integration active in your panes (the default)
+You need Tern with its [shell integration](shell.md) active in your panes (the default)
 and, for type checking, [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp).
 
 ## Create the package
@@ -222,7 +222,8 @@ named after the plugin; choosing it shows a toast "Hello from First" with
 | A handler raises or runs over budget | A toast "Plugin First: seq.view failed" (the hook name varies) with the error's first line, and a log line `plugin handler failed` |
 
 A failing handler loses only that call; the plugin keeps running. A handler
-over its budget stays disabled until the next reload.
+over its budget pauses: its hook is skipped for 5 s, longer if it keeps
+tripping.
 
 `print` and `tern.log` write to Tern's log under the target `tern::plugin`,
 which the default log filter drops. Start Tern (or the daemon) with

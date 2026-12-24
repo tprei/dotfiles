@@ -58,7 +58,9 @@ serves both entries.
 | --- | --- | --- | --- |
 | `tern.context`, `tern.plugin`, `tern.runtime` | yes | yes | [Shared](api-shared.md#identity) |
 | `tern.log`, `tern.json`, `tern.now`, `tern.getenv`, `tern.timer` | yes | yes | [Shared](api-shared.md) |
+| `tern.base64`, `tern.sha256` | yes | yes | [Shared](api-shared.md#binary-data) |
 | `tern.kv`, `tern.fs`, `tern.process` | yes | yes | [Shared](api-shared.md#storage) |
+| `tern.secrets` | no | yes | [Window](api-window.md#ternsecrets) |
 | `tern.fetch` | yes | yes | [Shared](api-shared.md#network) |
 | `tern.ui`, `tern.parse` | yes | yes | [UI Builders](ui.md) |
 | `tern.block.define` | yes | no | [Host](api-host.md#ternblockdefine) |
@@ -68,7 +70,10 @@ serves both entries.
 | `tern.command`, `tern.bind`, `tern.override` | no | yes | [Window](api-window.md) |
 | `tern.route.open`, `tern.route.link` | no | yes | [Window](api-window.md#ternrouteopen) |
 | `tern.chrome.tab_title`, `window_title`, `status` | no | yes | [Window](api-window.md#chrome-formatters) |
-| `tern.chrome.refresh` | no | yes | [Window](api-window.md#ternchromerefresh) |
+| `tern.chrome.refresh` | host widgets | yes | [Host](api-host.md#ternchromerefresh), [Window](api-window.md#ternchromerefresh) |
+| `tern.chrome.program_icon` | no | yes | [Window](api-window.md#ternchromeprogram_icon) |
+| `tern.chrome.widget` | yes | yes | [Host](api-host.md#ternchromewidget), [Window](api-window.md#ternchromewidget) |
+| `tern.files.button` | no | yes | [Window](api-window.md#ternfilesbutton) |
 | `tern.css` | no | yes | [Window](api-window.md#terncss) |
 
 `tern.on` exists in both contexts with different event sets; an event name
@@ -80,7 +85,7 @@ The handler context `cx` differs by what called the handler:
 | --- | --- | --- | --- |
 | Effect cx | Lens `open` and `event`, host event handlers | `toast`, `open`, `copy` | [Host](api-host.md#effect-cx) |
 | Block cx | Every block handler | Effect cx plus `pane`, `cwd`, `cols`, `rows`, `render`, `save`, `exit`, `frame`, `blob` | [Host](api-host.md#block-cx) |
-| Window cx | Commands, binds, overrides, routes, window events, window timers, process and fetch callbacks | `session`, `layout`, `run`, `open`, `new_block`, `command`, `toast`, `copy` | [Window](api-window.md#window-cx) |
+| Window cx | Commands, binds, overrides, routes, Files pane buttons, window events, window timers, process and fetch callbacks | `session`, `layout`, `run`, `open`, `new_block`, `command`, `toast`, `copy` | [Window](api-window.md#window-cx) |
 
 Chrome formatters receive no `cx`. Host timer, process and fetch callbacks
 receive none either.
