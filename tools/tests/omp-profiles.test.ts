@@ -43,7 +43,7 @@ describe.each(Object.entries(PROFILES))("%s profile", (_profile, dir) => {
 
 	test("compacts a long chat before omp's 690k default", () => {
 		expect(config.compaction.enabled ?? true).toBe(true);
-		expect(config.compaction.thresholdTokens).toBe(300_000);
+		expect(config.compaction.thresholdTokens).toBe(400_000);
 		expect(config.compaction.modelThresholds ?? {}, "a per-model entry replaces the shared limit").toEqual({});
 	});
 

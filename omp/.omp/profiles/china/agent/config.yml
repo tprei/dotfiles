@@ -45,7 +45,7 @@ dev:
 checkpoint:
   enabled: true
 compaction:
-  thresholdTokens: 300000
+  thresholdTokens: 400000
 tui:
   reactions: false
 retry:
