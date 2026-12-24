@@ -30,7 +30,7 @@ One `enemy` per slice, in parallel. Each prompt:
 - asks for every bug it can support with `file:line`, a snippet, the triggering scenario, and a severity; finding none is a valid result
 - forbids code changes
 
-Wait for completions instead of polling; in omp, spawn the round with `wake: "all"`.
+Wait for completions instead of polling.
 
 ## 4. Confirm
 
