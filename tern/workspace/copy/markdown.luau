@@ -1,16 +1,20 @@
 --!strict
-local doc = require("./doc")
 
-export type Span = { from: number, to: number }
-export type Drawing = { from: number, lines: number }
+export type Piece = { raw: number, text: string, class: string }
+type Span = { from: number, to: number }
+type Cut = { from: number, to: number, on: string?, off: string? }
+type Opener = { mark: string, at: number, left: number }
 
-local LEADS = { "^%s+", "^[-+*]%s+", "^>%s*", "^#+%s+", "^%d+[.)]%s+", "^%[[ xX]%]%s+", "^|%s*" }
-local MARKS = { "%*+", "~~", "__" }
-local LINE_PX = 16.5
-local FRAME_PX = 41
-local MAX_WIDTH_PX = 1000
+local LEADS = { "^%s+", "^[-+*]%s+", "^>%s*", "^%d+[.)]%s+", "^%[[ xX]%]%s+" }
+local STYLES = { "b", "i", "s", "c", "a" }
+local WORD = "[%w\128-\255]"
 
-local markdown = {}
+local markdown = { DRAWING = "Drawing" }
+
+function markdown.drawing(line: string): boolean
+	local kind = string.match(line, "^%s*```+%s*(%a+)%s*$") or string.match(line, "^%s*~~~+%s*(%a+)%s*$")
+	return kind == "svg" or kind == "mermaid"
+end
 
 function markdown.fence(line: string): boolean
 	return string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil
@@ -18,23 +22,6 @@ end
 
 function markdown.rule(line: string): boolean
 	return string.find(line, "^[%s|:=%-]+$") ~= nil
-end
-
-function markdown.drawings(text: string): { Drawing }
-	local out: { Drawing } = {}
-	local from = string.find(text, "```svg", 1, true)
-	while from ~= nil do
-		local stop = string.find(text, "\n```", from, true) or #text
-		local box = string.match(string.sub(text, from, stop), "viewBox=[\"']([^\"']+)")
-		local width, height = string.match(box or "", "^%s*%S+[%s,]+%S+[%s,]+([%d.]+)[%s,]+([%d.]+)")
-		local wide, tall = tonumber(width), tonumber(height)
-		if wide and tall and wide > 0 then
-			local shown = tall * math.min(1, MAX_WIDTH_PX / wide)
-			out[#out + 1] = { from = from - 1, lines = (shown + FRAME_PX) / LINE_PX }
-		end
-		from = string.find(text, "```svg", stop, true)
-	end
-	return out
 end
 
 local function lead(line: string): number
@@ -53,25 +40,85 @@ local function lead(line: string): number
 	return at - 1
 end
 
-local function sweep(out: { Span }, line: string, from: number, to: number, pattern: string)
+local function style_of(mark: string, size: number): string
+	if mark == "~" then
+		return "s"
+	end
+	return if size > 1 then "b" else "i"
+end
+
+local function close_marks(out: { Cut }, open: { Opener }, mark: string, first: number, size: number): number
+	local used = 0
+	while used < size do
+		local at = #open
+		while at > 0 and open[at].mark ~= mark do
+			at -= 1
+		end
+		local held = open[at]
+		if held == nil then
+			break
+		end
+		local pair = math.min(held.left, size - used)
+		local style = style_of(mark, pair)
+		out[#out + 1] = { from = held.at + held.left - pair - 1, to = held.at + held.left - 1, on = style }
+		out[#out + 1] = { from = first + used - 1, to = first + used + pair - 1, off = style }
+		held.left -= pair
+		used += pair
+		for above = #open, if held.left > 0 then at + 1 else at, -1 do
+			table.remove(open, above)
+		end
+	end
+	return used
+end
+
+local function emphasis(out: { Cut }, line: string, from: number, codes: { Span })
+	local open: { Opener } = {}
+	local code = 1
 	local at = from
-	while at <= to do
-		local first, last = string.find(line, pattern, at)
-		if first == nil or last == nil or last > to then
+	while true do
+		local first = string.find(line, "[*_~\\]", at)
+		if first == nil then
 			return
 		end
-		out[#out + 1] = { from = first - 1, to = last }
-		at = last + 1
+		while codes[code] ~= nil and codes[code].to < first do
+			code += 1
+		end
+		local mark = string.sub(line, first, first)
+		if codes[code] ~= nil and first > codes[code].from then
+			at = codes[code].to + 1
+		elseif mark == "\\" then
+			if string.find(line, "^%p", first + 1) then
+				out[#out + 1] = { from = first - 1, to = first }
+				at = first + 2
+			else
+				at = first + 1
+			end
+		else
+			local last = first
+			while string.sub(line, last + 1, last + 1) == mark do
+				last += 1
+			end
+			local before = string.sub(line, first - 1, first - 1)
+			local after = string.sub(line, last + 1, last + 1)
+			local word_before = string.find(before, WORD) ~= nil
+			local word_after = string.find(after, WORD) ~= nil
+			local opens = after ~= "" and string.find(after, "%s") == nil and (word_after or not word_before)
+			local closes = first > 1 and string.find(before, "%s") == nil and (word_before or not word_after)
+			if mark == "_" then
+				opens = opens and not word_before
+				closes = closes and not word_after
+			end
+			local size = last - first + 1
+			local used = if closes then close_marks(out, open, mark, first, size) else 0
+			if opens and used < size then
+				open[#open + 1] = { mark = mark, at = first + used, left = size - used }
+			end
+			at = last + 1
+		end
 	end
 end
 
-local function prose(out: { Span }, line: string, from: number, to: number, cells: boolean)
-	for _, pattern in MARKS do
-		sweep(out, line, from, to, pattern)
-	end
-	if cells then
-		sweep(out, line, from, to, "%s*|%s*")
-	end
+local function links(out: { Cut }, line: string, from: number, to: number)
 	local at = from
 	while at <= to do
 		local open = string.find(line, "!?%[[^%]]*%]%b()", at)
@@ -83,19 +130,15 @@ local function prose(out: { Span }, line: string, from: number, to: number, cell
 		if bracket == nil or close == nil or last == nil or last > to then
 			return
 		end
-		out[#out + 1] = { from = open - 1, to = bracket }
-		out[#out + 1] = { from = close - 1, to = last }
+		out[#out + 1] = { from = open - 1, to = bracket, on = "a" }
+		out[#out + 1] = { from = close - 1, to = last, off = "a" }
 		at = last + 1
 	end
 end
 
-function markdown.veiled(line: string): { Span }
-	local out: { Span } = {}
-	local start = lead(line)
-	if start > 0 then
-		out[1] = { from = 0, to = start }
-	end
-	local cells = string.find(line, "^%s*|") ~= nil
+local function cuts_of(line: string, start: number): { Cut }
+	local out: { Cut } = {}
+	local codes: { Span } = {}
 	local at = start + 1
 	while at <= #line do
 		local open, open_end = string.find(line, "`+", at)
@@ -104,77 +147,58 @@ function markdown.veiled(line: string): { Span }
 			close, close_end = string.find(line, string.sub(line, open, open_end), open_end + 1, true)
 		end
 		if open == nil or open_end == nil or close == nil or close_end == nil then
-			prose(out, line, at, #line, cells)
+			links(out, line, at, #line)
 			break
 		end
-		prose(out, line, at, open - 1, cells)
-		out[#out + 1] = { from = open - 1, to = open_end }
-		out[#out + 1] = { from = close - 1, to = close_end }
+		links(out, line, at, open - 1)
+		out[#out + 1] = { from = open - 1, to = open_end, on = "c" }
+		out[#out + 1] = { from = close - 1, to = close_end, off = "c" }
+		codes[#codes + 1] = { from = open - 1, to = close_end }
 		at = close_end + 1
 	end
-	local trail = string.find(line, "%s+$")
-	if trail then
-		out[#out + 1] = { from = trail - 1, to = #line }
-	end
+	emphasis(out, line, start + 1, codes)
+	table.sort(out, function(a: Cut, b: Cut): boolean
+		return a.from < b.from
+	end)
 	return out
 end
 
-function markdown.drawn(line: string, spans: { Span }): doc.Drawn
-	if #spans == 0 then
-		return { text = line, folded = string.lower(line), cuts = { { at = 0, col = 0 } } }
-	end
-	table.sort(spans, function(a: Span, b: Span): boolean
-		return a.from < b.from
-	end)
-	local parts: { string } = {}
-	local cuts: { { at: number, col: number } } = {}
-	local size = 0
-	local col = 0
-	local function keep(to: number)
-		if to > col then
-			parts[#parts + 1] = string.sub(line, col + 1, to)
-			cuts[#cuts + 1] = { at = size, col = col }
-			size += to - col
+local function class_of(on: { [string]: boolean }): string
+	local names: { string } = {}
+	for _, style in STYLES do
+		if on[style] then
+			names[#names + 1] = style
 		end
 	end
-	for _, span in spans do
-		keep(span.from)
-		col = math.max(col, span.to)
-	end
-	keep(#line)
-	if #cuts == 0 then
-		cuts[1] = { at = 0, col = 0 }
-	end
-	local text = table.concat(parts)
-	return { text = text, folded = string.lower(text), cuts = cuts }
+	return table.concat(names, " ")
 end
 
-function markdown.over(spans: { Span }, col: number): Span?
-	for _, span in spans do
-		if col >= span.from and col < span.to then
-			return span
+function markdown.pieces(line: string): ({ Piece }, boolean)
+	local out: { Piece } = {}
+	local start = lead(line)
+	if start > 0 then
+		out[1] = { raw = 0, text = string.sub(line, 1, start), class = "q" }
+	end
+	local _, marks = string.find(line, "^#+%s+", start + 1)
+	local at = marks or start
+	local on: { [string]: boolean } = {}
+	local function put(to: number)
+		if to > at then
+			out[#out + 1] = { raw = at, text = string.sub(line, at + 1, to), class = class_of(on) }
+			at = to
 		end
 	end
-	return nil
-end
-
-function markdown.land(spans: { Span }, line: string, col: number): number?
-	local at = col
-	local span = markdown.over(spans, at)
-	while span ~= nil do
-		at = span.to
-		span = markdown.over(spans, at)
+	for _, cut in cuts_of(line, at) do
+		put(cut.from)
+		at = math.max(at, cut.to)
+		if cut.on then
+			on[cut.on] = true
+		elseif cut.off then
+			on[cut.off] = nil
+		end
 	end
-	if at < #line then
-		return at
-	end
-	at = col
-	span = markdown.over(spans, at)
-	while span ~= nil do
-		at = span.from - 1
-		span = markdown.over(spans, at)
-	end
-	return if at >= 0 and at < #line then at else nil
+	put(#line)
+	return out, marks ~= nil
 end
 
 return markdown

@@ -9,6 +9,8 @@ export type Segment = { row: number, col: number, byte: number, stop: number, wi
 export type Found = { segments: { Segment }, starts: boolean }
 type Anchor = { id: string, spans: { { row: number, from: number, to: number } } }
 type Run = { at: number, row: number, byte: number, size: number }
+type Index = { hay: string, runs: { Run } }
+type Memo = { squeezed: { [number]: string }, whole: Index? }
 
 local NOTE_PREFIX = "c-"
 local NOTE_TITLE_CHARS = 200
@@ -61,7 +63,7 @@ local function partial(hay: string, needle: string): (number?, number?, boolean)
 		return nil, nil, false
 	end
 	local head = string.sub(needle, 1, PARTIAL_BYTES)
-	local at = string.find(hay, head, 1, true)
+	local at = string.find(hay, head, math.max(1, #hay - #needle + 2), true)
 	while at ~= nil do
 		if string.sub(hay, at) == string.sub(needle, 1, #hay - at + 1) then
 			return at, #hay, true
@@ -116,22 +118,7 @@ local function block(rows: { string }, around: string, memo: { [number]: string 
 	return nil, nil
 end
 
-function marks.find(rows: { string }, quote: string, around: string?, memo: { [number]: string }?): Found?
-	local needle = squeeze(quote)
-	if needle == "" then
-		return nil
-	end
-	local top, bottom = 1, #rows
-	local exact = false
-	if around ~= nil then
-		local first, last = block(rows, around, memo or {})
-		if first and last then
-			top, bottom = first, last
-			exact = true
-		elseif #needle < PARTIAL_BYTES then
-			return nil
-		end
-	end
+local function index_of(rows: { string }, top: number, bottom: number): Index
 	local words: { string } = {}
 	local runs: { Run } = {}
 	local total = 0
@@ -145,7 +132,30 @@ function marks.find(rows: { string }, quote: string, around: string?, memo: { [n
 			at, stop = string.find(line, "%S+", stop + 1)
 		end
 	end
-	local hay = table.concat(words)
+	return { hay = table.concat(words), runs = runs }
+end
+
+function marks.find(rows: { string }, quote: string, around: string?, memo: Memo?): Found?
+	local needle = squeeze(quote)
+	if needle == "" then
+		return nil
+	end
+	local held: Memo = memo or { squeezed = {}, whole = nil }
+	local index: Index? = nil
+	if around ~= nil then
+		local top, bottom = block(rows, around, held.squeezed)
+		if top and bottom then
+			index = index_of(rows, top, bottom)
+		elseif #needle < PARTIAL_BYTES then
+			return nil
+		end
+	end
+	local exact = index ~= nil
+	local near: Index = index or held.whole or index_of(rows, 1, #rows)
+	if not exact then
+		held.whole = near
+	end
+	local hay = near.hay
 	local first = if exact then string.find(hay, needle, 1, true) else last_of(hay, needle)
 	local last: number? = if first then first + #needle - 1 else nil
 	local starts = true
@@ -167,8 +177,10 @@ function marks.find(rows: { string }, quote: string, around: string?, memo: { [n
 			segments[#segments + 1] = { row = row, col = col, byte = from - 1, stop = to, width = cells_wide }
 		end
 	end
-	for _, run in runs do
-		if run.at + run.size > first and run.at <= last then
+	for _, run in near.runs do
+		if run.at > last then
+			break
+		elseif run.at + run.size > first then
 			local begin = run.byte + math.max(0, first - run.at)
 			local finish = run.byte + math.min(run.size, last - run.at + 1) - 1
 			if run.row ~= row then
@@ -188,7 +200,7 @@ end
 
 function marks.anchors(comments: { store.Comment }, pane: number, rows: { string }): { Anchor }
 	local out: { Anchor } = {}
-	local memo: { [number]: string } = {}
+	local memo: Memo = { squeezed = {}, whole = nil }
 	for _, comment in comments do
 		if comment.origin == pane and comment.ref == nil then
 			local found = marks.find(rows, comment.quote, comment.around, memo)

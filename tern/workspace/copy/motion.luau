@@ -5,6 +5,9 @@ type Doc = doc.Doc
 type Pos = doc.Pos
 export type Match = { row: number, col: number, to_row: number, to_col: number }
 
+local MAX_STEPS = 1000
+local ENDS = "[.!?][%)%]\"']*%s*$"
+local INSIDE = "[.!?][%)%]\"']*%s"
 local EMPTY = 0
 local SPACE = 1
 local WORD = 2
@@ -142,10 +145,6 @@ local function word_back(d: Doc, from: Pos, big: boolean): Pos
 	return at
 end
 
-local function boundary(d: Doc, row: number): boolean
-	return blank(d, row) or d.breaks[row] == true
-end
-
 local function paragraph(d: Doc, from: Pos, step: number): Pos
 	local row = from.row
 	local limit = if step > 0 then d.last else d.first
@@ -154,7 +153,7 @@ local function paragraph(d: Doc, from: Pos, step: number): Pos
 	end
 	while row ~= limit do
 		row += step
-		if boundary(d, row) then
+		if blank(d, row) then
 			return { row = row, col = 0 }
 		end
 	end
@@ -170,7 +169,7 @@ local function starts_sentence(d: Doc, pos: Pos): boolean
 		return false
 	end
 	local first = (string.find(line, "%S") or 1) - 1
-	if pos.col == first and (pos.row == d.first or boundary(d, pos.row) or blank(d, pos.row - 1)) then
+	if pos.col == first and (pos.row == d.first or blank(d, pos.row - 1)) then
 		return true
 	end
 	local prior = backward(d, pos)
@@ -193,12 +192,31 @@ local function starts_sentence(d: Doc, pos: Pos): boolean
 	return false
 end
 
-local function sentence(d: Doc, from: Pos, step: (Doc, Pos) -> Pos?): Pos
+local function may_start(d: Doc, row: number): boolean
+	return row == d.first
+		or blank(d, row)
+		or blank(d, row - 1)
+		or string.find(doc.line(d, row), INSIDE) ~= nil
+		or string.find(doc.line(d, row - 1), ENDS) ~= nil
+end
+
+local function sentence(d: Doc, from: Pos, way: number): Pos
+	local step: (Doc, Pos) -> Pos? = if way < 0 then backward else forward
+	local limit = if way < 0 then d.first else d.last
 	local at = from
 	while true do
 		local next = step(d, at)
 		if next == nil then
 			return on_char(d, at)
+		end
+		if next.row ~= at.row then
+			local row = next.row
+			while row ~= limit and not may_start(d, row) do
+				row += way
+			end
+			if row ~= next.row then
+				next = { row = row, col = if way < 0 then doc.last_col(doc.line(d, row)) else 0 }
+			end
 		end
 		at = next
 		if starts_sentence(d, at) then
@@ -275,7 +293,7 @@ function motion.move(d: Doc, at: Pos, want: number, key: string, count: number?)
 	end
 	local pos = at
 	local word = WORDS[string.lower(key)]
-	for _ = 1, times do
+	for _ = 1, math.min(times, MAX_STEPS) do
 		local previous = pos
 		if word then
 			pos = word(d, pos, key ~= string.lower(key))
@@ -288,9 +306,9 @@ function motion.move(d: Doc, at: Pos, want: number, key: string, count: number?)
 		elseif key == "}" then
 			pos = paragraph(d, pos, 1)
 		elseif key == "(" then
-			pos = sentence(d, pos, backward)
+			pos = sentence(d, pos, -1)
 		elseif key == ")" then
-			pos = sentence(d, pos, forward)
+			pos = sentence(d, pos, 1)
 		end
 		if pos.row == previous.row and pos.col == previous.col then
 			break
@@ -307,26 +325,28 @@ local function position(line: doc.Line, offset: number): (number, number)
 	return line.rows[at], offset - line.offsets[at]
 end
 
-local function source_col(drawn: doc.Drawn, offset: number): number
-	local at = #drawn.cuts
-	while at > 1 and drawn.cuts[at].at > offset do
-		at -= 1
+local function text_at(d: Doc, row: number, exact: boolean): (string, doc.Line?)
+	local held = if d.held then d.held[row] else nil
+	if held then
+		return if exact then held.text else held.lower, held.line
 	end
-	return drawn.cuts[at].col + offset - drawn.cuts[at].at
+	local line = if d.joins[row] ~= nil then doc.logical(d, row) else nil
+	local text = if line then line.text else doc.line(d, row)
+	return if exact then text else string.lower(text), line
+end
+
+local function count(text: string, query: string): number
+	local total = 0
+	local _, to = string.find(text, query, 1, true)
+	while to ~= nil do
+		total += 1
+		_, to = string.find(text, query, to + 1, true)
+	end
+	return total
 end
 
 local function scan(d: Doc, row: number, query: string, exact: boolean, out: { Match }): number
-	local joined = d.joins[row] ~= nil
-	local drawn = if d.drawn then d.drawn(row) else nil
-	local line = if joined then doc.logical(d, row) else nil
-	local text: string
-	if line then
-		text = if exact then line.text else string.lower(line.text)
-	elseif drawn then
-		text = if exact then drawn.text else drawn.folded
-	else
-		text = if exact then doc.line(d, row) else string.lower(doc.line(d, row))
-	end
+	local text, line = text_at(d, row, exact)
 	local from, to = string.find(text, query, 1, true)
 	while from ~= nil and to ~= nil do
 		local start_row, start_col = row, from - 1
@@ -334,8 +354,6 @@ local function scan(d: Doc, row: number, query: string, exact: boolean, out: { M
 		if line then
 			start_row, start_col = position(line, from - 1)
 			end_row, end_col = position(line, to - 1)
-		elseif drawn then
-			start_col, end_col = source_col(drawn, from - 1), source_col(drawn, to - 1)
 		end
 		out[#out + 1] = {
 			row = start_row,
@@ -429,17 +447,23 @@ function motion.tally(d: Doc, query: string, at: Pos): { at: number, total: numb
 	local total = 0
 	local exact = query ~= string.lower(query)
 	local found: { Match } = {}
+	local own = doc.line_start(d, math.clamp(at.row, d.first, d.last))
 	local row = d.first
 	while row <= d.last do
-		row = scan(d, row, query, exact, found)
-		if #found > 0 then
+		if row == own then
+			row = scan(d, row, query, exact, found)
 			for _, match in found do
 				if not doc.earlier(at, match) then
 					index += 1
 				end
 			end
 			total += #found
-			table.clear(found)
+		else
+			local text, line = text_at(d, row, exact)
+			local here = count(text, query)
+			index += if row < own then here else 0
+			total += here
+			row = if line then line.rows[#line.rows] + 1 else row + 1
 		end
 	end
 	return { at = index, total = total }

@@ -2,16 +2,15 @@
 local width = require("../terminal/width")
 
 export type Pos = { row: number, col: number }
-export type Drawn = { text: string, folded: string, cuts: { { at: number, col: number } } }
+export type Line = { text: string, rows: { number }, offsets: { number } }
+export type Held = { text: string, lower: string, stop: number, line: Line? }
 export type Doc = {
 	first: number,
 	last: number,
 	rows: { [number]: string },
 	joins: { [number]: string },
-	breaks: { [number]: boolean },
-	drawn: ((row: number) -> Drawn)?,
+	held: { [number]: Held }?,
 }
-export type Line = { text: string, rows: { number }, offsets: { number } }
 
 local doc = {}
 
@@ -20,7 +19,7 @@ function doc.new(rows: { string }): Doc
 	for at, row in rows do
 		held[at] = row
 	end
-	return { first = 1, last = #rows, rows = held, joins = {}, breaks = {}, drawn = nil }
+	return { first = 1, last = #rows, rows = held, joins = {}, held = nil }
 end
 
 function doc.line(d: Doc, row: number): string
@@ -150,6 +149,33 @@ function doc.logical(d: Doc, row: number): Line
 		at += 1
 	end
 	return { text = table.concat(parts), rows = rows, offsets = offsets }
+end
+
+function doc.hold(d: Doc, held: { [number]: Held }, from: number, to: number)
+	local row = from
+	while row <= to do
+		local line = if d.joins[row] ~= nil then doc.logical(d, row) else nil
+		local text = if line then line.text else doc.line(d, row)
+		local stop = if line then line.rows[#line.rows] else row
+		held[row] = { text = text, lower = string.lower(text), stop = stop, line = line }
+		row = stop + 1
+	end
+end
+
+export type Span = { row: number, from: number, to: number }
+
+function doc.cover(d: Doc, a: Pos, b: Pos, whole: boolean, low: number, high: number): { Span }
+	local first, last = doc.ordered(a, b)
+	local top = if whole then doc.line_start(d, first.row) else first.row
+	local bottom = if whole then doc.line_end(d, last.row) else last.row
+	local out: { Span } = {}
+	for row = math.max(top, low, d.first), math.min(bottom, high, d.last) do
+		local line = doc.line(d, row)
+		local from = if row == first.row and not whole then first.col else 0
+		local to = if row == last.row and not whole then doc.after(line, last.col) else #line
+		out[#out + 1] = { row = row, from = from, to = math.max(from + 1, to) }
+	end
+	return out
 end
 
 local function rtrim(text: string): string

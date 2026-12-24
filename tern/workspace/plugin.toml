@@ -15,6 +15,7 @@ styles = [
 	"agent/agent.css",
 	"comments/comments.css",
 	"copy/copy.css",
+	"copy/reader.css",
 	"extract/extract.css",
 	"extract/strip.css",
 ]
@@ -51,6 +52,10 @@ modules = ["panel/frame.luau", "panel/keys.luau", "comments/types.luau"]
 [ui.copy]
 entry = "copy/ui.luau"
 modules = ["panel/frame.luau", "panel/keys.luau", "copy/types.luau"]
+
+[ui.reader]
+entry = "copy/reader_ui.luau"
+modules = ["copy/types.luau"]
 
 [ui.extract]
 entry = "extract/ui.luau"

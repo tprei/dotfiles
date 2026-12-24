@@ -370,6 +370,8 @@ function compose_closed(replaced: boolean)
 		mark(next_cx)
 		if resume then
 			copy.resume(next_cx, kept)
+		else
+			copy.release(next_cx)
 		end
 	end)
 end
@@ -816,6 +818,9 @@ end
 copy.notes({
 	anchors = function(pane: number, rows: { string })
 		return marks.anchors(store.load(), pane, rows)
+	end,
+	written = function(cx: WindowCx, pane: number)
+		return store.for_target(cx, store.load(), store.target_of(cx, pane))
 	end,
 	count = pending_for,
 	hover = function(cx: WindowCx, pane: number?, id: string?)

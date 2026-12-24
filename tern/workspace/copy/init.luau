@@ -5,31 +5,38 @@ local types = require("./copy/types")
 local doc = require("./copy/doc")
 local motion = require("./copy/motion")
 local terminal = require("./copy/terminal")
-local chat = require("./copy/chat")
+local page = require("./copy/page")
+local peek = require("./copy/peek")
+local reader = require("./copy/reader")
 local hold = require("./copy/hold")
+local store = require("./comments/store")
 
 type Doc = doc.Doc
 type Pos = doc.Pos
+type Spot = page.Spot
 
 export type Picked = { pane: number, text: string, ranges: { NoteRange }?, rows: { string }? }
 export type Anchor = { id: string, spans: { { row: number, from: number, to: number } } }
 export type Notes = {
 	anchors: (pane: number, rows: { string }) -> { Anchor },
+	written: (cx: WindowCx, pane: number) -> { store.Comment },
 	count: (cx: WindowCx, pane: number) -> number,
 	hover: (cx: WindowCx, pane: number?, id: string?) -> (),
 	edit: (cx: WindowCx, id: string) -> (),
 	remove: (cx: WindowCx, id: string) -> (),
 	deliver: (cx: WindowCx, send: boolean) -> (),
 }
-type Anchored = { doc: Doc, first: number, last: number, list: { Anchor } }
+type Anchored = { doc: Doc, first: number, last: number, list: { Anchor }, written: { store.Comment } }
 type Opening = { pane: number, early: { string } }
-type Origin = { at: Pos, line: number?, want: number, top: number, place: chat.Place?, backward: boolean }
-type Hunt = { query: string, back: boolean }
+type Origin = { at: Pos, want: number, top: number, backward: boolean }
+type Carry = { at: Spot?, top: Spot?, anchor: Spot?, origin: Spot? }
+type Sheet = { page: page.Page, reader: reader.Reader, cols: number, rows: number, carry: Carry? }
+type Load = { at: number, run: (cx: WindowCx) -> () }
 
 type Session = {
 	pane: number,
 	term: terminal.Term?,
-	chat: chat.Chat?,
+	sheet: Sheet?,
 	at: Pos,
 	want: number,
 	anchor: Pos?,
@@ -41,10 +48,11 @@ type Session = {
 	query: string,
 	origin: Origin?,
 	submitted: boolean,
-	hunt: Hunt?,
 	hint: string,
 	match: { at: number, total: number }?,
-	loading: boolean,
+	loading: Load?,
+	queue: { string },
+	settling: boolean,
 	commenting: boolean,
 	anchored: Anchored?,
 	comments: number,
@@ -53,9 +61,16 @@ type Session = {
 }
 
 local POLL_MS = 150
+local SETTLE_MS = 16
 local MAX_MISSES = 2
 local MAX_COUNT = 9999
-local CHAT_STEP = 3
+local MAX_ROWS = 30000
+local MAX_COUNTED = 1000
+local MAX_RANGES = 16
+local NOTE_ROWS = 4
+local STALL_SECONDS = 1
+local LOAD_HINT = "Loading…"
+local SEARCH_FOCUS_MS = 250
 local ALIASES: { [string]: string } = {
 	left = "h",
 	right = "l",
@@ -95,7 +110,9 @@ local MOTIONS: { [string]: boolean } = {
 	[")"] = true,
 }
 local BACKWARD: { [string]: boolean } = { h = true, k = true, b = true, B = true, ["{"] = true, ["("] = true }
-local LEFTWARD: { [string]: boolean } = { h = true, b = true, B = true }
+local FAR: { [string]: boolean } = { ["{"] = true, ["("] = true }
+local FORWARD: { [string]: boolean } =
+	{ j = true, w = true, W = true, e = true, E = true, ["}"] = true, [")"] = true }
 
 local copy = {}
 
@@ -107,6 +124,8 @@ local notes: Notes? = nil
 local handle: (ev: panel.Event, cx: WindowCx) -> ()
 local pressed: hold.Press
 local closed: (cx: WindowCx?) -> ()
+local check: (cx: WindowCx, s: Session) -> ()
+local command: (cx: WindowCx, s: Session, key: string) -> ()
 local LOADING: types.Body = {
 	mode = "normal",
 	count = "",
@@ -139,16 +158,21 @@ local function document(s: Session): Doc
 	if t then
 		return t.doc
 	end
-	return (s.chat :: chat.Chat).doc
+	return (s.sheet :: Sheet).page.doc
+end
+
+local function height_of(s: Session): number
+	local t = s.term
+	return if t then t.height else (s.sheet :: Sheet).page.height
 end
 
 local function selection_text(s: Session): string
 	local anchor = s.anchor
 	local from = anchor or s.at
 	local linewise = anchor == nil or s.linewise
-	local c = s.chat
-	if c then
-		return chat.text(c, from, s.at, linewise)
+	local sheet = s.sheet
+	if sheet then
+		return page.text(sheet.page, from, s.at, linewise)
 	end
 	return doc.selected(document(s), from, s.at, linewise)
 end
@@ -156,11 +180,14 @@ end
 local function body(s: Session): types.Body
 	local d = document(s)
 	local anchor = s.anchor
+	local sheet = s.sheet
+	local whole = sheet == nil or (sheet.page.complete and not sheet.page.capped)
 	local line = s.at.row - d.first + 1
-	local selected: { lines: number, chars: number }? = nil
+	local selected: { lines: number, chars: number? }? = nil
 	if anchor then
-		local text = selection_text(s)
-		selected = { lines = math.abs(anchor.row - s.at.row) + 1, chars = utf8.len(text) or #text }
+		local lines = math.abs(anchor.row - s.at.row) + 1
+		local text = if lines <= MAX_COUNTED then selection_text(s) else nil
+		selected = { lines = lines, chars = if text then utf8.len(text) or #text else nil }
 	end
 	local mode: types.Mode = if s.searching
 		then "search"
@@ -174,7 +201,7 @@ local function body(s: Session): types.Body
 		backward = s.backward,
 		hint = s.hint,
 		line = line,
-		lines = math.max(line, motion.last_row(d) - d.first + 1),
+		lines = if whole then math.max(line, motion.last_row(d) - d.first + 1) else 0,
 		selected = selected,
 		match = s.match,
 		comments = s.comments,
@@ -182,7 +209,18 @@ local function body(s: Session): types.Body
 	}
 end
 
-local function anchors(s: Session): { Anchor }
+local function on_page(p: page.Page, written: { store.Comment }): { Anchor }
+	local list: { Anchor } = {}
+	for _, comment in written do
+		local spans = if comment.ref == nil then page.spans(p, comment.ranges) else {}
+		if #spans > 0 then
+			list[#list + 1] = { id = comment.id, spans = spans }
+		end
+	end
+	return list
+end
+
+local function anchors(cx: WindowCx, s: Session): { Anchor }
 	local provider = notes
 	if provider == nil then
 		return {}
@@ -192,14 +230,18 @@ local function anchors(s: Session): { Anchor }
 	if held and held.doc == d and held.first == d.first and held.last == d.last then
 		return held.list
 	end
-	local list = provider.anchors(s.pane, doc.list(d))
-	s.anchored = { doc = d, first = d.first, last = d.last, list = list }
+	local sheet = s.sheet
+	local written = provider.written(cx, s.pane)
+	local list = if sheet then on_page(sheet.page, written) else provider.anchors(s.pane, doc.list(d))
+	s.anchored = { doc = d, first = d.first, last = d.last, list = list, written = written }
 	return list
 end
 
-local function under(s: Session): string?
-	local list = anchors(s)
-	local row = s.at.row - document(s).first + 1
+local function under(cx: WindowCx, s: Session): string?
+	local t = s.term
+	local provider = notes
+	local list = if t and provider then provider.anchors(s.pane, terminal.rows(t)) else anchors(cx, s)
+	local row = s.at.row - (if t then t.top else document(s).first) + 1
 	for at = #list, 1, -1 do
 		for _, span in list[at].spans do
 			if span.row == row and s.at.col >= span.from and s.at.col < span.to then
@@ -214,8 +256,10 @@ local function annotate(cx: WindowCx, s: Session)
 	local provider = notes
 	if provider then
 		s.comments = provider.count(cx, s.pane)
-		s.under = under(s)
-		provider.hover(cx, s.pane, s.under)
+		s.under = under(cx, s)
+		if s.term then
+			provider.hover(cx, s.pane, s.under)
+		end
 	end
 end
 
@@ -223,11 +267,68 @@ local function sought(s: Session): string
 	return if s.searching then s.draft else s.query
 end
 
+local function marks_of(s: Session, p: page.Page): { types.Mark }
+	local d = p.doc
+	local low, high = p.top - p.height, p.top + 2 * p.height
+	local out: { types.Mark } = {}
+	local function mark(spans: { doc.Span }, class: string, above: number)
+		for _, span in spans do
+			local row = span.row + above
+			if row >= low and row <= high then
+				out[#out + 1] = { row = row, from = span.from, to = span.to, class = class }
+			end
+		end
+	end
+	local held = s.anchored
+	if held then
+		for _, anchor in held.list do
+			mark(anchor.spans, "m-note", d.first - 1)
+		end
+	end
+	local anchor = s.anchor
+	if anchor then
+		mark(doc.cover(d, anchor, s.at, s.linewise, low, high), "m-sel", 0)
+	end
+	for _, hit in motion.matches(d, sought(s), low, high) do
+		local class = if hit.row == s.at.row and hit.col == s.at.col then "m-now" else "m-hit"
+		mark(doc.cover(d, hit, { row = hit.to_row, col = hit.to_col }, false, low, high), class, 0)
+	end
+	mark(doc.cover(d, s.at, s.at, false, low, high), "m-cur", 0)
+	return out
+end
+
+local function note_of(s: Session, p: page.Page): types.Note?
+	local held = s.anchored
+	if held == nil or s.under == nil then
+		return nil
+	end
+	local first, last = s.at.row, s.at.row
+	for _, anchor in held.list do
+		if anchor.id == s.under then
+			first = p.doc.first - 1 + anchor.spans[1].row
+			last = p.doc.first - 1 + anchor.spans[#anchor.spans].row
+		end
+	end
+	local above = s.at.row > p.top + p.height // 2
+	local row = if above
+		then math.max(first, p.top + NOTE_ROWS)
+		else math.min(last, page.last_shown(p) - NOTE_ROWS)
+	for _, comment in held.written do
+		if comment.id == s.under then
+			return { row = row, text = comment.note, above = above }
+		end
+	end
+	return nil
+end
+
 local function paint(s: Session)
 	local t = s.term
+	local sheet = s.sheet
 	if t then
 		local hits = motion.matches(t.doc, sought(s), t.top, t.top + t.height - 1)
 		terminal.paint(t, s.at, s.anchor, s.linewise, hits)
+	elseif sheet then
+		reader.show(sheet.reader, sheet.page, marks_of(s, sheet.page), note_of(s, sheet.page))
 	end
 end
 
@@ -240,82 +341,8 @@ local function retake(cx: WindowCx, s: Session)
 end
 
 local function place(s: Session, pos: Pos)
-	local c = s.chat
-	local at = if c then chat.land(c, pos) else pos
-	s.at = at
-	s.want = doc.cells(doc.line(document(s), at.row), at.col)
-end
-
-local function seek_again(s: Session, hunt: Hunt)
-	local d = document(s)
-	local here = motion.matches(d, hunt.query, s.at.row, s.at.row)
-	for _, match in here do
-		if match.col == s.at.col then
-			return
-		end
-	end
-	local edge = if hunt.back then #doc.line(d, s.at.row) + 1 else -1
-	local found = motion.next(d, hunt.query, { row = s.at.row, col = edge }, hunt.back)
-	if found then
-		place(s, { row = found.row, col = found.col })
-	else
-		s.hunt = nil
-		s.hint = "Not found: " .. hunt.query
-	end
-end
-
-local function resync(cx: WindowCx, s: Session, c: chat.Chat)
-	local held = c.doc
-	local hunt = s.hunt
-	local same: boolean
-	s.at, s.anchor, same = chat.sync(cx, c, s.at, s.anchor, if hunt == nil then nil elseif hunt.back then -1 else 1)
-	if c.doc == held then
-		return
-	end
-	s.anchored = nil
-	if hunt then
-		seek_again(s, hunt)
-	elseif not same then
-		s.want = 0
-	end
-	if s.match then
-		s.match = motion.tally(c.doc, sought(s), s.at)
-	end
-end
-
-local function settled(s: Session, c: chat.Chat): chat.Settle
-	return function(cx: WindowCx): Pos?
-		if active ~= s then
-			return nil
-		end
-		resync(cx, s, c)
-		chat.draw(cx, c, s.at, s.anchor, s.linewise, sought(s))
-		annotate(cx, s)
-		retake(cx, s)
-		return s.at
-	end
-end
-
-type Follow = "keep" | "center" | "stay"
-
-local function present(cx: WindowCx, s: Session, follow: Follow)
-	local t = s.term
-	local c = s.chat
-	if t then
-		if follow ~= "stay" then
-			terminal.show(cx, t, s.at.row, follow == "center")
-		end
-		paint(s)
-	elseif c then
-		chat.draw(cx, c, s.at, s.anchor, s.linewise, sought(s))
-		if follow ~= "stay" then
-			chat.follow(cx, c, s.at, follow, settled(s, c))
-		else
-			chat.check(c, settled(s, c))
-		end
-	end
-	annotate(cx, s)
-	retake(cx, s)
+	s.at = pos
+	s.want = doc.cells(doc.line(document(s), pos.row), pos.col)
 end
 
 local function reset(s: Session)
@@ -325,169 +352,365 @@ local function reset(s: Session)
 	place(s, doc.clamp(document(s), s.at))
 end
 
-local function refresh(cx: WindowCx, s: Session): boolean
-	s.anchored = nil
-	local t = s.term
-	if t and not terminal.refresh(cx, t) then
-		reset(s)
-		return false
-	end
-	return true
-end
-
-local function sync(cx: WindowCx, s: Session): boolean
-	local c = s.chat
-	if c then
-		resync(cx, s, c)
-	end
+local function sync(cx: WindowCx, s: Session): terminal.Change
 	local t = s.term
 	if t == nil then
-		return false
+		return "same"
 	end
-	local found = terminal.sync(cx, t)
-	if found == "rebuilt" then
+	local depth, text = s.at.row - t.top, doc.line(t.doc, s.at.row)
+	local change: terminal.Change = terminal.sync(cx, t)
+	if change == "rebuilt" then
+		s.at = { row = terminal.nearest(t, t.top + depth, text), col = s.at.col }
 		reset(s)
+	elseif change == "moved" then
+		s.anchored = nil
+		s.at = doc.clamp(document(s), s.at)
 	end
-	return found ~= "same"
+	return change
 end
 
-local function later(s: Session, run: (cx: WindowCx) -> ())
-	tern.timer(0, function(cx: WindowCx?)
-		if cx == nil or active ~= s then
-			return
-		elseif cx.session:focused() == s.pane then
-			run(cx)
-		else
-			s.loading = false
-			s.hint = ""
+local function settle(s: Session)
+	local t = s.term
+	if t == nil or s.settling or not terminal.restless(t) then
+		return
+	end
+	s.settling = true
+	tern.timer(SETTLE_MS, function(cx: WindowCx?)
+		s.settling = false
+		if cx and active == s and cx.session:focused() == s.pane then
+			check(cx, s)
+			settle(s)
 		end
 	end)
 end
 
-local function with_all(cx: WindowCx, s: Session, after: (cx: WindowCx) -> ())
+local function later(s: Session, run: (cx: WindowCx) -> ())
+	tern.timer(0, function(cx: WindowCx?)
+		if cx and active == s and cx.session:focused() == s.pane then
+			run(cx)
+		end
+	end)
+end
+
+local function halt(s: Session)
+	s.loading = nil
+	s.queue = {}
+	s.hint = ""
+end
+
+local function pump(s: Session)
+	later(s, function(cx: WindowCx)
+		local key = s.queue[1]
+		if s.origin then
+			s.queue = {}
+		elseif key and s.loading == nil then
+			table.remove(s.queue, 1)
+			pump(s)
+			command(cx, s, key)
+		end
+	end)
+end
+
+local function finish(cx: WindowCx, s: Session, after: (cx: WindowCx) -> ())
+	s.loading = nil
+	if s.hint == LOAD_HINT then
+		s.hint = ""
+		panel.update(shown, body(s))
+	end
+	pump(s)
+	after(cx)
+end
+
+local function carry_over(s: Session, p: page.Page, carry: Carry)
+	local function find(spot: Spot?): Pos
+		return (if spot then page.find(p, spot) else nil) or { row = p.doc.last, col = 0 }
+	end
+	s.at = find(carry.at)
+	if s.anchor then
+		s.anchor = find(carry.anchor)
+	end
+	page.view(p, find(carry.top).row)
+	local origin = s.origin
+	if origin then
+		origin.at = find(carry.origin)
+		origin.top = p.top
+	end
+end
+
+local function fill(cx: WindowCx, s: Session, sheet: Sheet): boolean
+	local p = sheet.page
+	page.extend(cx, p)
+	local carry = sheet.carry
+	if carry and p.complete then
+		sheet.carry = nil
+		carry_over(s, p, carry)
+		paint(s)
+	elseif carry == nil and reader.short(sheet.reader, p) then
+		paint(s)
+	end
+	return not p.complete
+end
+
+local function fill_rest(s: Session, sheet: Sheet)
+	tern.timer(0, function(cx: WindowCx?)
+		if cx == nil or active ~= s then
+			return
+		elseif fill(cx, s, sheet) then
+			fill_rest(s, sheet)
+		else
+			panel.update(shown, body(s))
+		end
+	end)
+end
+
+local function load_more(cx: WindowCx, s: Session): boolean
 	local t = s.term
-	if t == nil then
-		after(cx)
+	if t then
+		sync(cx, s)
+		return (not t.ended and terminal.load_down(cx, t)) or terminal.load(cx, t)
+	end
+	return fill(cx, s, s.sheet :: Sheet)
+end
+
+local function next_step(s: Session, load: Load, run: (cx: WindowCx) -> ())
+	later(s, function(cx: WindowCx)
+		if s.loading == load then
+			run(cx)
+		end
+	end)
+end
+
+local function load_while(
+	cx: WindowCx,
+	s: Session,
+	more: (cx: WindowCx) -> boolean,
+	after: (cx: WindowCx, load: Load) -> ()
+)
+	local load: Load = {
+		at = os.clock(),
+		run = function(next: WindowCx)
+			load_while(next, s, more, after)
+		end,
+	}
+	s.loading = load
+	if not more(cx) then
+		after(cx, load)
 		return
 	end
-	sync(cx, s)
-	if terminal.load(cx, t) then
-		s.loading = true
-		s.hint = "Loading…"
+	if s.hint ~= LOAD_HINT then
+		s.hint = LOAD_HINT
 		retake(cx, s)
-		later(s, function(next: WindowCx)
-			with_all(next, s, after)
+	end
+	next_step(s, load, load.run)
+end
+
+type Follow = "keep" | "center" | "stay"
+
+local function present(cx: WindowCx, s: Session, follow: Follow)
+	local t = s.term
+	local sheet = s.sheet
+	if t and follow ~= "stay" and terminal.far(t, s.at.row) then
+		load_while(cx, s, function(next: WindowCx): boolean
+			local moved = terminal.approach(next, t, s.at.row)
+			paint(s)
+			return moved
+		end, function(last: WindowCx)
+			finish(last, s, function(next: WindowCx)
+				present(next, s, follow)
+			end)
 		end)
 		return
+	elseif t and follow ~= "stay" then
+		terminal.show(cx, t, s.at.row, follow == "center")
+	elseif sheet and follow ~= "stay" then
+		page.show(sheet.page, s.at.row, follow == "center")
 	end
-	if s.loading then
-		s.loading = false
-		s.hint = ""
-	end
-	refresh(cx, s)
-	later(s, function(next: WindowCx)
-		terminal.wraps(next, t)
-		later(s, after)
+	annotate(cx, s)
+	paint(s)
+	retake(cx, s)
+	settle(s)
+end
+
+local function with_all(cx: WindowCx, s: Session, after: (cx: WindowCx) -> ())
+	load_while(cx, s, function(next: WindowCx): boolean
+		return load_more(next, s)
+	end, function(next: WindowCx, load: Load)
+		local t = s.term
+		if t == nil then
+			finish(next, s, after)
+			return
+		end
+		next_step(s, load, function(again: WindowCx)
+			terminal.wraps(again, t)
+			next_step(s, load, function(last: WindowCx)
+				finish(last, s, after)
+			end)
+		end)
 	end)
 end
 
 local function not_found(s: Session, query: string): string
 	local t = s.term
-	if t and not t.complete then
-		return `Not in the last {t.doc.last - t.doc.first + 1} lines: {query}`
+	local sheet = s.sheet
+	local d = document(s)
+	local lines = d.last - d.first + 1
+	if t and not t.ended then
+		return `Not in the nearest {lines} lines: {query}`
+	elseif (t and not t.complete) or (sheet and sheet.page.capped) then
+		return `Not in the last {lines} lines: {query}`
 	end
 	return "Not found: " .. query
 end
 
 local function move(cx: WindowCx, s: Session, key: string, count: number?)
-	local function compute(): (Pos, number)
-		return motion.move(document(s), s.at, s.want, key, count)
-	end
-	local pos, want = compute()
+	local pos, want = motion.move(document(s), s.at, s.want, key, count)
 	local t = s.term
-	if t and BACKWARD[key] then
-		while pos.row <= t.doc.first + 1 and terminal.extend(cx, t) do
-			pos, want = compute()
-		end
-	end
-	local c = s.chat
-	if c then
-		while LEFTWARD[key] and chat.veiled(c, pos) do
-			local further, further_want = motion.move(c.doc, pos, want, key)
-			if further.row == pos.row and further.col == pos.col then
-				break
-			end
-			pos, want = further, further_want
-		end
-		pos = chat.land(c, pos)
+	if t and BACKWARD[key] and pos.row <= t.doc.first + 1 and not t.complete then
+		terminal.reach(cx, t, t.doc.first - 1)
+		pos, want = motion.move(t.doc, s.at, s.want, key, count)
+	elseif t and FORWARD[key] and pos.row >= t.doc.last and not terminal.following(t) then
+		terminal.reach(cx, t, t.doc.last + 1)
+		pos, want = motion.move(t.doc, s.at, s.want, key, count)
 	end
 	s.at = pos
 	s.want = want
 end
 
-local function jump(cx: WindowCx, s: Session, key: string, count: number?)
+local function short(s: Session, key: string, count: number?): boolean
+	local t = s.term
+	local d = document(s)
+	if not BACKWARD[key] then
+		return false
+	elseif t and (t.complete or not (FAR[key] or (count or 1) > t.height)) then
+		return false
+	elseif t == nil and (s.sheet :: Sheet).page.complete then
+		return false
+	end
+	return motion.move(d, s.at, s.want, key, count).row <= d.first + 1
+end
+
+local function travel(cx: WindowCx, s: Session, key: string, count: number?)
 	local function go(next: WindowCx)
 		move(next, s, key, count)
-		present(next, s, "center")
+		present(next, s, "keep")
 	end
-	if key == "G" and count == nil then
-		local t = s.term
-		if t then
-			terminal.view(cx, t, t.doc.last)
-		end
-		refresh(cx, s)
+	if short(s, key, count) then
+		with_all(cx, s, go)
+	else
 		go(cx)
-		return
 	end
-	with_all(cx, s, go)
 end
 
-local function page(cx: WindowCx, s: Session, direction: number, full: boolean)
-	local t = s.term
-	local c = s.chat
-	local from = s.at.row
-	local rows = if t
-		then if full then t.height - 1 else t.height // 2
-		elseif c then math.abs(chat.page(c, s.at, direction, full) - from)
-		else 0
-	move(cx, s, if direction < 0 then "k" else "j", rows)
-	present(cx, s, "center")
-end
-
-local function roll(cx: WindowCx, s: Session, direction: number, count: number)
-	local t = s.term
-	if t == nil then
-		local held = chat.roll(cx, s.chat :: chat.Chat, s.at, direction * count * CHAT_STEP)
-		if held ~= s.at.row then
-			move(cx, s, if held < s.at.row then "k" else "j", math.abs(held - s.at.row))
+local function go_down(cx: WindowCx, s: Session, t: terminal.Term)
+	local before = if t.ended then t.bottom else nil
+	load_while(cx, s, function(next: WindowCx): boolean
+		if terminal.load_down(next, t) then
+			return true
+		elseif t.ended then
+			return false
+		elseif s.anchor == nil then
+			terminal.skip_down(next, t)
+			return false
 		end
-		present(cx, s, "stay")
-		return
+		local more = not terminal.read_down(next, t) and t.doc.last - t.doc.first < MAX_ROWS
+		paint(s)
+		return more
+	end, function(last: WindowCx)
+		finish(last, s, function(next: WindowCx)
+			s.anchored = nil
+			local grew = before ~= nil and t.ended and t.bottom > before
+			local info = next.session:pane(s.pane)
+			local printing = grew and s.anchor == nil and not (info and info.at_prompt)
+			terminal.view(next, t, if printing then t.bottom - 1 else t.bottom)
+			move(next, s, "G", nil)
+			t.row = math.min(s.at.row, t.top + t.height - 1)
+			s.at = doc.clamp(t.doc, { row = t.row, col = s.at.col })
+			present(next, s, "stay")
+		end)
+	end)
+end
+
+local function jump(cx: WindowCx, s: Session, key: string, count: number?)
+	local t = s.term
+	local function go(next: WindowCx)
+		if t and key == "g" and count == nil and s.anchor == nil and not t.complete then
+			terminal.skip_up(next, t)
+			s.anchored = nil
+		end
+		move(next, s, key, count)
+		present(next, s, if count then "center" else "keep")
 	end
-	terminal.scroll(cx, t, direction * count)
-	local row = math.clamp(s.at.row, t.top, t.top + t.height - 1)
+	if key == "g" or count then
+		with_all(cx, s, go)
+	elseif t then
+		go_down(cx, s, t)
+	else
+		go(cx)
+	end
+end
+
+local function turn(cx: WindowCx, s: Session, direction: number, full: boolean)
+	local height = height_of(s)
+	travel(cx, s, if direction < 0 then "k" else "j", if full then height - 1 else height // 2)
+end
+
+local function pull_in(cx: WindowCx, s: Session, first: number, last: number)
+	local row = math.clamp(s.at.row, first, last)
 	if row ~= s.at.row then
 		move(cx, s, if row < s.at.row then "k" else "j", math.abs(row - s.at.row))
 	end
+end
+
+local function stay_within(cx: WindowCx, s: Session, first: number, last: number)
+	pull_in(cx, s, first, last)
 	present(cx, s, "stay")
+end
+
+function check(cx: WindowCx, s: Session)
+	local t = s.term
+	if t and s.loading == nil and sync(cx, s) ~= "same" then
+		pull_in(cx, s, t.top, t.top + t.height - 1)
+		annotate(cx, s)
+		paint(s)
+		panel.update(shown, body(s))
+	end
+end
+
+local function roll(cx: WindowCx, s: Session, direction: number, count: number)
+	local sheet = s.sheet
+	local t = s.term
+	if sheet then
+		local p = sheet.page
+		page.scroll(p, direction * count)
+		stay_within(cx, s, p.top, page.last_shown(p))
+		return
+	elseif t == nil then
+		return
+	end
+	local function go(next: WindowCx)
+		terminal.view(next, t, t.top + direction * count)
+		stay_within(next, s, t.top, t.top + t.height - 1)
+	end
+	if direction < 0 and count > t.height and t.top - count < t.doc.first and not t.complete then
+		with_all(cx, s, go)
+	else
+		go(cx)
+	end
 end
 
 local function search(cx: WindowCx, s: Session, back: boolean, count: number)
 	with_all(cx, s, function(next: WindowCx)
 		local d = document(s)
-		local total = motion.tally(d, s.query, s.at).total
-		if total == 0 then
-			s.hint = not_found(s, s.query)
-			present(next, s, "keep")
-			return
-		end
-		for _ = 1, (count - 1) % total + 1 do
+		local steps = if count > 1 then (count - 1) % math.max(1, motion.tally(d, s.query, s.at).total) + 1 else 1
+		for _ = 1, steps do
 			local found = motion.next(d, s.query, s.at, back)
-			if found then
-				place(s, { row = found.row, col = found.col })
+			if found == nil then
+				s.hint = not_found(s, s.query)
+				present(next, s, "keep")
+				return
 			end
+			place(s, { row = found.row, col = found.col })
 		end
-		s.hunt = { query = s.query, back = back }
 		s.match = motion.tally(d, s.query, s.at)
 		present(next, s, "center")
 	end)
@@ -498,7 +721,7 @@ local function comment_jump(cx: WindowCx, s: Session, back: boolean)
 		s.anchored = nil
 		local d = document(s)
 		local found: { motion.Match } = {}
-		for _, anchor in anchors(s) do
+		for _, anchor in anchors(next, s) do
 			local span = anchor.spans[1]
 			local row = d.first + span.row - 1
 			local line = doc.line(d, row)
@@ -516,37 +739,31 @@ local function comment_jump(cx: WindowCx, s: Session, back: boolean)
 	end)
 end
 
-local function prepare(cx: WindowCx, s: Session): boolean
-	local t = s.term
-	if t == nil then
-		return true
-	end
-	if not refresh(cx, s) then
-		present(cx, s, "keep")
-		return false
-	end
-	terminal.wraps(cx, t)
-	return true
-end
-
 local function yank(cx: WindowCx, s: Session)
-	if not prepare(cx, s) then
-		return
+	local t = s.term
+	if t then
+		terminal.wraps(cx, t)
 	end
 	local text = selection_text(s)
-	panel.close(shown, cx)
+	if string.find(text, "%S") == nil then
+		s.hint = "Nothing to copy here"
+		present(cx, s, "keep")
+		return
+	end
 	cx:copy(text)
+	panel.close(shown, cx)
 	cx:toast("success", "Copied", `{utf8.len(text) or #text} characters`)
 end
 
 local function comment(cx: WindowCx, s: Session)
-	if not prepare(cx, s) then
-		return
+	local t = s.term
+	if t then
+		terminal.wraps(cx, t)
 	end
 	local anchor = s.anchor
 	local provider = notes
 	if anchor == nil and provider then
-		local id = under(s)
+		local id = under(cx, s)
 		if id then
 			s.commenting = true
 			present(cx, s, "keep")
@@ -554,18 +771,19 @@ local function comment(cx: WindowCx, s: Session)
 			return
 		end
 	end
-	if anchor == nil and string.find(doc.line(document(s), s.at.row), "%S") == nil then
-		s.hint = "Nothing to comment on this line"
+	local text = selection_text(s)
+	if string.find(text, "%S") == nil then
+		s.hint = "Nothing to comment on here"
 		present(cx, s, "keep")
 		return
 	end
 	local first, last = doc.ordered(anchor or s.at, s.at)
-	local c = s.chat
+	local sheet = s.sheet
 	local ranges: { NoteRange }? = nil
 	local rows: { string }? = nil
-	if c then
-		local found = chat.ranges(c, first, last, anchor == nil or s.linewise)
-		ranges = table.move(found, 1, math.min(#found, 16), 1, {})
+	if sheet then
+		local found = page.ranges(sheet.page, first, last, anchor == nil or s.linewise)
+		ranges = table.move(found, 1, math.min(#found, MAX_RANGES), 1, {})
 	else
 		local touched: { string } = {}
 		for row = first.row, last.row do
@@ -573,7 +791,7 @@ local function comment(cx: WindowCx, s: Session)
 		end
 		rows = touched
 	end
-	pick = { pane = s.pane, text = selection_text(s), ranges = ranges, rows = rows }
+	pick = { pane = s.pane, text = text, ranges = ranges, rows = rows }
 	s.commenting = true
 	present(cx, s, "keep")
 	cx:action("plugin.workspace.annotate")
@@ -581,7 +799,7 @@ end
 
 local function uncomment(cx: WindowCx, s: Session)
 	local provider = notes
-	local id = if s.anchor == nil then under(s) else nil
+	local id = if s.anchor == nil then under(cx, s) else nil
 	if provider and id then
 		provider.remove(cx, id)
 	else
@@ -610,42 +828,29 @@ local function visual(cx: WindowCx, s: Session, linewise: boolean)
 	present(cx, s, "keep")
 end
 
-local function starting_at(s: Session, origin: Origin): Pos
-	local c = s.chat
-	if c and origin.line then
-		return chat.at_line(c, origin.line, origin.at.col)
-	end
-	return doc.clamp(document(s), origin.at)
-end
-
 local function return_to(cx: WindowCx, s: Session, origin: Origin)
-	s.at = starting_at(s, origin)
+	s.at = doc.clamp(document(s), origin.at)
 	s.want = origin.want
 	s.match = nil
-	s.hunt = nil
 	local t = s.term
-	local c = s.chat
+	local sheet = s.sheet
 	if t then
 		terminal.view(cx, t, origin.top)
-		paint(s)
-	elseif c and origin.place then
-		chat.draw(cx, c, s.at, s.anchor, s.linewise, sought(s))
-		chat.back(cx, c, origin.place, settled(s, c))
+	elseif sheet then
+		page.view(sheet.page, origin.top)
 	end
-	annotate(cx, s)
-	retake(cx, s)
+	present(cx, s, "stay")
 end
 
 local function preview(cx: WindowCx, s: Session, origin: Origin)
 	local d = document(s)
-	local found = motion.next(d, s.draft, starting_at(s, origin), s.backward)
+	local found = motion.next(d, s.draft, doc.clamp(d, origin.at), s.backward)
 	if found == nil then
 		s.hint = if s.draft == "" then "" else not_found(s, s.draft)
 		return_to(cx, s, origin)
 		return
 	end
 	s.hint = ""
-	s.hunt = { query = s.draft, back = s.backward }
 	place(s, { row = found.row, col = found.col })
 	s.match = motion.tally(d, s.draft, s.at)
 	present(cx, s, "center")
@@ -663,8 +868,8 @@ local function confirm_search(cx: WindowCx, s: Session, origin: Origin)
 	end_search(s)
 	if draft ~= "" then
 		s.query = draft
-		s.hint = if s.hunt then "" else not_found(s, draft)
-		present(cx, s, if s.hunt then "center" else "keep")
+		s.hint = if s.match then "" else not_found(s, draft)
+		present(cx, s, if s.match then "center" else "keep")
 	elseif s.query ~= "" then
 		search(cx, s, s.backward, 1)
 	else
@@ -675,6 +880,9 @@ end
 
 local function cancel_search(cx: WindowCx, s: Session, origin: Origin)
 	end_search(s)
+	if s.term then
+		halt(s)
+	end
 	s.backward = origin.backward
 	s.hint = ""
 	return_to(cx, s, origin)
@@ -691,43 +899,26 @@ local function search_ready(cx: WindowCx, s: Session, origin: Origin)
 	end
 end
 
-local function warm_chat(cx: WindowCx, s: Session, c: chat.Chat, origin: Origin)
-	s.loading = not chat.warm(c)
-	if not s.loading then
-		search_ready(cx, s, origin)
-		return
-	end
-	tern.timer(0, function(next: WindowCx?)
-		if next and active == s and s.origin == origin then
-			warm_chat(next, s, c, origin)
-		end
-	end)
-end
-
 local function start_search(cx: WindowCx, s: Session, back: boolean)
-	local c = s.chat
 	local t = s.term
 	local origin: Origin = {
 		at = s.at,
-		line = if c then chat.line_of(c, s.at) else nil,
 		want = s.want,
-		top = if t then t.top else 0,
-		place = if c then chat.place(c, s.at) else nil,
+		top = if t then t.top else (s.sheet :: Sheet).page.top,
 		backward = s.backward,
 	}
 	s.origin = origin
 	s.searching = true
 	s.submitted = false
-	hold.set(false, pressed)
+	tern.timer(SEARCH_FOCUS_MS, function(next: WindowCx?)
+		if next and active == s and s.origin == origin then
+			hold.set(false, pressed)
+		end
+	end)
 	s.backward = back
 	s.draft = ""
 	s.match = nil
-	s.hunt = nil
 	present(cx, s, "stay")
-	if c then
-		warm_chat(cx, s, c, origin)
-		return
-	end
 	with_all(cx, s, function(next: WindowCx)
 		search_ready(next, s, origin)
 	end)
@@ -735,9 +926,6 @@ end
 
 local function search_event(cx: WindowCx, s: Session, origin: Origin, ev: panel.Event)
 	if ev.ev == "search.cancel" then
-		if s.chat then
-			s.loading = false
-		end
 		cancel_search(cx, s, origin)
 	elseif ev.ev == "search.submit" then
 		if s.loading then
@@ -759,7 +947,8 @@ local function counting(s: Session, key: string): boolean
 	return string.match(key, "^%d$") ~= nil and not (s.count == "" and key == "0")
 end
 
-local function command(cx: WindowCx, s: Session, key: string)
+function command(cx: WindowCx, s: Session, key: string)
+	s.commenting = false
 	if counting(s, key) then
 		s.count = tostring(math.min(MAX_COUNT, tonumber(s.count .. key) :: number))
 		panel.update(shown, body(s))
@@ -768,14 +957,15 @@ local function command(cx: WindowCx, s: Session, key: string)
 	local count = tonumber(s.count)
 	s.count = ""
 	s.hint = ""
-	s.hunt = nil
 	if key ~= "n" and key ~= "N" then
 		s.match = nil
 	end
-	sync(cx, s)
-	if MOTIONS[key] then
-		move(cx, s, key, count)
+	if sync(cx, s) == "rebuilt" and not MOTIONS[key] then
 		present(cx, s, "keep")
+		return
+	end
+	if MOTIONS[key] then
+		travel(cx, s, key, count)
 	elseif key == "g" or key == "G" then
 		jump(cx, s, key, count)
 	elseif key == "v" or key == "V" then
@@ -788,9 +978,9 @@ local function command(cx: WindowCx, s: Session, key: string)
 			present(cx, s, "keep")
 		end
 	elseif key == "ctrl+d" or key == "ctrl+u" then
-		page(cx, s, if key == "ctrl+d" then 1 else -1, false)
+		turn(cx, s, if key == "ctrl+d" then 1 else -1, false)
 	elseif key == "ctrl+f" or key == "ctrl+b" then
-		page(cx, s, if key == "ctrl+f" then 1 else -1, true)
+		turn(cx, s, if key == "ctrl+f" then 1 else -1, true)
 	elseif key == "ctrl+e" or key == "ctrl+y" then
 		roll(cx, s, if key == "ctrl+e" then 1 else -1, count or 1)
 	elseif key == "/" or key == "?" then
@@ -825,7 +1015,8 @@ function handle(ev: panel.Event, cx: WindowCx)
 		if ev.ev == "key:escape" or ev.ev == "key:q" then
 			panel.close(shown, cx)
 		elseif string.sub(ev.ev, 1, 4) == "key:" then
-			waiting.early[#waiting.early + 1] = ev.ev
+			local chord = string.sub(ev.ev, 5)
+			waiting.early[#waiting.early + 1] = ALIASES[chord] or chord
 		end
 		return
 	end
@@ -838,10 +1029,20 @@ function handle(ev: panel.Event, cx: WindowCx)
 		if origin then
 			search_event(cx, s, origin, ev)
 		end
-	elseif not s.loading and origin == nil and string.sub(ev.ev, 1, 4) == "key:" then
-		s.commenting = false
+	elseif origin == nil and string.sub(ev.ev, 1, 4) == "key:" then
 		local chord = string.sub(ev.ev, 5)
-		command(cx, s, ALIASES[chord] or chord)
+		local key = ALIASES[chord] or chord
+		local busy = s.loading ~= nil or #s.queue > 0
+		if busy and chord == "escape" and (s.term or s.loading == nil) then
+			halt(s)
+			retake(cx, s)
+		elseif busy and (chord == "escape" or chord == "q") then
+			panel.close(shown, cx)
+		elseif busy then
+			s.queue[#s.queue + 1] = key
+		else
+			command(cx, s, key)
+		end
 	end
 end
 
@@ -849,20 +1050,88 @@ function pressed(cx: WindowCx, chord: string)
 	handle({ ev = "key:" .. chord, value = "" }, cx)
 end
 
+local function fit(cx: WindowCx, s: Session, sheet: Sheet)
+	local p = sheet.page
+	local origin = s.origin
+	local carry: Carry = sheet.carry
+		or {
+			at = page.spot(p, s.at),
+			top = page.spot(p, { row = p.top, col = 0 }),
+			anchor = if s.anchor then page.spot(p, s.anchor) else nil,
+			origin = if origin then page.spot(p, origin.at) else nil,
+		}
+	if page.resize(p, sheet.cols, sheet.rows) then
+		sheet.carry = carry
+		s.anchored = nil
+		reader.reset(sheet.reader)
+	end
+	if sheet.carry == nil and origin == nil then
+		present(cx, s, "keep")
+		return
+	end
+	local pending = s.loading
+	with_all(cx, s, function(next: WindowCx)
+		if origin and s.origin == origin then
+			search_ready(next, s, origin)
+		else
+			present(next, s, "keep")
+			if pending then
+				pending.run(next)
+			end
+		end
+	end)
+end
+
+local function pair(value: string): (number, number)
+	local a, b = string.match(value, "^(%S+) (%S+)")
+	return tonumber(a) or 0, tonumber(b) or 0
+end
+
+local function native_place(value: string): peek.Place
+	local top, progress = string.match(value, "^%S+ %S+ (%S+) (%S+)$")
+	return { top = tonumber(top) or 0, progress = tonumber(progress) }
+end
+
+local function on_sheet(cx: WindowCx, sheet: Sheet, name: string, value: string)
+	local s = active
+	local p = sheet.page
+	if name == "reader.size" then
+		sheet.cols, sheet.rows = pair(value)
+	elseif name == "reader.wheel" then
+		reader.wheeled(sheet.reader, p, tonumber(value) or p.top)
+	end
+	if name == "reader.closed" then
+		if value ~= "" then
+			cx:toast("error", "Copy mode failed to show", value)
+		end
+		panel.close(shown, cx)
+	elseif s == nil or s.sheet ~= sheet then
+		return
+	elseif name == "reader.size" then
+		fit(cx, s, sheet)
+	elseif s.loading or s.origin then
+		retake(cx, s)
+	elseif name == "reader.wheel" then
+		stay_within(cx, s, p.top, page.last_shown(p))
+	elseif name == "reader.click" then
+		local row, col = pair(value)
+		local at = math.clamp(row, p.doc.first, p.doc.last)
+		place(s, { row = at, col = doc.col_at(doc.line(p.doc, at), math.max(0, math.floor(col))) })
+		present(cx, s, "stay")
+	end
+end
+
 local function leave(cx: WindowCx?, s: Session)
 	local t = s.term
-	local c = s.chat
-	if c then
-		chat.clear(cx, c)
+	local provider = notes
+	if cx and provider then
+		provider.hover(cx, nil, nil)
+	end
+	if s.sheet then
+		reader.close()
 		return
 	end
 	terminal.clear()
-	if cx then
-		local provider = notes
-		if provider then
-			provider.hover(cx, nil, nil)
-		end
-	end
 	if t == nil or cx == nil or cx.session:pane(t.pane) == nil then
 		return
 	end
@@ -883,6 +1152,10 @@ function closed(cx: WindowCx?)
 	hold.set(false, pressed)
 	local s = active
 	if s == nil then
+		if cx then
+			peek.stop(cx)
+		end
+		reader.close()
 		return
 	end
 	active = nil
@@ -896,10 +1169,6 @@ function closed(cx: WindowCx?)
 	if provider then
 		provider.hover(cx, nil, nil)
 	end
-	local c = s.chat
-	if c then
-		chat.clear(cx, c)
-	end
 end
 
 local function watch(s: Session, run: number, misses: number)
@@ -907,49 +1176,54 @@ local function watch(s: Session, run: number, misses: number)
 		if cx == nil or active ~= s or s.run ~= run then
 			return
 		end
-		local t = s.term
 		local missed = if shown.focused then 0 else misses + 1
 		if cx.session:focused() ~= s.pane or missed >= MAX_MISSES then
 			panel.close(shown, cx)
 			return
 		end
 		watch(s, run, missed)
-		if t ~= nil and not s.loading and sync(cx, s) then
-			paint(s)
-			annotate(cx, s)
-			panel.update(shown, body(s))
+		local load = s.loading
+		if load == nil and #s.queue > 0 then
+			pump(s)
+		end
+		if load and os.clock() - load.at > STALL_SECONDS then
+			load.run(cx)
+		elseif s.sheet then
+			reader.place(cx, s.pane)
+		else
+			check(cx, s)
+			settle(s)
 		end
 	end)
 end
 
-local function session_for(cx: WindowCx, pane: number): Session?
+local function source_for(cx: WindowCx, pane: number): (page.Page?, terminal.Term?)
 	local info = cx.session:pane(pane)
 	if info == nil then
-		return nil
-	end
-	local tree = cx.session:surface(pane, { depth = 1 })
-	local talking = info.kind ~= "terminal" and type(tree) == "table" and tree.main ~= nil
-	local c = if talking then chat.open(cx, pane) else nil
-	local t = if c == nil and screen.is_grid(cx, pane) then terminal.open(cx, pane) else nil
-	if c == nil and t == nil then
-		c = chat.open(cx, pane)
-	end
-	local at: Pos
-	if c then
-		at = chat.start(cx, c)
-	elseif t then
-		local row = t.top + t.height - 1
-		while row > t.top and string.find(doc.line(t.doc, row), "%S") == nil do
-			row -= 1
+		return nil, nil
+	elseif info.kind ~= "terminal" then
+		local p = page.open(cx, pane)
+		if p then
+			return p, nil
 		end
-		at = { row = row, col = 0 }
-	else
-		return nil
 	end
+	local t = if screen.is_grid(cx, pane) then terminal.open(cx, pane) else nil
+	return if t then nil else page.open(cx, pane), t
+end
+
+local function last_written(d: Doc, top: number, height: number): Pos
+	local row = math.min(d.last, top + height - 1)
+	while row > top and string.find(doc.line(d, row), "%S") == nil do
+		row -= 1
+	end
+	return { row = row, col = 0 }
+end
+
+local function new_session(pane: number, sheet: Sheet?, t: terminal.Term?, at: Pos): Session
 	return {
 		pane = pane,
 		term = t,
-		chat = c,
+		sheet = sheet,
 		at = at,
 		want = 0,
 		anchor = nil,
@@ -961,10 +1235,11 @@ local function session_for(cx: WindowCx, pane: number): Session?
 		query = "",
 		origin = nil,
 		submitted = false,
-		hunt = nil,
 		hint = "",
 		match = nil,
-		loading = false,
+		loading = nil,
+		queue = {},
+		settling = false,
 		commenting = false,
 		anchored = nil,
 		comments = 0,
@@ -977,7 +1252,13 @@ local function show(cx: WindowCx, s: Session)
 	active = s
 	s.run += 1
 	hold.set(true, pressed)
-	present(cx, s, "keep")
+	local sheet = s.sheet
+	if sheet then
+		fit(cx, s, sheet)
+		fill_rest(s, sheet)
+	else
+		present(cx, s, "keep")
+	end
 	watch(s, s.run, 0)
 end
 
@@ -993,29 +1274,92 @@ local function refuse(cx: WindowCx)
 	cx:toast("info", "Copy mode needs a terminal or a chat with text")
 end
 
-local function replay(s: Session, early: { string }, at: number)
-	local name = early[at]
-	if name == nil then
-		return
-	end
-	tern.timer(0, function(cx: WindowCx?)
-		if cx and active == s then
-			handle({ ev = name, value = "" }, cx)
-			replay(s, early, at + 1)
-		end
-	end)
+local function begin(cx: WindowCx, waiting: Opening, s: Session)
+	opening = nil
+	s.queue = waiting.early
+	show(cx, s)
+	pump(s)
 end
 
-local function finish_opening(cx: WindowCx, waiting: Opening)
-	local s = if cx.session:focused() == waiting.pane then session_for(cx, waiting.pane) else nil
-	if s == nil then
+local function find_place(p: page.Page, seen: peek.Seen?): boolean
+	local below = if seen then seen.below else 0
+	if below then
+		page.back(p, below)
+		return p.complete or p.doc.last - p.doc.first >= below + 2 * p.height
+	elseif seen and seen.over then
+		page.view(p, p.doc.first + seen.over)
+		return p.complete
+	elseif seen then
+		local found = page.recognize(p, seen.texts)
+		if found then
+			page.view(p, found.first + seen.above)
+		end
+		return p.complete or (found ~= nil and found.sure)
+	end
+	return p.complete
+end
+
+local function still_opening(cx: WindowCx, waiting: Opening): boolean
+	if opening ~= waiting then
+		return false
+	elseif cx.session:focused() ~= waiting.pane then
 		panel.close(shown, cx)
-		refuse(cx)
+		return false
+	end
+	return true
+end
+
+local function load_until(cx: WindowCx, waiting: Opening, p: page.Page, ready: () -> boolean, done: (cx: WindowCx) -> ())
+	if ready() then
+		done(cx)
 		return
 	end
-	opening = nil
-	show(cx, s)
-	replay(s, waiting.early, 1)
+	tern.timer(0, function(next: WindowCx?)
+		if next and still_opening(next, waiting) then
+			load_until(next, waiting, p, ready, done)
+		end
+	end)
+	page.extend(cx, p)
+end
+
+local function arrive(cx: WindowCx, waiting: Opening, sheet: Sheet)
+	local p = sheet.page
+	if page.empty(p) then
+		panel.close(shown, cx)
+		refuse(cx)
+	else
+		begin(cx, waiting, new_session(waiting.pane, sheet, nil, last_written(p.doc, p.top, p.height)))
+	end
+end
+
+local function open_page(cx: WindowCx, waiting: Opening, p: page.Page)
+	peek.watch()
+	local sheet: Sheet
+	sheet = {
+		page = p,
+		cols = 0,
+		rows = 0,
+		carry = nil,
+		reader = reader.open(cx, waiting.pane, function(name: string, value: string, next: WindowCx)
+			local first = sheet.cols == 0
+			on_sheet(next, sheet, name, value)
+			if first and sheet.cols > 0 and still_opening(next, waiting) then
+				page.resize(p, sheet.cols, sheet.rows)
+				peek.find(next, waiting.pane, native_place(value), function(there: WindowCx, seen: peek.Seen?)
+					if still_opening(there, waiting) then
+						if seen then
+							page.folds(there, p, seen.held, seen.short)
+						end
+						load_until(there, waiting, p, function(): boolean
+							return find_place(p, seen)
+						end, function(last: WindowCx)
+							arrive(last, waiting, sheet)
+						end)
+					end
+				end)
+			end
+		end),
+	}
 end
 
 local function start(cx: WindowCx)
@@ -1029,15 +1373,20 @@ local function start(cx: WindowCx)
 		refuse(cx)
 		return
 	end
+	local p, t = source_for(cx, pane)
+	if p == nil and t == nil then
+		refuse(cx)
+		return
+	end
 	hold.set(true, pressed)
-	panel.open(shown, cx, LOADING, true)
 	local waiting: Opening = { pane = pane, early = {} }
 	opening = waiting
-	tern.timer(0, function(next: WindowCx?)
-		if next and opening == waiting then
-			finish_opening(next, waiting)
-		end
-	end)
+	if t then
+		begin(cx, waiting, new_session(pane, nil, t, last_written(t.doc, t.top, terminal.clear_rows(t))))
+	elseif p then
+		panel.open(shown, cx, LOADING, true)
+		open_page(cx, waiting, p)
+	end
 end
 
 function copy.finish(cx: WindowCx)
@@ -1055,8 +1404,16 @@ function copy.finish(cx: WindowCx)
 	else
 		panel.close(shown, cx)
 	end
-	if s.chat and cx.session:focused() == s.pane then
+	if s.sheet and cx.session:focused() == s.pane then
 		cx:action("scroll_bottom")
+	end
+end
+
+function copy.release(cx: WindowCx)
+	local s = suspended
+	if s then
+		suspended = nil
+		leave(cx, s)
 	end
 end
 
@@ -1067,6 +1424,7 @@ function copy.resume(cx: WindowCx, saved: boolean)
 	end
 	suspended = nil
 	s.commenting = false
+	s.queue = {}
 	s.hint = ""
 	s.count = ""
 	if saved then
@@ -1082,6 +1440,7 @@ function copy.changed(cx: WindowCx)
 	if s then
 		s.anchored = nil
 		annotate(cx, s)
+		paint(s)
 		panel.update(shown, body(s))
 	end
 end

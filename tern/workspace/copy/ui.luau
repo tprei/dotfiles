@@ -88,8 +88,14 @@ end
 local function draw_stat(parent: any, body: Body)
 	local selected, match = body.selected, body.match
 	if selected then
-		local lines = if selected.lines > 1 then counted(selected.lines, "line", "lines") .. ", " else ""
-		frame.text(parent, "selected", "cb-stat", lines .. counted(selected.chars, "character", "characters"))
+		local parts: { string } = {}
+		if selected.lines > 1 then
+			parts[1] = counted(selected.lines, "line", "lines")
+		end
+		if selected.chars then
+			parts[#parts + 1] = counted(selected.chars, "character", "characters")
+		end
+		frame.text(parent, "selected", "cb-stat", table.concat(parts, ", "))
 	elseif match then
 		frame.text(parent, "match", "cb-stat", `{match.at} of {match.total}`)
 	elseif body.lines > 0 then
