@@ -89,7 +89,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Spend saved Codex and Claude rate-limit resets that expire within the window."
     )
-    parser.add_argument("--within-hours", type=positive_hours, default=6.0)
+    parser.add_argument("--within-hours", type=positive_hours, default=3.0)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--omp", default="omp")
     args = parser.parse_args()
