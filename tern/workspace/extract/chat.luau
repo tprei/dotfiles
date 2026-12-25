@@ -88,7 +88,7 @@ local function view_key(node: ViewNode): string
 end
 
 local function fence_code(node: ViewNode): ViewNode?
-	if node.role ~= "GenericContainer" or node.children == nil then
+	if (node.role ~= "Group" and node.role ~= "GenericContainer") or node.children == nil then
 		return nil
 	end
 	local button = false
