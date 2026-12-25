@@ -320,6 +320,15 @@ function panel.open(p: Panel, cx: WindowCx, body: any, focus: boolean)
 	p.focused = focus
 end
 
+function panel.holds_focus(): boolean
+	for _, p in panels do
+		if p.shown and p.focused then
+			return true
+		end
+	end
+	return false
+end
+
 function panel.update(p: Panel, body: any)
 	p.body = body
 	push(p)

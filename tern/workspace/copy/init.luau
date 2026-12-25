@@ -42,6 +42,7 @@ type Session = {
 	anchor: Pos?,
 	linewise: boolean,
 	count: string,
+	scroll: number?,
 	searching: boolean,
 	backward: boolean,
 	draft: string,
@@ -76,7 +77,6 @@ local MAX_REBUILDS = 3
 local SAMPLE_SECONDS = 0.05
 local PRINTING_SECONDS = 0.5
 local LOAD_HINT = "Loading…"
-local SEARCH_FOCUS_MS = 250
 local ALIASES: { [string]: string } = {
 	left = "h",
 	right = "l",
@@ -129,7 +129,6 @@ local opening: Opening? = nil
 local pick: Picked? = nil
 local notes: Notes? = nil
 local handle: (ev: panel.Event, cx: WindowCx) -> ()
-local pressed: hold.Press
 local closed: (cx: WindowCx?) -> ()
 local check: (cx: WindowCx, s: Session) -> ()
 local command: (cx: WindowCx, s: Session, key: string) -> ()
@@ -730,9 +729,30 @@ local function jump(cx: WindowCx, s: Session, key: string, count: number?)
 	end
 end
 
-local function turn(cx: WindowCx, s: Session, direction: number, full: boolean)
-	local height = height_of(s)
-	travel(cx, s, if direction < 0 then "k" else "j", if full then height - 1 else height // 2)
+local function turn(cx: WindowCx, s: Session, direction: number)
+	travel(cx, s, if direction < 0 then "k" else "j", height_of(s) - 1)
+end
+
+local function scroll_half(cx: WindowCx, s: Session, direction: number, count: number?)
+	s.scroll = count or s.scroll
+	local rows = s.scroll or math.max(1, height_of(s) // 2)
+	local key = if direction < 0 then "k" else "j"
+	local function go(next: WindowCx)
+		local t = s.term
+		local sheet = s.sheet
+		if t then
+			terminal.view(next, t, t.top + direction * rows)
+		elseif sheet then
+			page.scroll(sheet.page, direction * rows)
+		end
+		move(next, s, key, rows)
+		present(next, s, "keep")
+	end
+	if short(s, key, rows) then
+		with_all(cx, s, go)
+	else
+		go(cx)
+	end
 end
 
 local function pull_in(cx: WindowCx, s: Session, first: number, last: number)
@@ -942,7 +962,6 @@ local function end_search(s: Session)
 	s.searching = false
 	s.submitted = false
 	s.origin = nil
-	hold.set(true, pressed)
 end
 
 local function confirm_search(cx: WindowCx, s: Session, origin: Origin)
@@ -994,11 +1013,6 @@ local function start_search(cx: WindowCx, s: Session, back: boolean)
 	s.origin = origin
 	s.searching = true
 	s.submitted = false
-	tern.timer(SEARCH_FOCUS_MS, function(next: WindowCx?)
-		if next and active == s and s.origin == origin then
-			hold.set(false, pressed)
-		end
-	end)
 	s.backward = back
 	s.draft = ""
 	s.match = nil
@@ -1059,9 +1073,9 @@ local function run(cx: WindowCx, s: Session, key: string)
 			present(cx, s, "keep")
 		end
 	elseif key == "ctrl+d" or key == "ctrl+u" then
-		turn(cx, s, if key == "ctrl+d" then 1 else -1, false)
+		scroll_half(cx, s, if key == "ctrl+d" then 1 else -1, count)
 	elseif key == "ctrl+f" or key == "ctrl+b" then
-		turn(cx, s, if key == "ctrl+f" then 1 else -1, true)
+		turn(cx, s, if key == "ctrl+f" then 1 else -1)
 	elseif key == "ctrl+e" or key == "ctrl+y" then
 		roll(cx, s, if key == "ctrl+e" then 1 else -1, count or 1)
 	elseif key == "/" or key == "?" then
@@ -1159,9 +1173,14 @@ function handle(ev: panel.Event, cx: WindowCx)
 	end
 end
 
-function pressed(cx: WindowCx, chord: string)
-	handle({ ev = "key:" .. chord, value = "" }, cx)
-end
+hold.install(function(cx: WindowCx, chord: string): boolean
+	local holder = opening or active
+	if holder and holder.pane == cx.session:focused() then
+		handle({ ev = "key:" .. chord, value = "" }, cx)
+		return true
+	end
+	return panel.holds_focus()
+end)
 
 local function fit(cx: WindowCx, s: Session, sheet: Sheet)
 	local p = sheet.page
@@ -1262,7 +1281,6 @@ end
 
 function closed(cx: WindowCx?)
 	opening = nil
-	hold.set(false, pressed)
 	local s = active
 	if s == nil then
 		if cx then
@@ -1342,6 +1360,7 @@ local function new_session(pane: number, sheet: Sheet?, t: terminal.Term?, at: P
 		anchor = nil,
 		linewise = false,
 		count = "",
+		scroll = nil,
 		searching = false,
 		backward = false,
 		draft = "",
@@ -1367,7 +1386,6 @@ end
 local function show(cx: WindowCx, s: Session)
 	active = s
 	s.run += 1
-	hold.set(true, pressed)
 	local sheet = s.sheet
 	if sheet then
 		fit(cx, s, sheet)
@@ -1494,7 +1512,6 @@ local function start(cx: WindowCx)
 		refuse(cx)
 		return
 	end
-	hold.set(true, pressed)
 	local waiting: Opening = { pane = pane, early = {} }
 	opening = waiting
 	if t then

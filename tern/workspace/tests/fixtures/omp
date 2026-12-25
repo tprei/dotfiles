@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+import tty
+
+TEXT = "Copy mode covers the whole chat, whatever the font size. " * 4
+
+
+def send(verb: str, body: dict) -> None:
+    sys.stdout.write(f"\x1b_tsp;{verb};{json.dumps(body)}\x1b\\")
+    sys.stdout.flush()
+
+
+def reply(number: int) -> dict:
+    said = {"id": f"m{number}.t", "k": "md", "p": {"text": f"## Part {number}\n\n{TEXT}"}}
+    return {"id": f"m{number}", "k": "col", "p": {"role": "omp.assistant"}, "c": [said]}
+
+
+def region(sequence: int, name: str, children: list) -> None:
+    node = {"id": name, "k": "col", "c": children}
+    send("f", {"sf": "s", "s": sequence, "ops": [["add", name, "s", None, node]]})
+
+
+def main() -> None:
+    tty.setraw(sys.stdin.fileno())
+    send("o", {"id": "s", "mode": "inline", "role": "omp.session", "title": "omp"})
+    region(1, "main", [reply(number) for number in range(1, 41)])
+    region(2, "dock", [{"id": "prompt", "k": "text", "p": {"text": "Ask anything"}}])
+    while b"\x04" not in os.read(sys.stdin.fileno(), 1024):
+        pass
+    send("x", {"id": "s"})
+    print("omp quit\r")
+
+
+if __name__ == "__main__":
+    main()

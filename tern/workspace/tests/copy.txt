@@ -39,6 +39,26 @@ key y
 wait 200
 expect-gone "100"
 
+run "clear; seq 1 400"
+plugins run plugin.workspace.copy_mode
+wait 200
+key Control+u
+wait 200
+expect-gone "400"
+shot copy-half-up
+key Control+d
+wait 200
+expect "400"
+key 3
+key Control+u
+key Control+u
+wait 200
+expect "395"
+expect-gone "396"
+shot copy-count-up
+key q
+wait 200
+
 run "clear; seq 1 3000"
 plugins run plugin.workspace.copy_mode
 wait 200

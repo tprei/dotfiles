@@ -1,0 +1,44 @@
+# Copy mode over a chat at a font size other than 13, where zoom mistakes show. Run from the repo root.
+# Headless, Control+d is the panel's ctrl+d and Meta+d is the ctrl+d a program would receive.
+size 1280 800
+tabs vertical
+theme dark "gruvbox"
+ready
+font 18
+type "tern/workspace/tests/fixtures/omp"
+key Enter
+plugins expect "Part 40"
+wait 500
+
+plugins run plugin.workspace.copy_mode
+key Meta+d
+wait 1000
+expect-node ".plugin-mount[data-ui='reader'] .rd.on"
+shot chat-open
+key Control+u
+key Meta+d
+wait 200
+shot chat-half-up
+click 700 355
+key Meta+d
+wait 300
+shot chat-click
+key Control+d
+wait 200
+shot chat-half-down
+key 5
+key Control+u
+wait 200
+shot chat-count
+key /
+key Meta+d
+wait 400
+key Meta+d
+key Escape
+wait 200
+key q
+wait 300
+
+plugins expect "Part 40"
+key Meta+d
+expect "omp quit"

@@ -27,6 +27,8 @@
     "ctrl+shift+v": "paste",
     "ctrl+c": "plugin.nav.copy_or_interrupt",
     "ctrl+v": "paste",
+    "ctrl+d": ["editor.add_next_occurrence", "markdown.duplicate_block", "plugin.workspace.copy_half_down", "text:\\x04"],
+    "ctrl+u": ["plugin.workspace.copy_half_up", "text:\\x15"],
 
     "ctrl+a>c": "new_tab",
     "ctrl+a>n": "next_tab",

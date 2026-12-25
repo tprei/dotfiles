@@ -1,37 +1,33 @@
 --!strict
 
-export type Press = (cx: WindowCx, chord: string) -> ()
+export type Take = (cx: WindowCx, chord: string) -> boolean
 
-local KEYS: { { id: string, chord: string, title: string } } = {
-	{ id = "copy_half_down", chord = "ctrl+d", title = "Copy mode: half a page down" },
-	{ id = "copy_half_up", chord = "ctrl+u", title = "Copy mode: half a page up" },
-	{ id = "copy_page_down", chord = "ctrl+f", title = "Copy mode: a page down" },
-	{ id = "copy_page_up", chord = "ctrl+b", title = "Copy mode: a page up" },
-	{ id = "copy_scroll_down", chord = "ctrl+e", title = "Copy mode: scroll down" },
+local KEYS: { { id: string, chord: string, byte: string, title: string } } = {
+	{ id = "copy_half_down", chord = "ctrl+d", byte = "\x04", title = "Half a page down in copy mode, or Ctrl+D" },
+	{ id = "copy_half_up", chord = "ctrl+u", byte = "\x15", title = "Half a page up in copy mode, or Ctrl+U" },
 }
 
 local hold = {}
-
-local held = false
 
 local function hidden(): boolean
 	return false
 end
 
-function hold.set(on: boolean, press: Press)
-	if held == on then
-		return
-	end
-	held = on
+function hold.install(take: Take)
 	for _, key in KEYS do
 		tern.command({
 			id = key.id,
 			title = key.title,
 			icon = "workspace-rail",
-			keys = if on then { key.chord } else {},
 			available = hidden,
 			run = function(cx: WindowCx)
-				press(cx, key.chord)
+				if take(cx, key.chord) then
+					return
+				end
+				local pane = cx.session:pane("@focused")
+				if pane ~= nil and (pane.kind == "terminal" or pane.kind == "agent") then
+					cx:run(pane.pane, key.byte)
+				end
 			end,
 		})
 	end
