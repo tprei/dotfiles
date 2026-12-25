@@ -65,6 +65,7 @@ export type Recent = { id: string, title: string, place: string?, host: string, 
 
 export type Rail = {
 	now: number,
+	clock_ms: number,
 	compact: boolean,
 	hints: boolean,
 	working: number,
@@ -157,10 +158,11 @@ local URGENCY: { [string]: number } = {
 	exhausted = 1,
 	run_out = 2,
 	hot = 3,
-	on_pace = 4,
-	gated = 5,
-	spare = 6,
-	unknown = 7,
+	near = 4,
+	on_pace = 5,
+	gated = 6,
+	spare = 7,
+	unknown = 8,
 }
 
 local function urgency(meter: Meter): number
@@ -622,6 +624,7 @@ local function build(input: Input): (Rail, Order)
 
 	local rail: Rail = {
 		now = input.now,
+		clock_ms = input.clock_ms,
 		compact = input.compact,
 		hints = input.hints,
 		working = working_total,

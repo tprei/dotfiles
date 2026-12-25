@@ -1593,7 +1593,7 @@
 		--m: var(--ws-gray);
 
 		display: grid;
-		grid-template-columns: 44px 20px minmax(0, 1fr) 34px;
+		grid-template-columns: 44px 24px minmax(0, 1fr) 34px;
 		gap: 6px;
 		align-items: center;
 	}
@@ -1629,9 +1629,28 @@
 		background: var(--m);
 	}
 
+	& .pm:is(.warm, .bad):has(.pr) {
+		grid-template-columns: 44px 24px minmax(0, 1fr) auto auto;
+	}
+
+	& .pm.spent {
+		grid-template-columns: 44px 24px minmax(0, 1fr);
+	}
+
 	& .pp {
 		color: var(--t2);
 		text-align: right;
+	}
+
+	& .pr {
+		margin-left: -2px;
+		color: var(--t2);
+		text-align: right;
+		white-space: nowrap;
+	}
+
+	& .pm.spent .pr {
+		margin-left: 0;
 	}
 
 	& .pm:is(.warm, .bad) .pp {

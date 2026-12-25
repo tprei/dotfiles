@@ -165,10 +165,10 @@ local function push(cx: WindowCx, built: model.Rail)
 	if mount_failed then
 		return
 	end
-	local now = built.now
-	built.now = 0
+	local now, clock_ms = built.now, built.clock_ms
+	built.now, built.clock_ms = 0, 0
 	local encoded = tern.json.encode(built)
-	built.now = now
+	built.now, built.clock_ms = now, clock_ms
 	if mounted then
 		if encoded ~= sent then
 			sent = encoded

@@ -25,7 +25,7 @@ workspace-rail = "workspace-rail.svg"
 
 [ui.sidebar]
 entry = "sidebar.luau"
-modules = ["panel/keys.luau"]
+modules = ["panel/keys.luau", "duration.luau"]
 
 [ui.modal]
 entry = "modal.luau"
@@ -39,7 +39,7 @@ entry = "keys_ui.luau"
 
 [ui.agent]
 entry = "agent/ui.luau"
-modules = ["panel/frame.luau", "agent/types.luau"]
+modules = ["panel/frame.luau", "agent/types.luau", "duration.luau"]
 
 [ui.comments]
 entry = "comments/list_ui.luau"

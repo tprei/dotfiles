@@ -1,5 +1,6 @@
 --!strict
 local chords = require("keys")
+local duration = require("duration")
 
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
@@ -84,6 +85,7 @@ type Usage = { day_usd: number?, hours: { number }, meters: { Meter }, stale: bo
 
 type Rail = {
 	now: number,
+	clock_ms: number,
 	compact: boolean,
 	hints: boolean,
 	working: number,
@@ -128,7 +130,7 @@ type Target =
 	{ kind: "agent", id: string, title: string, pinned: boolean, child: boolean, parent: boolean, folded: boolean }
 	| { kind: "term" | "pin", id: string, title: string }
 	| { kind: "folder", id: string, title: string, locked: boolean, color: Color }
-type Timer = { since: number, suffix: string, rec: Rec }
+type Timer = { read: () -> string, rec: Rec }
 type MenuRow = { id: string, label: string, keys: string?, disabled: boolean?, destructive: boolean? }
 
 type Pass = {
@@ -175,6 +177,7 @@ local METER_TONE: { [string]: string } = {
 	exhausted = "bad",
 	run_out = "bad",
 	hot = "warm",
+	near = "warm",
 	on_pace = "fine",
 	spare = "fine",
 }
@@ -482,9 +485,22 @@ local function hint(p: Pass, key: string, parent: string, id: string)
 	end
 end
 
+local function ticking(p: Pass, key: string, parent: string, class: string, read: () -> string)
+	p.timers[key] = { read = read, rec = put(p, key, parent, "span", { class = class, text = read() }) }
+end
+
 local function timer(p: Pass, key: string, parent: string, class: string, since: number, suffix: string)
-	local rec = put(p, key, parent, "span", { class = class, text = elapsed(clock - since) .. suffix })
-	p.timers[key] = { since = since, suffix = suffix, rec = rec }
+	ticking(p, key, parent, class, function(): string
+		return elapsed(clock - since) .. suffix
+	end)
+end
+
+local function countdown(p: Pass, key: string, parent: string, reset_ms: number, lead: string)
+	local due = reset_ms - p.model.clock_ms + p.model.now
+	ticking(p, key, parent, "pr", function(): string
+		local left = due - clock
+		return if left > 0 then lead .. duration.span(left) else "reset due"
+	end)
 end
 
 local function waited(p: Pass, key: string, parent: string, state: State, since: number?)
@@ -1232,12 +1248,22 @@ local function spend(p: Pass)
 	for _, meter in u.meters do
 		local key = "use/" .. meter.provider
 		local used = math.floor(meter.used + 0.5)
-		el(p, key, "use", "span", { class = "pm " .. (METER_TONE[meter.state] or "calm") })
+		local tone = METER_TONE[meter.state] or "calm"
+		local reset_ms = if tone == "bad" or tone == "warm" then meter.reset_ms else nil
+		local spent = reset_ms ~= nil and meter.state == "exhausted"
+		el(p, key, "use", "span", { class = "pm " .. (if spent then "spent" else tone) })
 		label(p, key .. "/n", key, "pw", PROVIDER[meter.provider] or meter.provider)
 		label(p, key .. "/s", key, "ps", meter.short)
+		if reset_ms and spent then
+			countdown(p, key .. "/r", key, reset_ms, "back in ")
+			continue
+		end
 		local bar = el(p, key .. "/b", key, "span", { class = "gb" })
 		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.clamp(math.floor(used / 10 + 0.5), 0, 10) })
 		label(p, key .. "/p", key, "pp", used .. "%")
+		if reset_ms then
+			countdown(p, key .. "/r", key, reset_ms, "· ")
+		end
 	end
 	hint(p, "use/k", "use", "usage")
 end
@@ -1351,7 +1377,7 @@ end
 local function tick(ui: PaneUI)
 	clock += 1000
 	for key, t in timers do
-		local text = elapsed(clock - t.since) .. t.suffix
+		local text = t.read()
 		if t.rec.text ~= text then
 			t.rec.text = text
 			ui.text(key, text)

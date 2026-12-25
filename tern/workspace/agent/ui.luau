@@ -1,4 +1,5 @@
 --!strict
+local duration = require("duration")
 local frame = require("frame")
 local types = require("types")
 
@@ -31,10 +32,6 @@ local MAX_TURNS = 32
 local MAX_SUBS = 6
 local MAX_MODELS = 4
 local MAX_TICKS = 24
-local SECOND = 1000
-local MINUTE = 60 * SECOND
-local HOUR = 60 * MINUTE
-local DAY = 24 * HOUR
 local STATE_BUFO: { [types.State]: string } = { working = "work", waiting = "wait", idle = "done", exited = "eyes" }
 local STATE_WORD: { [types.State]: string } =
 	{ working = "Working", waiting = "Needs you", idle = "Idle", exited = "Exited" }
@@ -109,35 +106,6 @@ local function amount(count: number): string
 	return string.format("%.0f", count)
 end
 
-local function pair(big: number, big_unit: string, small: number, small_unit: string): string
-	if small == 0 then
-		return big .. big_unit
-	end
-	return `{big}{big_unit} {small}{small_unit}`
-end
-
-local function span(ms: number): string
-	if ms < MINUTE then
-		return math.max(0, ms // SECOND) .. "s"
-	elseif ms < HOUR then
-		return ms // MINUTE .. "m"
-	elseif ms < DAY then
-		return pair(ms // HOUR, "h", ms % HOUR // MINUTE, "m")
-	end
-	return pair(ms // DAY, "d", ms % DAY // HOUR, "h")
-end
-
-local function clock(ms: number): string
-	if ms < SECOND then
-		return math.floor(ms) .. " ms"
-	elseif ms < MINUTE then
-		return string.format("%.1fs", ms / SECOND)
-	elseif ms < HOUR then
-		return pair(ms // MINUTE, "m", ms % MINUTE // SECOND, "s")
-	end
-	return span(ms)
-end
-
 local function counted(count: number, one: string, many: string): string
 	return `{grouped(count)} {if count == 1 then one else many}`
 end
@@ -204,7 +172,7 @@ local function draw_state(parent: any, body: Body, chat: Chat)
 	local row = box(parent, "state", "ag-state")
 	frame.text(row, "word", "ag-word st-" .. chat.state, STATE_WORD[chat.state])
 	if chat.since_ms and chat.state ~= "exited" then
-		frame.text(row, "since", "ag-dim", span(body.now_ms - chat.since_ms))
+		frame.text(row, "since", "ag-dim", duration.span(body.now_ms - chat.since_ms))
 	end
 	if chat.model then
 		el(row, "model", "span", { class = "ag-model", text = model_name(chat.model), title = chat.model })
@@ -336,7 +304,7 @@ local function draw_tokens(parent: any, detail: Detail)
 	draw_fact(grid, "Cache read", tokens.cache_read)
 	draw_fact(grid, "Output", tokens.output)
 	draw_fact(grid, "Cache write", tokens.cache_write)
-	local said = `{counted(detail.requests, "request", "requests")} in {span(detail.updated_ms - detail.started_ms)}`
+	local said = `{counted(detail.requests, "request", "requests")} in {duration.span(detail.updated_ms - detail.started_ms)}`
 	if detail.compactions > 0 then
 		said ..= `, compacted {if detail.compactions == 1 then "once" else detail.compactions .. " times"}`
 	end
@@ -560,7 +528,7 @@ local function draw_chat(parent: any, body: Body, chat: Chat, send: Send)
 	draw_cost(scroll, chat)
 	local detail = chat.detail
 	if chat.problem then
-		local age = if detail then `Last read {span(body.now_ms - detail.updated_ms)} ago` else nil
+		local age = if detail then `Last read {duration.span(body.now_ms - detail.updated_ms)} ago` else nil
 		draw_problem(scroll, chat.problem, age, send)
 	end
 	if detail then
@@ -590,7 +558,7 @@ local function draw_shell(parent: any, shell: types.Shell, send: Send)
 		local group = box(scroll, "running", "ag-command live")
 		local head = box(group, "head", "ag-head")
 		frame.text(head, "name", "ag-word st-working", "Running")
-		frame.text(head, "took", "ag-num", clock(running.ms))
+		frame.text(head, "took", "ag-num", duration.took(running.ms))
 		el(group, "line", "span", { class = "ag-code", text = running.line, title = running.line })
 	elseif program then
 		frame.text(scroll, "running", "ag-word st-working", program .. " is running")
@@ -601,7 +569,7 @@ local function draw_shell(parent: any, shell: types.Shell, send: Send)
 		local good = last.status == 0
 		frame.text(head, "name", "ag-title", "Last command")
 		frame.text(head, "status", if good then "ag-exit good" else "ag-exit bad", if good then "succeeded" else `exit {last.status}`)
-		frame.text(head, "took", "ag-num", clock(last.took_ms))
+		frame.text(head, "took", "ag-num", duration.took(last.took_ms))
 		el(group, "line", "span", { class = "ag-code", text = last.line, title = last.line })
 	elseif running == nil and program == nil then
 		frame.text(scroll, "none", "ag-note", "No command has run here yet")
@@ -640,7 +608,7 @@ local function draw_row(parent: any, body: Body, row: types.Row, send: Send)
 	local meta = box(main, "meta", "ag-meta")
 	local place = if row.host then `{row.host}: {row.folder}` else row.folder
 	frame.text(meta, "place", "ag-clip", place)
-	local since = if row.since_ms and row.state ~= "exited" then " " .. span(body.now_ms - row.since_ms) else ""
+	local since = if row.since_ms and row.state ~= "exited" then " " .. duration.span(body.now_ms - row.since_ms) else ""
 	frame.text(meta, "state", "ag-rowstate st-" .. row.state, STATE_WORD[row.state] .. since)
 	frame.text(
 		item,
@@ -686,7 +654,7 @@ end
 
 local function limit_said(window: types.Window, now_ms: number): string
 	local state = window.state
-	local reset = if window.reset_ms and window.reset_ms > now_ms then span(window.reset_ms - now_ms) else nil
+	local reset = if window.reset_ms and window.reset_ms > now_ms then duration.span(window.reset_ms - now_ms) else nil
 	if state == "exhausted" then
 		return if reset then "Used up, back in " .. reset else "Used up"
 	elseif state == "gated" then
@@ -694,7 +662,7 @@ local function limit_said(window: types.Window, now_ms: number): string
 	end
 	local word: string? = nil
 	if state == "run_out" then
-		word = if window.out_ms and window.out_ms > now_ms then "Runs out in " .. span(window.out_ms - now_ms) else "Runs out early"
+		word = if window.out_ms and window.out_ms > now_ms then "Runs out in " .. duration.span(window.out_ms - now_ms) else "Runs out early"
 	elseif state == "hot" then
 		word = "Heavy use"
 	elseif state == "near" then
@@ -856,7 +824,7 @@ local function draw_limits(parent: any, body: Body, send: Send)
 		end
 		return
 	end
-	local age = span(now_ms - read_ms)
+	local age = duration.span(now_ms - read_ms)
 	local scroll = box(parent, "limits", "wp-scroll ag-now")
 	if limits.problem then
 		draw_problem(scroll, limits.problem, `Last read {age} ago`, send)
