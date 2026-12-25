@@ -95,11 +95,14 @@ tern-plugin:
             if [[ -f "$plugins/$plugin.path" ]]; then
                 tern.exe plugin unlink "$plugin"
             fi
-            tern.exe plugin install "$(wslpath -w "$src")" --force
+            rsync -rt --delete --exclude __pycache__ --exclude .ruff_cache "$src/" "$plugins/$plugin/"
         else
             tern plugin link "$src"
         fi
     done
+    if [[ "$tern" == tern.exe ]]; then
+        tern.exe plugin reload
+    fi
 
 # Copy the review block (tern/review) to a remote Tern host over SSH, so "Review changes" works on its terminals; reloads every attached host's plugins.
 tern-review-host address:
@@ -128,13 +131,13 @@ tern-host:
     fi
     [[ "$dst" -ef "$src" ]] || { echo "$dst exists and is not a link to $src; move it aside to link tern-omp-fork" >&2; exit 1; }
 
-# Zip the Tern plugins (nav, workspace, review) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
+# Zip the Tern plugins (nav, workspace) for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
 tern-zip out="tern-plugins.zip":
     #!/usr/bin/env bash
     set -euo pipefail
     out="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "{{ out }}")"
     cd "{{ justfile_directory() }}/tern"
-    python3 -m zipfile -c "$out" nav workspace review
+    python3 -m zipfile -c "$out" nav workspace
     echo "wrote $out"
 
 # Deploy the Windows keyboard layer, Caps+F helper, GlazeWM config, and Zebar workspace pack from WSL.

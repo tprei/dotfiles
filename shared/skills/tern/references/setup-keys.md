@@ -12,4 +12,4 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 
 - Verified on 0.9.60: `tern plugin reload` and **Reload plugins** log `settings loaded` but apply neither the keybinds nor anything else from `settings.json`, and the window keeps the keymap it started with; Tern does not watch `settings.json` either. Only **Reload settings** (`reload_config`, `ctrl+a>r`) or a restart applies it. So `window.luau` runs `cx:action("reload_config")` once each time the plugin loads (it does not load the plugins again), and `just tern-keys` ends with a plugin reload. A chord that still runs an old action, or a theme or tab width that did not change, means settings were not reloaded.
 
-- `just tern-zip` writes `tern-plugins.zip` in the repo root with the `nav`, `workspace` and `review` folders, for an iPhone client; unpack it in the Files app under On My iPhone › Tern › Plugins.
+- `just tern-zip` writes `tern-plugins.zip` in the repo root with the `nav` and `workspace` folders, for an iPhone client (iOS skips host plugins, so `review` stays out); unpack it in the Files app under On My iPhone › Tern › Plugins.
