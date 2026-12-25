@@ -3,6 +3,7 @@ local doc = require("./doc")
 
 type Doc = doc.Doc
 type Pos = doc.Pos
+type Hits = doc.Hits
 export type Match = { row: number, col: number, to_row: number, to_col: number }
 
 local MAX_STEPS = 1000
@@ -387,86 +388,119 @@ local function inside(match: Match, from: Pos, back: boolean): boolean
 	return doc.earlier(from, match)
 end
 
+local function search(d: Doc, query: string): Hits
+	local held = d.hits
+	local fresh = held ~= nil
+		and held.version == d.version
+		and held.joins == d.joins
+		and held.first == d.first
+		and held.last == d.last
+	if held and fresh and held.query == query then
+		return held
+	end
+	local exact = query ~= string.lower(query)
+	local rows: { number } = {}
+	local sums: { number } = {}
+	local total = 0
+	local function visit(row: number): number
+		local text, line = text_at(d, row, exact)
+		local here = count(text, query)
+		if here > 0 then
+			total += here
+			rows[#rows + 1] = row
+			sums[#sums + 1] = total
+		end
+		return if line then line.rows[#line.rows] + 1 else row + 1
+	end
+	if held and fresh and string.sub(query, 1, #held.query) == held.query then
+		for _, row in held.rows do
+			visit(row)
+		end
+	else
+		local row = d.first
+		while row <= d.last do
+			row = visit(row)
+		end
+	end
+	local hits: Hits = {
+		query = query,
+		version = d.version,
+		joins = d.joins,
+		first = d.first,
+		last = d.last,
+		rows = rows,
+		sums = sums,
+	}
+	d.hits = hits
+	return hits
+end
+
+local function reach(rows: { number }, row: number): number
+	local low, high = 1, #rows + 1
+	while low < high do
+		local middle = (low + high) // 2
+		if rows[middle] < row then
+			low = middle + 1
+		else
+			high = middle
+		end
+	end
+	return low
+end
+
 function motion.next(d: Doc, query: string, from: Pos, back: boolean): Match?
-	if query == "" then
+	local rows = if query == "" then {} else search(d, query).rows
+	if #rows == 0 then
 		return nil
 	end
 	local exact = query ~= string.lower(query)
-	local found: { Match } = {}
 	local start = doc.line_start(d, math.clamp(from.row, d.first, d.last))
-	if not back then
-		local row = start
-		while row <= d.last do
-			row = scan(d, row, query, exact, found)
+	local at = reach(rows, start)
+	local found: { Match } = {}
+	if rows[at] == start then
+		scan(d, start, query, exact, found)
+		if back then
+			for index = #found, 1, -1 do
+				if inside(found[index], from, true) then
+					return found[index]
+				end
+			end
+		else
 			for _, match in found do
 				if inside(match, from, false) then
 					return match
 				end
 			end
-			table.clear(found)
-		end
-		row = d.first
-		while row <= start do
-			row = scan(d, row, query, exact, found)
-			if found[1] then
-				return found[1]
-			end
-		end
-		return nil
-	end
-	local row = start
-	while row >= d.first do
-		scan(d, row, query, exact, found)
-		for at = #found, 1, -1 do
-			if inside(found[at], from, true) then
-				return found[at]
-			end
+			at += 1
 		end
 		table.clear(found)
-		if row == d.first then
-			break
-		end
-		row = doc.line_start(d, row - 1)
 	end
-	row = doc.line_start(d, d.last)
-	while row >= start do
-		scan(d, row, query, exact, found)
-		if #found > 0 then
-			return found[#found]
-		end
-		if row == d.first then
-			break
-		end
-		row = doc.line_start(d, row - 1)
+	if back then
+		scan(d, rows[at - 1] or rows[#rows], query, exact, found)
+		return found[#found]
 	end
-	return nil
+	scan(d, rows[at] or rows[1], query, exact, found)
+	return found[1]
 end
 
 function motion.tally(d: Doc, query: string, at: Pos): { at: number, total: number }
-	local index = 0
-	local total = 0
-	local exact = query ~= string.lower(query)
-	local found: { Match } = {}
+	if query == "" then
+		return { at = 0, total = 0 }
+	end
+	local hits = search(d, query)
 	local own = doc.line_start(d, math.clamp(at.row, d.first, d.last))
-	local row = d.first
-	while row <= d.last do
-		if row == own then
-			row = scan(d, row, query, exact, found)
-			for _, match in found do
-				if not doc.earlier(at, match) then
-					index += 1
-				end
+	local place = reach(hits.rows, own)
+	local index = hits.sums[place - 1] or 0
+	if hits.rows[place] == own then
+		local found: { Match } = {}
+		scan(d, own, query, query ~= string.lower(query), found)
+		for _, match in found do
+			if not doc.earlier(at, match) then
+				index += 1
 			end
-			total += #found
-		else
-			local text, line = text_at(d, row, exact)
-			local here = count(text, query)
-			index += if row < own then here else 0
-			total += here
-			row = if line then line.rows[#line.rows] + 1 else row + 1
 		end
 	end
-	return { at = index, total = total }
+	return { at = index, total = hits.sums[#hits.sums] or 0 }
 end
 
 function motion.seek(matches: { Match }, from: Pos, back: boolean): number?

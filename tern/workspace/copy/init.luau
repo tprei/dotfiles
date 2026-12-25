@@ -54,6 +54,9 @@ type Session = {
 	queue: { string },
 	settling: boolean,
 	commenting: boolean,
+	copying: boolean,
+	paused: boolean,
+	rebuilds: number,
 	anchored: Anchored?,
 	comments: number,
 	under: string?,
@@ -69,6 +72,9 @@ local MAX_COUNTED = 1000
 local MAX_RANGES = 16
 local NOTE_ROWS = 4
 local STALL_SECONDS = 1
+local MAX_REBUILDS = 3
+local SAMPLE_SECONDS = 0.05
+local PRINTING_SECONDS = 0.5
 local LOAD_HINT = "Loading…"
 local SEARCH_FOCUS_MS = 250
 local ALIASES: { [string]: string } = {
@@ -90,6 +96,7 @@ local ALIASES: { [string]: string } = {
 	["shift+0"] = ")",
 	["shift+/"] = "?",
 }
+local NEEDS_TEXT: { [string]: boolean } = { y = true, enter = true, c = true, x = true }
 local MOTIONS: { [string]: boolean } = {
 	h = true,
 	j = true,
@@ -360,6 +367,7 @@ local function sync(cx: WindowCx, s: Session): terminal.Change
 	local depth, text = s.at.row - t.top, doc.line(t.doc, s.at.row)
 	local change: terminal.Change = terminal.sync(cx, t)
 	if change == "rebuilt" then
+		s.rebuilds += 1
 		s.at = { row = terminal.nearest(t, t.top + depth, text), col = s.at.col }
 		reset(s)
 	elseif change == "moved" then
@@ -463,11 +471,24 @@ local function fill_rest(s: Session, sheet: Sheet)
 	end)
 end
 
+local function pauses(cx: WindowCx, s: Session): boolean
+	local change = sync(cx, s)
+	s.paused = change == "lost" or (change ~= "same" and not s.paused)
+	return s.paused
+end
+
 local function load_more(cx: WindowCx, s: Session): boolean
 	local t = s.term
 	if t then
-		sync(cx, s)
-		return (not t.ended and terminal.load_down(cx, t)) or terminal.load(cx, t)
+		if s.rebuilds > MAX_REBUILDS then
+			return false
+		elseif pauses(cx, s) then
+			return true
+		elseif t.ended or t.deep then
+			return terminal.load(cx, t)
+		end
+		terminal.load_down(cx, t)
+		return true
 	end
 	return fill(cx, s, s.sheet :: Sheet)
 end
@@ -504,6 +525,24 @@ local function load_while(
 	next_step(s, load, load.run)
 end
 
+local function when_steady(cx: WindowCx, s: Session, run: (cx: WindowCx, change: terminal.Change) -> ())
+	local change: terminal.Change = sync(cx, s)
+	if change == "same" or change == "moved" or change == "rebuilt" then
+		run(cx, change)
+		return
+	end
+	local checked = true
+	load_while(cx, s, function(next: WindowCx): boolean
+		change = if checked then "lost" else sync(next, s)
+		checked = false
+		return change == "lost"
+	end, function(last: WindowCx)
+		finish(last, s, function(next: WindowCx)
+			run(next, change)
+		end)
+	end)
+end
+
 type Follow = "keep" | "center" | "stay"
 
 local function present(cx: WindowCx, s: Session, follow: Follow)
@@ -511,6 +550,9 @@ local function present(cx: WindowCx, s: Session, follow: Follow)
 	local sheet = s.sheet
 	if t and follow ~= "stay" and terminal.far(t, s.at.row) then
 		load_while(cx, s, function(next: WindowCx): boolean
+			if pauses(next, s) then
+				return true
+			end
 			local moved = terminal.approach(next, t, s.at.row)
 			paint(s)
 			return moved
@@ -522,6 +564,7 @@ local function present(cx: WindowCx, s: Session, follow: Follow)
 		return
 	elseif t and follow ~= "stay" then
 		terminal.show(cx, t, s.at.row, follow == "center")
+		s.at = doc.clamp(t.doc, s.at)
 	elseif sheet and follow ~= "stay" then
 		page.show(sheet.page, s.at.row, follow == "center")
 	end
@@ -531,19 +574,40 @@ local function present(cx: WindowCx, s: Session, follow: Follow)
 	settle(s)
 end
 
+local function find_wraps(cx: WindowCx, s: Session, load: Load, after: (cx: WindowCx) -> ())
+	local t = s.term
+	if t == nil then
+		after(cx)
+		return
+	end
+	terminal.wraps(cx, t)
+	next_step(s, load, after)
+end
+
+local function with_wraps(cx: WindowCx, s: Session, after: (cx: WindowCx) -> ())
+	load_while(cx, s, function(): boolean
+		return false
+	end, function(next: WindowCx, load: Load)
+		find_wraps(next, s, load, function(last: WindowCx)
+			finish(last, s, after)
+		end)
+	end)
+end
+
 local function with_all(cx: WindowCx, s: Session, after: (cx: WindowCx) -> ())
+	local t = s.term
+	if t then
+		terminal.retry(t)
+		s.rebuilds = 0
+	end
 	load_while(cx, s, function(next: WindowCx): boolean
 		return load_more(next, s)
-	end, function(next: WindowCx, load: Load)
-		local t = s.term
-		if t == nil then
-			finish(next, s, after)
-			return
-		end
-		next_step(s, load, function(again: WindowCx)
-			terminal.wraps(again, t)
-			next_step(s, load, function(last: WindowCx)
-				finish(last, s, after)
+	end, function(_: WindowCx, load: Load)
+		next_step(s, load, function(next: WindowCx)
+			find_wraps(next, s, load, function(last: WindowCx)
+				finish(last, s, function(steady: WindowCx)
+					when_steady(steady, s, after)
+				end)
 			end)
 		end)
 	end)
@@ -601,30 +665,47 @@ local function travel(cx: WindowCx, s: Session, key: string, count: number?)
 	end
 end
 
+local function busy(cx: WindowCx, s: Session): boolean
+	local info = cx.session:pane(s.pane)
+	return not (info and info.at_prompt)
+end
+
 local function go_down(cx: WindowCx, s: Session, t: terminal.Term)
-	local before = if t.ended then t.bottom else nil
+	local total = if t.ended or s.anchor then nil else terminal.count(cx, t)
+	local since = os.clock()
+	local skipped = false
+	terminal.retry(t)
 	load_while(cx, s, function(next: WindowCx): boolean
-		if terminal.load_down(next, t) then
+		if pauses(next, s) then
 			return true
-		elseif t.ended then
-			return false
+		elseif not (t.ended or t.deep) then
+			terminal.load_down(next, t)
+			return true
 		elseif s.anchor == nil then
-			terminal.skip_down(next, t)
+			if total and os.clock() - since < SAMPLE_SECONDS then
+				return true
+			elseif total and total ~= terminal.count(next, t) then
+				t.fed = os.clock()
+			end
+			terminal.skip_down(next, t, busy(next, s))
+			skipped = true
 			return false
 		end
-		local more = not terminal.read_down(next, t) and t.doc.last - t.doc.first < MAX_ROWS
+		local ended = terminal.read_down(next, t) or terminal.astray(t)
+		local more = not ended and t.doc.last - t.doc.first < MAX_ROWS
 		paint(s)
 		return more
 	end, function(last: WindowCx)
 		finish(last, s, function(next: WindowCx)
 			s.anchored = nil
-			local grew = before ~= nil and t.ended and t.bottom > before
-			local info = next.session:pane(s.pane)
-			local printing = grew and s.anchor == nil and not (info and info.at_prompt)
-			terminal.view(next, t, if printing then t.bottom - 1 else t.bottom)
-			move(next, s, "G", nil)
-			t.row = math.min(s.at.row, t.top + t.height - 1)
-			s.at = doc.clamp(t.doc, { row = t.row, col = s.at.col })
+			if not skipped then
+				local printing = busy(next, s) and terminal.fed(t, PRINTING_SECONDS)
+				terminal.view(next, t, if printing then t.bottom - 1 else t.bottom)
+			end
+			local pos, want = motion.move(t.doc, s.at, s.want, "G", nil)
+			t.row = math.min(pos.row, t.top + t.height - 1)
+			s.at = doc.clamp(t.doc, { row = t.row, col = pos.col })
+			s.want = want
 			present(next, s, "stay")
 		end)
 	end)
@@ -668,7 +749,8 @@ end
 
 function check(cx: WindowCx, s: Session)
 	local t = s.term
-	if t and s.loading == nil and sync(cx, s) ~= "same" then
+	local change = if t and s.loading == nil then sync(cx, s) else "same"
+	if t and (change == "moved" or change == "rebuilt") then
 		pull_in(cx, s, t.top, t.top + t.height - 1)
 		annotate(cx, s)
 		paint(s)
@@ -740,10 +822,6 @@ local function comment_jump(cx: WindowCx, s: Session, back: boolean)
 end
 
 local function yank(cx: WindowCx, s: Session)
-	local t = s.term
-	if t then
-		terminal.wraps(cx, t)
-	end
 	local text = selection_text(s)
 	if string.find(text, "%S") == nil then
 		s.hint = "Nothing to copy here"
@@ -751,15 +829,18 @@ local function yank(cx: WindowCx, s: Session)
 		return
 	end
 	cx:copy(text)
-	panel.close(shown, cx)
-	cx:toast("success", "Copied", `{utf8.len(text) or #text} characters`)
+	local load: Load = {
+		at = os.clock(),
+		run = function(next: WindowCx)
+			next:toast("success", "Copied", `{utf8.len(text) or #text} characters`)
+			panel.close(shown, next)
+		end,
+	}
+	s.loading = load
+	next_step(s, load, load.run)
 end
 
 local function comment(cx: WindowCx, s: Session)
-	local t = s.term
-	if t then
-		terminal.wraps(cx, t)
-	end
 	local anchor = s.anchor
 	local provider = notes
 	if anchor == nil and provider then
@@ -836,6 +917,7 @@ local function return_to(cx: WindowCx, s: Session, origin: Origin)
 	local sheet = s.sheet
 	if t then
 		terminal.view(cx, t, origin.top)
+		pull_in(cx, s, t.top, t.top + t.height - 1)
 	elseif sheet then
 		page.view(sheet.page, origin.top)
 	end
@@ -885,7 +967,9 @@ local function cancel_search(cx: WindowCx, s: Session, origin: Origin)
 	end
 	s.backward = origin.backward
 	s.hint = ""
-	return_to(cx, s, origin)
+	when_steady(cx, s, function(next: WindowCx)
+		return_to(next, s, origin)
+	end)
 end
 
 local function search_ready(cx: WindowCx, s: Session, origin: Origin)
@@ -928,18 +1012,24 @@ local function search_event(cx: WindowCx, s: Session, origin: Origin, ev: panel.
 	if ev.ev == "search.cancel" then
 		cancel_search(cx, s, origin)
 	elseif ev.ev == "search.submit" then
-		if s.loading then
-			s.submitted = true
-		else
-			confirm_search(cx, s, origin)
+		s.submitted = true
+		if s.loading == nil then
+			when_steady(cx, s, function(next: WindowCx)
+				search_ready(next, s, origin)
+			end)
 		end
 	else
 		s.draft = ev.value
 		if s.loading then
 			panel.update(shown, body(s))
-		else
-			preview(cx, s, origin)
+			return
 		end
+		when_steady(cx, s, function(next: WindowCx)
+			preview(next, s, origin)
+			if s.submitted then
+				confirm_search(next, s, origin)
+			end
+		end)
 	end
 end
 
@@ -947,22 +1037,13 @@ local function counting(s: Session, key: string): boolean
 	return string.match(key, "^%d$") ~= nil and not (s.count == "" and key == "0")
 end
 
-function command(cx: WindowCx, s: Session, key: string)
-	s.commenting = false
-	if counting(s, key) then
-		s.count = tostring(math.min(MAX_COUNT, tonumber(s.count .. key) :: number))
-		panel.update(shown, body(s))
-		return
-	end
+local function run(cx: WindowCx, s: Session, key: string)
+	s.copying = key == "y" or key == "enter"
 	local count = tonumber(s.count)
 	s.count = ""
 	s.hint = ""
 	if key ~= "n" and key ~= "N" then
 		s.match = nil
-	end
-	if sync(cx, s) == "rebuilt" and not MOTIONS[key] then
-		present(cx, s, "keep")
-		return
 	end
 	if MOTIONS[key] then
 		travel(cx, s, key, count)
@@ -991,10 +1072,14 @@ function command(cx: WindowCx, s: Session, key: string)
 		end
 	elseif key == "[" or key == "]" then
 		comment_jump(cx, s, key == "[")
-	elseif key == "y" or key == "enter" then
-		yank(cx, s)
+	elseif s.copying then
+		with_wraps(cx, s, function(next: WindowCx)
+			yank(next, s)
+		end)
 	elseif key == "c" then
-		comment(cx, s)
+		with_wraps(cx, s, function(next: WindowCx)
+			comment(next, s)
+		end)
 	elseif key == "x" then
 		uncomment(cx, s)
 	elseif key == "ctrl+enter" or key == "shift+enter" then
@@ -1002,11 +1087,38 @@ function command(cx: WindowCx, s: Session, key: string)
 	elseif key == "escape" and s.anchor ~= nil then
 		s.anchor = nil
 		present(cx, s, "keep")
-	elseif key == "escape" or key == "q" then
-		panel.close(shown, cx)
 	else
 		present(cx, s, "keep")
 	end
+end
+
+function command(cx: WindowCx, s: Session, key: string)
+	s.commenting = false
+	if counting(s, key) then
+		s.count = tostring(math.min(MAX_COUNT, tonumber(s.count .. key) :: number))
+		panel.update(shown, body(s))
+		return
+	elseif key == "q" or (key == "escape" and s.anchor == nil) then
+		sync(cx, s)
+		panel.close(shown, cx)
+		return
+	elseif key == "/" or key == "?" then
+		sync(cx, s)
+		run(cx, s, key)
+		return
+	end
+	when_steady(cx, s, function(next: WindowCx, change: terminal.Change)
+		local t = s.term
+		if t and change == "moved" then
+			pull_in(next, s, t.top, t.top + t.height - 1)
+		end
+		if change == "rebuilt" and NEEDS_TEXT[key] then
+			s.count = ""
+			present(next, s, "keep")
+		else
+			run(next, s, key)
+		end
+	end)
 end
 
 function handle(ev: panel.Event, cx: WindowCx)
@@ -1032,13 +1144,14 @@ function handle(ev: panel.Event, cx: WindowCx)
 	elseif origin == nil and string.sub(ev.ev, 1, 4) == "key:" then
 		local chord = string.sub(ev.ev, 5)
 		local key = ALIASES[chord] or chord
-		local busy = s.loading ~= nil or #s.queue > 0
-		if busy and chord == "escape" and (s.term or s.loading == nil) then
+		local waits = s.loading ~= nil or #s.queue > 0
+		local copying = s.copying and s.loading ~= nil and #s.queue == 0
+		if waits and not copying and chord == "escape" and (s.term or s.loading == nil) then
 			halt(s)
 			retake(cx, s)
-		elseif busy and (chord == "escape" or chord == "q") then
+		elseif waits and not copying and (chord == "escape" or chord == "q") then
 			panel.close(shown, cx)
-		elseif busy then
+		elseif waits then
 			s.queue[#s.queue + 1] = key
 		else
 			command(cx, s, key)
@@ -1241,6 +1354,9 @@ local function new_session(pane: number, sheet: Sheet?, t: terminal.Term?, at: P
 		queue = {},
 		settling = false,
 		commenting = false,
+		copying = false,
+		paused = false,
+		rebuilds = 0,
 		anchored = nil,
 		comments = 0,
 		under = nil,
@@ -1382,7 +1498,7 @@ local function start(cx: WindowCx)
 	local waiting: Opening = { pane = pane, early = {} }
 	opening = waiting
 	if t then
-		begin(cx, waiting, new_session(pane, nil, t, last_written(t.doc, t.top, terminal.clear_rows(t))))
+		begin(cx, waiting, new_session(pane, nil, t, last_written(t.doc, t.top, terminal.clear_rows(t, t.top))))
 	elseif p then
 		panel.open(shown, cx, LOADING, true)
 		open_page(cx, waiting, p)

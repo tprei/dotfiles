@@ -4,12 +4,23 @@ local width = require("../terminal/width")
 export type Pos = { row: number, col: number }
 export type Line = { text: string, rows: { number }, offsets: { number } }
 export type Held = { text: string, lower: string, stop: number, line: Line? }
+export type Hits = {
+	query: string,
+	version: number,
+	joins: { [number]: string },
+	first: number,
+	last: number,
+	rows: { number },
+	sums: { number },
+}
 export type Doc = {
 	first: number,
 	last: number,
 	rows: { [number]: string },
 	joins: { [number]: string },
+	version: number,
 	held: { [number]: Held }?,
+	hits: Hits?,
 }
 
 local doc = {}
@@ -19,7 +30,7 @@ function doc.new(rows: { string }): Doc
 	for at, row in rows do
 		held[at] = row
 	end
-	return { first = 1, last = #rows, rows = held, joins = {}, held = nil }
+	return { first = 1, last = #rows, rows = held, joins = {}, version = 0, held = nil, hits = nil }
 end
 
 function doc.line(d: Doc, row: number): string
@@ -178,8 +189,9 @@ function doc.cover(d: Doc, a: Pos, b: Pos, whole: boolean, low: number, high: nu
 	return out
 end
 
-local function rtrim(text: string): string
-	return (string.gsub(text, "[ \t]+$", ""))
+function doc.rtrim(text: string): string
+	local _, blanks = string.find(string.reverse(text), "^[ \t]*")
+	return if blanks == 0 then text else string.sub(text, 1, #text - (blanks or 0))
 end
 
 function doc.line_end(d: Doc, row: number): number
@@ -199,18 +211,17 @@ function doc.selected(d: Doc, a: Pos, b: Pos, linewise: boolean): string
 		local text = doc.line(d, row)
 		local from = if row == first.row and not linewise then first.col else 0
 		local to = if row == last.row and not linewise then doc.after(text, last.col) else #text
-		line ..= string.sub(text, from + 1, to)
+		local part = if from == 0 and to == #text then text else string.sub(text, from + 1, to)
+		line = if line == "" then part else line .. part
 		local gap = d.joins[row]
-		if row == bottom then
-			out[#out + 1] = rtrim(line)
-		elseif gap ~= nil then
+		if gap ~= nil and row ~= bottom then
 			line ..= gap
 		else
-			out[#out + 1] = rtrim(line) .. "\n"
+			out[#out + 1] = doc.rtrim(line)
 			line = ""
 		end
 	end
-	return table.concat(out)
+	return table.concat(out, "\n")
 end
 
 return doc

@@ -68,7 +68,7 @@ local ASK_BLANK: Row = { node = nil, line = 0, stop = 0, pieces = {}, kind = "as
 local page = {}
 
 local function blank_doc(): Doc
-	return { first = 1, last = 0, rows = {}, joins = {}, held = {} }
+	return { first = 1, last = 0, rows = {}, joins = {}, version = 0, held = {}, hits = nil }
 end
 
 local function whole(cx: WindowCx, pane: number, child: TspNode): TspNode
@@ -774,7 +774,11 @@ function page.text(p: Page, a: Pos, b: Pos, linewise: boolean): string
 	local parts: { string } = {}
 	for _, range in page.ranges(p, a, b, linewise) do
 		local part = string.sub(p.texts[range.node], range.from + 1, range.to)
-		parts[#parts + 1] = (string.gsub((string.gsub(part, "[ \t]+\n", "\n")), "%s+$", ""))
+		if string.find(part, "[ \t]\n") then
+			part = string.gsub(part, "[ \t]+\n", "\n")
+		end
+		local _, blanks = string.find(string.reverse(part), "^%s*")
+		parts[#parts + 1] = string.sub(part, 1, #part - (blanks or 0))
 	end
 	return table.concat(parts, "\n\n")
 end
