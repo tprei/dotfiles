@@ -38,6 +38,7 @@ type State = {
 	marks: { [string]: number },
 	status: "loading" | "ready" | "clean" | "error",
 	error: string?,
+	applied: string?,
 	wanted: string,
 }
 type Entry = { state: State, cx: BlockCx, timer: TimerHandle?, loading: boolean, closed: boolean }
@@ -230,10 +231,7 @@ local function show_file(state: State, index: number)
 	end
 end
 
-local function refresh(state: State, pin: boolean)
-	local current = state.shown[state.file]
-	local line = state.rows[state.line]
-	local anchor = if state.anchor ~= nil then state.rows[state.anchor] else nil
+local function commented_paths(state: State): { [string]: boolean }
 	local commented: { [string]: boolean } = {}
 	for key in state.marks do
 		local path = string.match(key, "^(.*):%-?%d+$")
@@ -241,12 +239,34 @@ local function refresh(state: State, pin: boolean)
 			commented[path] = true
 		end
 	end
+	return commented
+end
+
+local function listed(state: State, file: File, commented: { [string]: boolean }): boolean
+	return state.mode == "all" or file.important or commented[file.path] == true
+end
+
+local function lingering(state: State): boolean
+	local commented = commented_paths(state)
+	for index, file in state.shown do
+		if index ~= state.file and not listed(state, file, commented) then
+			return true
+		end
+	end
+	return false
+end
+
+local function refresh(state: State, pin: boolean)
+	local current = state.shown[state.file]
+	local line = state.rows[state.line]
+	local anchor = if state.anchor ~= nil then state.rows[state.anchor] else nil
+	local commented = commented_paths(state)
 	local open: { File } = {}
 	local done: { File } = {}
 	local hidden: { [Kind]: number } = {}
 	for _, file in state.files do
 		local pinned = pin and current ~= nil and file.path == current.path
-		if state.mode == "all" or file.important or commented[file.path] or pinned then
+		if listed(state, file, commented) or pinned then
 			table.insert(if state.reviewed[file.path] == file.digest then done else open, file)
 		else
 			hidden[file.kind] = (hidden[file.kind] or 0) + 1
@@ -293,22 +313,31 @@ end
 local function fail(state: State, message: string)
 	state.status = "error"
 	state.error = message
+	state.applied = nil
 end
 
-local function apply(state: State, result: ProcessResult)
+local function apply(state: State, result: ProcessResult): boolean
 	if result.timed_out then
 		fail(state, "Timed out reading the changes")
-		return
+		return true
+	end
+	local digest = tern.sha256(result.stdout)
+	if digest == state.applied then
+		if not lingering(state) then
+			return false
+		end
+		refresh(state, true)
+		return true
 	end
 	local ok, decoded = pcall(tern.json.decode, result.stdout)
 	if not ok or type(decoded) ~= "table" then
 		local detail = string.match(result.stderr, "[^\r\n]+")
 		fail(state, detail or "Couldn't read the changes")
-		return
+		return true
 	end
 	if type(decoded.error) == "string" then
 		fail(state, decoded.error)
-		return
+		return true
 	end
 	local files: { File } = {}
 	if type(decoded.files) == "table" then
@@ -325,6 +354,8 @@ local function apply(state: State, result: ProcessResult)
 	state.branch = if type(decoded.branch) == "string" then decoded.branch else ""
 	state.error = nil
 	state.status = if #files == 0 then "clean" else "ready"
+	state.applied = digest
+	return true
 end
 
 local function load(entry: Entry)
@@ -339,9 +370,10 @@ local function load(entry: Entry)
 			if entry.closed then
 				return
 			end
-			apply(state, result)
-			fit(state, entry.cx.rows)
-			entry.cx:render()
+			if apply(state, result) then
+				fit(state, entry.cx.rows)
+				entry.cx:render()
+			end
 		end)
 	end, function(e)
 		failure = tostring(e)
@@ -547,6 +579,7 @@ tern.block.define("diff", {
 			marks = {},
 			status = "loading",
 			error = nil,
+			applied = nil,
 			wanted = args[3] or (if type(restored.base) == "string" then restored.base else ""),
 		}
 		fit(state, cx.rows)
