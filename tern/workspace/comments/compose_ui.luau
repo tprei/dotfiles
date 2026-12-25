@@ -17,9 +17,7 @@ local quote = ""
 local note = ""
 local entered = false
 
-local function el(parent: any, key: string | number, tag: string, props: { [string]: any }): any
-	return (tern :: any).kit.el(parent, key, tag, props)
-end
+local el = frame.el
 
 local function breaks(text: string): number
 	return #string.split(text, "\n")

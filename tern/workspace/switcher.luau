@@ -29,19 +29,6 @@ local function handlers(): Handlers
 	return assert(bound, "switcher.setup has not run")
 end
 
-local function try_mount(spec: UiMount): string?
-	local message: string? = nil
-	local ok = xpcall(function()
-		tern.ui.mount(MODAL, spec)
-	end, function(e)
-		message = tostring(e)
-	end)
-	if ok then
-		return nil
-	end
-	return message or "mount failed"
-end
-
 local function folder_state(group: model.Group): model.State
 	if group.waiting > 0 then
 		return "waiting"
@@ -166,22 +153,12 @@ pick.exclusive(function(cx: WindowCx)
 	end
 end)
 
-local function mount(cx: WindowCx, model_value: ViewModel): boolean
+local function mount(cx: WindowCx, model_value: ViewModel)
 	pick.close()
-	local message = try_mount({
+	tern.ui.mount(MODAL, {
 		ui = "modal", slot = "overlay.modal", model = model_value, event = on_event, closed = on_closed,
 	})
-	if message ~= nil then
-		cx:toast("error", "Couldn't open the switcher", message)
-		return false
-	end
 	set_view(cx, model_value.view)
-	tern.timer(0, function(_: WindowCx?)
-		if mounted == model_value.view then
-			tern.ui.update(MODAL, model_value)
-		end
-	end)
-	return true
 end
 
 function switcher.setup(h: Handlers)
@@ -194,10 +171,9 @@ end
 
 function switcher.keys(cx: WindowCx)
 	local rows = build_key_rows(cx)
-	if mount(cx, { view = "keys", rows = rows }) then
-		key_rows = rows
-		handlers().hints(cx, true)
-	end
+	mount(cx, { view = "keys", rows = rows })
+	key_rows = rows
+	handlers().hints(cx, true)
 end
 
 return switcher

@@ -1,4 +1,5 @@
 --!strict
+local comment_store = require("./comments/store")
 local comments = require("./comments")
 local panel = require("./panel/window")
 local prs = require("./prs")
@@ -6,7 +7,6 @@ local store = require("./store")
 
 local QUOTE_URL = "workspace://quote?"
 local BLOCK_KIND = "review.diff"
-local REF = "^review:(%d+):(.+):(%-?%d+)$"
 
 local review = {}
 
@@ -46,7 +46,7 @@ local function push_marks(cx: WindowCx, again: number?)
 	for _, comment in comments.pending() do
 		local ref = comment.ref
 		if ref ~= nil then
-			local pane, path, line = string.match(ref, REF)
+			local pane, path, line = string.match(ref, comment_store.REVIEW_REF)
 			local block = if shown ~= nil and shown.origin == comment.origin then shown.block else tonumber(pane)
 			if block ~= nil and path ~= nil and line ~= nil then
 				local list = keys[block] or {}

@@ -37,9 +37,7 @@ local LEAD_IN = 20
 
 local typed: string? = nil
 
-local function el(parent: any, key: string | number, tag: string, props: { [string]: any }): any
-	return (tern :: any).kit.el(parent, key, tag, props)
-end
+local el = frame.el
 
 local function char_end(text: string, at: number): number
 	local stop = at + 1
@@ -152,13 +150,12 @@ return frame.program({
 		}
 	end,
 	draw = function(parent: any, body: Body, _focused: boolean, send: Send)
-		local kit = (tern :: any).kit
 		if typed == body.query then
 			typed = nil
 		end
 		local well = el(parent, "well", "label", { class = "ex-well" })
 		frame.icon(well, "icon", "search")
-		kit.place(parent, "query", well, "input", {
+		frame.place(parent, "query", well, "input", {
 			class = "ex-query",
 			type = "text",
 			autocomplete = "off",

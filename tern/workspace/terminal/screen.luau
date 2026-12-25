@@ -35,6 +35,14 @@ function screen.rows(cx: WindowCx, pane: number): { string }?
 	return string.split(value, "\n")
 end
 
+function screen.is_omp(cx: WindowCx, pane: PaneInfo): boolean
+	if pane.kind ~= "agent" or pane.exited ~= nil then
+		return false
+	end
+	local surface = cx.session:surface(pane.pane, { depth = 1 })
+	return type(surface) == "table" and surface.surface.role == "omp.session"
+end
+
 function screen.is_grid(cx: WindowCx, pane: number): boolean
 	local info = cx.session:pane(pane)
 	if info == nil or (info.kind ~= "terminal" and info.kind ~= "agent") then

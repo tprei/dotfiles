@@ -127,19 +127,6 @@ local function current_folder(built: model.Rail): string?
 	return nil
 end
 
-local function try_mount(spec: UiMount): string?
-	local message: string? = nil
-	local ok = xpcall(function()
-		tern.ui.mount(RAIL, spec)
-	end, function(e)
-		message = tostring(e)
-	end)
-	if ok then
-		return nil
-	end
-	return message or "mount failed"
-end
-
 local function released()
 	mounted = false
 	sent = ""
@@ -176,20 +163,14 @@ local function push(cx: WindowCx, built: model.Rail)
 		end
 		return
 	end
-	tern.css("takeover", takeover)
-	local failure = try_mount({
+	tern.ui.mount(RAIL, {
 		ui = "sidebar",
 		slot = "sidebar.panel",
 		model = built,
 		event = event_handler,
 		closed = on_closed,
 	})
-	if failure ~= nil then
-		mount_failed = true
-		tern.css("takeover", "")
-		cx:toast("error", "Workspace sidebar could not mount", failure)
-		return
-	end
+	tern.css("takeover", takeover)
 	mounted = true
 	sent = encoded
 end

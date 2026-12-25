@@ -1,4 +1,5 @@
 --!strict
+local icons = require("icons")
 
 type Check = { name: string, state: "pass" | "fail" | "running" | "skipped", url: string? }
 type Pr = {
@@ -27,26 +28,10 @@ local REVIEW = { approved = "Approved", changes = "Changes requested", pending =
 local CHECK = { pass = "Passed", fail = "Failed", running = "Running", skipped = "Skipped" }
 local TONE = { pass = "st-done", fail = "st-failed", running = "st-working", none = "st-idle", skipped = "st-idle" }
 
-local function svg(body: string): string
-	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-		.. body
-		.. "</svg>"
-end
-
-local ICON = {
-	fail = svg('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'),
-	running = svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-	pass = svg('<path d="m5 12 4 4L19 6"/>'),
-	none = svg('<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>'),
-	open = svg('<path d="M13 5h6v6m0-6-8 8m5 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h5"/>'),
-	more = svg('<path d="m9 6 6 6-6 6"/>'),
-	less = svg('<path d="m6 9 6 6 6-6"/>'),
-	close = svg('<path d="M18 6 6 18M6 6l12 12"/>'),
-}
+local CI_ICON = { fail = icons.ci_fail, running = icons.ci_running, pass = icons.ci_pass, none = icons.ci_none }
 
 local current: ChecksModel? = nil
 local indices: { [number]: number } = {}
-local pendingFocus = false
 local canRun = false
 local canFix = false
 local canFold = false
@@ -113,7 +98,7 @@ local function createRow(ui: PaneUI, key: string, number: number)
 	ui.attr(open, "aria-label", openLabel)
 	ui.attr(open, "title", openLabel)
 	ui.bind(open, "click")
-	icon(ui, open .. "/i", open, ICON.open)
+	icon(ui, open .. "/i", open, icons.external)
 end
 
 local function runningChecks(pr: Pr): number
@@ -177,7 +162,7 @@ local function showRow(ui: PaneUI, key: string, pr: Pr, prior: Pr?, selected: bo
 	end
 	if prior == nil or pr.ci ~= prior.ci then
 		ui.classes(key .. "/ci", "pc-ci " .. TONE[pr.ci])
-		ui.svg(key .. "/ci/i", ICON[pr.ci])
+		ui.svg(key .. "/ci/i", CI_ICON[pr.ci])
 	end
 	local running = if pr.ci == "running" then runningChecks(pr) else 0
 	if prior == nil
@@ -231,7 +216,7 @@ end
 
 local function checkRow(ui: PaneUI, list: string, at: number, check: Check)
 	local line = element(ui, list .. "/" .. at, list, "li", "pc-check " .. TONE[check.state])
-	icon(ui, line .. "/i", line, ICON[if check.state == "skipped" then "none" else check.state])
+	icon(ui, line .. "/i", line, CI_ICON[if check.state == "skipped" then "none" else check.state])
 	text(ui, line .. "/name", line, "pc-check-name", check.name)
 	text(ui, line .. "/state", line, "pc-check-state", CHECK[check.state])
 end
@@ -270,7 +255,7 @@ local function showChecks(ui: PaneUI, pr: Pr, prior: Pr?, again: boolean)
 		element(ui, "fold", line, "button", "pc-fold")
 		ui.attr("fold", "aria-expanded", tostring(unfolded))
 		ui.bind("fold", "click")
-		icon(ui, "fold/i", "fold", if unfolded then ICON.less else ICON.more)
+		icon(ui, "fold/i", "fold", if unfolded then icons.open else icons.expand)
 		text(ui, "fold/name", "fold", "pc-check-name", quietSummary(pr))
 		element(ui, "fold/cap", "fold", "kbd", "pc-cap")
 		ui.text("fold/cap", "E")
@@ -410,8 +395,22 @@ local function fold(ui: PaneUI, model: ChecksModel)
 	end
 end
 
+local function scroll_to_selected(ui: PaneUI, model: ChecksModel)
+	ui.scroll_into_view(rowKey(model.selected) .. "/select", "nearest")
+end
+
+local function take_focus(ui: PaneUI)
+	local model = current
+	if model == nil then
+		return
+	end
+	ui.layer(ROOT, "modal", { trap = "modal", focus = ROOT })
+	if indices[model.selected] then
+		scroll_to_selected(ui, model)
+	end
+end
+
 local function mount(ui: PaneUI, model: ChecksModel)
-	pendingFocus = true
 	element(ui, ROOT, "", "button", "wm")
 	ui.attr(ROOT, "role", "dialog")
 	ui.attr(ROOT, "aria-modal", "true")
@@ -430,7 +429,7 @@ local function mount(ui: PaneUI, model: ChecksModel)
 	element(ui, "close", "top", "button", "pc-close")
 	ui.attr("close", "aria-label", "Close")
 	ui.bind("close", "click")
-	icon(ui, "close/i", "close", ICON.close)
+	icon(ui, "close/i", "close", icons.close)
 	element(ui, "close/cap", "close", "kbd", "pc-cap")
 	ui.text("close/cap", "ESC")
 	element(ui, "selection", ROOT, "span", "pc-sr")
@@ -451,20 +450,16 @@ local function mount(ui: PaneUI, model: ChecksModel)
 	hint(ui, "fix", "F", "ask the agent to fix it", true)
 	hint(ui, "copy", "Y", "copy link", true)
 	show(ui, model)
+	ui.after(0, take_focus)
 end
 
 local function update(ui: PaneUI, model: ChecksModel)
 	local prior = current
 	local oldAt = if prior then indices[prior.selected] else nil
 	show(ui, model)
-	local focus = pendingFocus
-	if focus then
-		pendingFocus = false
-		ui.layer(ROOT, "modal", { trap = "modal", focus = ROOT })
-	end
 	local selected = indices[model.selected]
-	if selected and (focus or prior == nil or model.selected ~= prior.selected or selected ~= oldAt) then
-		ui.scroll_into_view(rowKey(model.selected) .. "/select", "nearest")
+	if selected and (prior == nil or model.selected ~= prior.selected or selected ~= oldAt) then
+		scroll_to_selected(ui, model)
 	end
 end
 
@@ -542,7 +537,6 @@ local program: PaneProgram<ChecksModel> = {
 	unmount = function()
 		current = nil
 		indices = {}
-		pendingFocus = false
 		canRun = false
 		canFix = false
 		canFold = false

@@ -25,21 +25,22 @@ workspace-rail = "workspace-rail.svg"
 
 [ui.sidebar]
 entry = "sidebar.luau"
-modules = ["panel/keys.luau", "duration.luau"]
+modules = ["panel/keys.luau", "duration.luau", "tree.luau", "icons.luau", "providers.luau"]
 
 [ui.modal]
 entry = "modal.luau"
-modules = ["panel/keys.luau"]
+modules = ["panel/keys.luau", "tree.luau", "icons.luau"]
 
 [ui.strip]
 entry = "strip.luau"
+modules = ["keystrip.luau"]
 
 [ui.keys]
 entry = "keys_ui.luau"
 
 [ui.agent]
 entry = "agent/ui.luau"
-modules = ["panel/frame.luau", "agent/types.luau", "duration.luau"]
+modules = ["panel/frame.luau", "agent/types.luau", "duration.luau", "providers.luau"]
 
 [ui.comments]
 entry = "comments/list_ui.luau"
@@ -63,6 +64,8 @@ modules = ["panel/frame.luau", "panel/keys.luau", "extract/types.luau"]
 
 [ui.hints]
 entry = "extract/strip.luau"
+modules = ["keystrip.luau"]
 
 [ui.checks]
 entry = "checks_ui.luau"
+modules = ["icons.luau"]

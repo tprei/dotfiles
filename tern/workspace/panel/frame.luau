@@ -55,6 +55,9 @@ local GRIP_PX = 16
 local GRIP_LINES = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
 	.. 'stroke-width="1.5" stroke-linecap="round"><path d="M12.5 6.5l-6 6M12.5 10.5l-2 2"/></svg>'
 
+frame.el = kit.el
+frame.place = kit.place
+
 function frame.bufo(parent: any, key: string | number, name: string): any
 	return kit.el(parent, key, "span", { class = "bufo b-" .. name, ["aria-hidden"] = "true" })
 end

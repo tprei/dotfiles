@@ -17,6 +17,7 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 - Don't use `trap = "modal"` for this: `cx.session:view` returns nil under it, so nothing can read the screen, and clicks outside go nowhere.
 - Take the keyboard with `ui.layer(ROOT, "popover", { trap = "none", focus = key })`, from `ui.after(0, …)`. Give it back by presenting `"hidden"` and then `"popover"` without `focus`. Present `"hidden"` first when the panel already has it, or Tern remembers the panel itself as the place to return to.
 - Inside a text field Tern keeps Alt chords for typing; only Ctrl chords, Enter, Esc and the arrows can be claimed there. The Mac's layout is US-International, where Option types letters and `^ ' ~` are dead keys, so claim chords and never decode typed characters.
+- A panel that needs the keyboard as it opens takes it from `ui.after(0, …)` in its own `mount`. A second `tern.ui.update` right after `tern.ui.mount` is not needed.
 - `ui.send` works only while the bundle handles an event. From `mount`, `update` or a timer it is dropped or faults the panel.
 
 ## Drawing on a terminal (`tern/workspace/terminal/`)
@@ -50,4 +51,4 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 
 ## Tests
 
-A headless scenario splits `ctrl` in two: `key Control+d` triggers a plugin's `ctrl+d`, and `key Meta+d` is the `ctrl+d` a program receives, so use the first to test a shortcut and the second to test that it can't leak. `tests/fixtures/omp` is a fake chat that ends on `ctrl+d`, as omp does. `tern plugin test tern/workspace` runs `tests/*.txt` headless in both appearances and writes the shots to a temporary folder; `python3 -m unittest discover -s tern/workspace/tests` covers `usage.py`. Time stands still while a scenario waits for real output, so wait for text (`expect "tick 2"`) before pressing a key that must land after it.
+Run the scenarios from the dotfiles root, because their fixtures use paths relative to it. A headless scenario splits `ctrl` in two: `key Control+d` triggers a plugin's `ctrl+d`, and `key Meta+d` is the `ctrl+d` a program receives, so use the first to test a shortcut and the second to test that it can't leak. `tests/fixtures/omp` is a fake chat that ends on `ctrl+d`, as omp does. `tern plugin test tern/workspace` runs `tests/*.txt` headless in both appearances and writes the shots to a temporary folder; `python3 -m unittest discover -s tern/workspace/tests` covers `usage.py`. Time stands still while a scenario waits for real output, so wait for text (`expect "tick 2"`) before pressing a key that must land after it.

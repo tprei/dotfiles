@@ -2,6 +2,7 @@
 local rail = require("./rail")
 local nav = require("./nav")
 local model = require("./model")
+local store = require("./comments/store")
 
 local PLACEHOLDER_CHARS = 160
 
@@ -18,14 +19,6 @@ local function agent_of(pane: number): model.InputAgent?
 		end
 	end
 	return nil
-end
-
-local function clip(text: string): string
-	local cut = utf8.offset(text, PLACEHOLDER_CHARS + 1)
-	if cut == nil then
-		return text
-	end
-	return string.sub(text, 1, cut - 1)
 end
 
 function questions.items(agent: model.InputAgent, later: number): { PickItem }
@@ -69,7 +62,7 @@ function questions.show(cx: WindowCx, panes: { number }, index: number)
 	local title = agent.title
 	cx:pick({
 		items = questions.items(agent, #panes - index),
-		placeholder = clip(title .. ": " .. (asked or "needs your reply")),
+		placeholder = (store.clip(title .. ": " .. (asked or "needs your reply"), PLACEHOLDER_CHARS)),
 		action = "answer",
 	}):next(function(choice: PickItem?, _err: string?, picked: WindowCx?)
 		if choice == nil or picked == nil then

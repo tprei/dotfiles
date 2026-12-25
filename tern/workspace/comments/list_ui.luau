@@ -30,9 +30,7 @@ local CONFIRM_KEYS: { [string]: string } = {
 local selected_key: string? = nil
 local seen_key: string? = nil
 
-local function el(parent: any, key: string | number, tag: string, props: { [string]: any }): any
-	return (tern :: any).kit.el(parent, key, tag, props)
-end
+local el = frame.el
 
 local function sends(send: Send, event: string, value: string?): () -> ()
 	return function()

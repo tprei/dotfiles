@@ -403,21 +403,8 @@ local function fix_text(stack: Stack): string?
 end
 
 local function host_of(cx: WindowCx, pane: number): string?
-	local tab_id = cx.session:tab_of(pane)
-	local session_id: number? = nil
-	for _, tab in cx.session:tabs() do
-		if tab.id == tab_id then
-			session_id = tab.session
-		end
-	end
-	local host_id: number? = nil
-	for _, session in cx.sessions:list() do
-		if session.id == session_id then
-			host_id = session.host
-		end
-	end
 	for _, host in cx.hosts:list() do
-		if host.id == host_id then
+		if table.find(host.panes, pane) then
 			return host_key(host)
 		end
 	end
@@ -461,19 +448,6 @@ local function target_of(cx: WindowCx, row: string): Target?
 		end
 	end
 	return nil
-end
-
-local function try_mount(spec: UiMount): string?
-	local message: string? = nil
-	local ok = xpcall(function()
-		tern.ui.mount(MODAL, spec)
-	end, function(e)
-		message = tostring(e)
-	end)
-	if ok then
-		return nil
-	end
-	return message
 end
 
 local function checks_event(target: Target, stack: Stack, model: ChecksModel): MountHandler
@@ -554,20 +528,13 @@ function prs.open(cx: WindowCx, row: string)
 		selected = initial_selection(stack),
 		agent = target.agent,
 	}
-	local failure = try_mount({
+	tern.ui.mount(MODAL, {
 		ui = "checks",
 		slot = "overlay.modal",
 		model = model,
 		event = checks_event(target, stack, model),
 		closed = on_closed,
 	})
-	if failure ~= nil then
-		cx:toast("error", "Couldn't open the checks", failure)
-		return
-	end
-	tern.timer(0, function(_: WindowCx?)
-		tern.ui.update(MODAL, model)
-	end)
 end
 
 tern.command({

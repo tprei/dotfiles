@@ -1,5 +1,7 @@
 --!strict
 local keys = require("keys")
+local tree = require("tree")
+local ICONS = require("icons")
 
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 
@@ -19,39 +21,12 @@ type SwitchModel = { view: "switch", rows: { SwitchRow } }
 type KeysModel = { view: "keys", rows: { KeyRow } }
 type Modal = SwitchModel | KeysModel
 
-type Ev = "click" | "input" | "keydown"
-
-type Props = {
-	class: string?,
-	text: string?,
-	attrs: { [string]: string }?,
-	on: { Ev }?,
-	svg: string?,
-	field: string?,
-	keys: { [string]: string }?,
-}
-
-type Rec = {
-	parent: string,
-	class: string,
-	text: string?,
-	attrs: { [string]: string? },
-	binds: { [string]: boolean },
-	svg: string?,
-	field: string?,
-	keys: { [string]: string? },
-	kids: { string },
-}
+type Ev = tree.Ev
+type Props = tree.Props
 
 type Click = { name: string, value: string }
 
-type Pass = {
-	ui: PaneUI,
-	seen: { [string]: Rec },
-	kids: { [string]: { string } },
-	born: { [string]: boolean },
-	clicks: { [string]: Click },
-}
+type Pass = { clicks: { [string]: Click } }
 
 local BUFO: { [string]: string } = {
 	working = "work",
@@ -67,27 +42,8 @@ local WORD: { [string]: string } = {
 	failed = "failed",
 }
 
-local function svg(body: string): string
-	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-		.. body
-		.. "</svg>"
-end
-
-local ICONS: { [string]: string } = {
-	search = svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
-	close = svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
-	folder = svg(
-		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
-	),
-	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
-	history = svg('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'),
-}
-
-local NONE: { [string]: string } = {}
-local NO_EVENTS: { Ev } = {}
 local CLICK: { Ev } = { "click" }
 local INPUT: { Ev } = { "input" }
-local EMPTY: { string } = {}
 local LIST_KEYS: { [string]: string } = {
 	down = "down",
 	up = "up",
@@ -96,15 +52,13 @@ local LIST_KEYS: { [string]: string } = {
 	enter = "open",
 }
 
-local prev: { [string]: Rec } = {}
-local top: { string } = {}
+local nodes = tree.new()
 local clicks: { [string]: Click } = {}
 local current: Modal? = nil
 local shown = ""
 local query = ""
 local pick: string? = nil
 local order: { string } = {}
-local awaiting_focus = false
 
 local function chords_in(row: KeyRow): { string }
 	local chords: { string } = {}
@@ -124,167 +78,9 @@ local function spoken(chords: { string }): string
 	return table.concat(said, " or ")
 end
 
-local function put(p: Pass, key: string, parent: string, tag: string, props: Props): Rec
-	local ui = p.ui
-	local rec: Rec
-	local old = prev[key]
-	if old then
-		old.parent = parent
-		rec = old
-	else
-		ui.el(key, parent, tag)
-		local fresh: Rec = { parent = parent, class = "", attrs = {}, binds = {}, keys = {}, kids = {} }
-		rec = fresh
-		p.born[key] = true
-	end
-	local class = props.class or ""
-	if class ~= rec.class then
-		rec.class = class
-		ui.classes(key, class)
-	end
-	if props.text ~= rec.text then
-		rec.text = props.text
-		ui.text(key, props.text or "")
-	end
-	local attrs = props.attrs or NONE
-	for name, value in attrs do
-		if rec.attrs[name] ~= value then
-			rec.attrs[name] = value
-			ui.attr(key, name, value)
-		end
-	end
-	for name in rec.attrs do
-		if attrs[name] == nil then
-			rec.attrs[name] = nil
-			ui.unset(key, name)
-		end
-	end
-	local events: { Ev } = props.on or NO_EVENTS
-	for i = 1, #events do
-		local ev: Ev = events[i]
-		if not rec.binds[ev] then
-			rec.binds[ev] = true
-			ui.bind(key, ev)
-		end
-	end
-	local markup = props.svg
-	if markup and markup ~= rec.svg then
-		rec.svg = markup
-		ui.svg(key, markup)
-	end
-	local value = props.field
-	if value and value ~= rec.field then
-		rec.field = value
-		ui.field(key, value)
-	end
-	local claims = props.keys or NONE
-	for combo, action in claims do
-		if rec.keys[combo] ~= action then
-			rec.keys[combo] = action
-			ui.shortcut(key, combo, action)
-		end
-	end
-	for combo in rec.keys do
-		if claims[combo] == nil then
-			rec.keys[combo] = nil
-			ui.shortcut(key, combo, "")
-		end
-	end
-	p.seen[key] = rec
-	local list = p.kids[parent]
-	if list == nil then
-		list = {}
-		p.kids[parent] = list
-	end
-	table.insert(list, key)
-	return rec
-end
-
 local function el(p: Pass, key: string, parent: string, tag: string, props: Props): string
-	put(p, key, parent, tag, props)
+	tree.put(nodes, key, parent, tag, props)
 	return key
-end
-
-local function arrange(ui: PaneUI, parent: string, have: { string }, want: { string }, born: { [string]: boolean })
-	local wanted: { [string]: boolean } = {}
-	for _, k in want do
-		wanted[k] = true
-	end
-	local now: { string } = {}
-	for _, k in have do
-		if wanted[k] then
-			table.insert(now, k)
-		end
-	end
-	for _, k in want do
-		if born[k] then
-			table.insert(now, k)
-		end
-	end
-	local same = #now == #want
-	if same then
-		for i, k in want do
-			if now[i] ~= k then
-				same = false
-				break
-			end
-		end
-	end
-	if same then
-		return
-	end
-	local at: { [string]: number } = {}
-	for i, k in now do
-		at[k] = i
-	end
-	local tails: { number } = {}
-	local tailAt: { number } = {}
-	local back: { [number]: number } = {}
-	for i, k in want do
-		local x = at[k]
-		if x then
-			local lo, hi = 1, #tails
-			while lo <= hi do
-				local mid = (lo + hi) // 2
-				if tailAt[mid] < x then
-					lo = mid + 1
-				else
-					hi = mid - 1
-				end
-			end
-			tails[lo] = i
-			tailAt[lo] = x
-			back[i] = if lo > 1 then tails[lo - 1] else 0
-		end
-	end
-	local stays: { [number]: boolean } = {}
-	local i: number? = tails[#tails]
-	while i ~= nil and i > 0 do
-		stays[i] = true
-		i = back[i]
-	end
-	for j = #want, 1, -1 do
-		if not stays[j] then
-			ui.insert(want[j], parent, want[j + 1])
-		end
-	end
-end
-
-local function settle(p: Pass)
-	local rootWant = p.kids[""] or EMPTY
-	arrange(p.ui, "", top, rootWant, p.born)
-	top = rootWant
-	for key, rec in p.seen do
-		local want = p.kids[key] or EMPTY
-		arrange(p.ui, key, rec.kids, want, p.born)
-		rec.kids = want
-	end
-	for key, rec in prev do
-		if p.seen[key] == nil and (rec.parent == "" or p.seen[rec.parent] ~= nil) then
-			p.ui.remove(key)
-		end
-	end
-	prev = p.seen
 end
 
 local function label(p: Pass, key: string, parent: string, class: string, text: string): string
@@ -366,7 +162,7 @@ local function frame(p: Pass, view: string, title: string, task: string?, group:
 		label(p, "wm/h/g", "wm/h/n", "mg", group)
 	end
 	button(p, "wm/x", "wm/h", "ghost close", "Close", { name = "close", value = "" })
-	icon(p, "wm/x/i", "wm/x", "close")
+	icon(p, "wm/x/i", "wm/x", "clear")
 	label(p, "wm/x/k", "wm/x", "kc", keys.caps("escape"))
 end
 
@@ -543,28 +339,24 @@ local function render(ui: PaneUI, m: Modal)
 	end
 	shown = m.view
 	current = m
-	local p: Pass = { ui = ui, seen = {}, kids = {}, born = {}, clicks = {} }
+	local p: Pass = { clicks = {} }
+	tree.begin(nodes, ui)
 	if m.view == "switch" then
 		switchView(p, m)
 	else
 		keysView(p, m)
 	end
-	settle(p)
+	tree.settle(nodes)
 	clicks = p.clicks
 end
 
-local function mount(ui: PaneUI, m: Modal)
-	awaiting_focus = true
-	render(ui, m)
+local function take_focus(ui: PaneUI)
+	ui.focus("q")
 end
 
-local function update(ui: PaneUI, m: Modal)
+local function mount(ui: PaneUI, m: Modal)
 	render(ui, m)
-	if not awaiting_focus then
-		return
-	end
-	awaiting_focus = false
-	ui.focus("q")
+	ui.after(0, take_focus)
 end
 
 local function redraw(ui: PaneUI)
@@ -602,7 +394,7 @@ local function event(ui: PaneUI, ev: PaneEvent)
 	if name == "click" then
 		activate(ui, ev.key)
 	elseif name == "input" then
-		local rec = prev[ev.key]
+		local rec = nodes.prev[ev.key]
 		if rec then
 			rec.field = ev.value
 		end
@@ -629,18 +421,16 @@ end
 
 local program: PaneProgram<Modal> = {
 	mount = mount,
-	update = update,
+	update = render,
 	event = event,
 	unmount = function()
-		prev = {}
-		top = {}
+		nodes = tree.new()
 		clicks = {}
 		current = nil
 		shown = ""
 		query = ""
 		pick = nil
 		order = {}
-		awaiting_focus = false
 	end,
 }
 

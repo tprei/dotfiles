@@ -2,6 +2,7 @@
 local duration = require("duration")
 local frame = require("frame")
 local types = require("types")
+local providers = require("providers")
 
 type Body = types.Body
 type Chat = types.Chat
@@ -36,16 +37,6 @@ local STATE_BUFO: { [types.State]: string } = { working = "work", waiting = "wai
 local STATE_WORD: { [types.State]: string } =
 	{ working = "Working", waiting = "Needs you", idle = "Idle", exited = "Exited" }
 local CI_WORD: { [string]: string } = { pass = "passing", fail = "failing", running = "running" }
-local PROVIDERS: { [string]: { name: string, icon: string? } } = {
-	["anthropic"] = { name = "Claude", icon = "provider-anthropic" },
-	["openai-codex"] = { name = "Codex", icon = "provider-openai" },
-	["openai"] = { name = "OpenAI", icon = "provider-openai" },
-	["zai"] = { name = "Z.ai", icon = "provider-zai" },
-	["google-antigravity"] = { name = "Antigravity", icon = "provider-google-antigravity" },
-	["github-copilot"] = { name = "Copilot", icon = "provider-github-copilot" },
-	["cursor"] = { name = "Cursor", icon = "provider-cursor" },
-	["opencode-go"] = { name = "OpenCode" },
-}
 local URGENT_LIMITS: { [string]: boolean } = { exhausted = true, run_out = true }
 local SHELLS: { [string]: boolean } = {
 	zsh = true,
@@ -64,9 +55,7 @@ local selected_key: string? = nil
 local seen_key: string? = nil
 local seen_focused = false
 
-local function el(parent: any, key: string | number, tag: string, props: { [string]: any }): any
-	return (tern :: any).kit.el(parent, key, tag, props)
-end
+local el = frame.el
 
 local function box(parent: any, key: string | number, class: string): any
 	return el(parent, key, "div", { class = class })
@@ -792,7 +781,7 @@ local function draw_providers(parent: any, windows: { types.Window }, now_ms: nu
 		table.insert(held, window)
 	end
 	for _, provider in order do
-		local known = PROVIDERS[provider]
+		local known = providers[provider]
 		local group = box(parent, "p-" .. provider, "ag-provider")
 		local head = box(group, "head", "ag-head")
 		if known and known.icon then

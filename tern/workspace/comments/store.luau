@@ -29,6 +29,8 @@ local MAX_RANGES = 16
 
 local store = {}
 
+store.REVIEW_REF = "^review:(%d+):(.+):(%-?%d+)$"
+
 local serial = 0
 
 function store.clip(text: string, chars: number): (string, boolean)

@@ -1,4 +1,6 @@
 --!strict
+local letters = require("./letters")
+local screen = require("./terminal/screen")
 
 export type Picked = { origin: number, nodes: { string }, text: string, probe: string }
 export type Mark = { origin: number, nodes: { string }, probe: string }
@@ -31,16 +33,14 @@ local MAX_NODES = 5000
 local MAX_DEPTH = 64
 local MAX_CHARS = 64000
 local SCROLL_LINES = 3
-local VIEW_NODES = 400
-local VIEW_DEPTH = 16
 local FALLBACK_ROWS = 24
 local PROBE_CHARS = 48
 local MIN_PROBE_BYTES = 12
 local BLOCK_KINDS: { [string]: boolean } = { md = true, tool = true, ansi = true, code = true, diff = true }
 local OUTPUT_KINDS: { [string]: boolean } = { ansi = true, code = true, diff = true }
 local SCROLL: { [string]: { action: string, times: number, half: boolean? } } = {
-	pgup = { action = "scroll_page_up", times = 1 },
-	pgdn = { action = "scroll_page_down", times = 1 },
+	page_up = { action = "scroll_page_up", times = 1 },
+	page_down = { action = "scroll_page_down", times = 1 },
 	up = { action = "scroll_line_up", times = SCROLL_LINES },
 	down = { action = "scroll_line_down", times = SCROLL_LINES },
 	half_up = { action = "scroll_line_up", times = 1, half = true },
@@ -72,24 +72,6 @@ local closers: { (cx: WindowCx) -> () } = {}
 
 local function selector(id: string): string
 	return SCOPE .. ' .sf[data-id="' .. string.gsub(id, '[\\"]', "\\%0") .. '"]'
-end
-
-local function assign(count: number): { string }
-	local size = #LETTERS
-	local leads = if count > size then math.ceil((count - size) / (size - 1)) else 0
-	local singles = size - leads
-	local labels: { string } = {}
-	for at = 1, math.min(count, singles) do
-		labels[at] = string.sub(LETTERS, at, at)
-	end
-	for lead = singles + 1, size do
-		for tail = 1, size do
-			if #labels < count then
-				labels[#labels + 1] = string.sub(LETTERS, lead, lead) .. string.sub(LETTERS, tail, tail)
-			end
-		end
-	end
-	return labels
 end
 
 local function read(cx: WindowCx, pane: number, root: string?, depth: number): TspNode?
@@ -155,7 +137,7 @@ local function label_all(blocks: { Block }): { string }
 			order[#order + 1] = at
 		end
 	end
-	local pool = assign(#blocks)
+	local pool = letters.assign(#blocks, LETTERS)
 	local labels: { string } = table.create(#blocks, "")
 	for rank, at in order do
 		labels[at] = pool[rank]
@@ -346,28 +328,9 @@ local function type_letter(cx: WindowCx, state: State, letter: string)
 	redraw(state)
 end
 
-local function terminal_rows(node: ViewNode): number?
-	if node.role == "MultilineTextInput" and type(node.value) == "string" and node.states ~= nil then
-		if table.find(node.states, "readonly") ~= nil then
-			local _, breaks = string.gsub(node.value, "\n", "")
-			return breaks + 1
-		end
-	end
-	if node.children then
-		for _, child in node.children do
-			local rows = terminal_rows(child)
-			if rows ~= nil then
-				return rows
-			end
-		end
-	end
-	return nil
-end
-
 local function half_page(cx: WindowCx, pane: number): number
-	local view = cx.session:view(pane, { nodes = VIEW_NODES, depth = VIEW_DEPTH })
-	local rows = if type(view) == "table" then terminal_rows(view) else nil
-	return math.max(1, (rows or FALLBACK_ROWS) // 2)
+	local rows = screen.rows(cx, pane)
+	return math.max(1, (if rows then #rows else FALLBACK_ROWS) // 2)
 end
 
 local function on_event(ev: StripEvent, cx: WindowCx)
@@ -447,23 +410,9 @@ function pick.open(cx: WindowCx, pane: number, verb: string, done: (cx: WindowCx
 		event = on_event,
 		closed = on_closed,
 	}
-	local failure: string? = nil
-	local ok = xpcall(function()
-		tern.ui.mount(MOUNT, spec)
-	end, function(e)
-		failure = tostring(e)
-	end)
-	if not ok then
-		cx:toast("error", "Couldn't open the block picker", failure)
-		return true
-	end
+	tern.ui.mount(MOUNT, spec)
 	active = state
 	tern.css(SHEET, sheet(state))
-	tern.timer(0, function(_: WindowCx?)
-		if active == state then
-			tern.ui.update(MOUNT, strip_model(state))
-		end
-	end)
 	return true
 end
 

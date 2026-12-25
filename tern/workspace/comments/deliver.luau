@@ -1,6 +1,7 @@
 --!strict
 local store = require("./store")
 local pick = require("../pick")
+local screen = require("../terminal/screen")
 
 export type Receiver = "omp" | "program"
 export type Done = (cx: WindowCx, ids: { [string]: boolean }) -> ()
@@ -49,13 +50,7 @@ local function at_shell(info: PaneInfo): boolean
 	return info.at_prompt == true or (info.running == nil and SHELLS[program_name(info.program)] == true)
 end
 
-function deliver.is_omp(cx: WindowCx, pane: PaneInfo): boolean
-	if pane.kind ~= "agent" or pane.exited ~= nil then
-		return false
-	end
-	local surface = cx.session:surface(pane.pane, { depth = 1 })
-	return type(surface) == "table" and surface.surface.role == "omp.session"
-end
+deliver.is_omp = screen.is_omp
 
 local function runs_agent(info: PaneInfo): boolean
 	return info.kind == "agent"

@@ -1,6 +1,9 @@
 --!strict
 local chords = require("keys")
 local duration = require("duration")
+local tree = require("tree")
+local ICONS = require("icons")
+local providers = require("providers")
 
 type State = "idle" | "working" | "waiting" | "done" | "failed" | "exited"
 type Color = "red" | "orange" | "yellow" | "green" | "aqua" | "blue" | "purple" | "gray"
@@ -102,43 +105,19 @@ type Rail = {
 	usage: Usage?,
 }
 
-type Ev = "click" | "contextmenu" | "drop"
-
-type Props = {
-	class: string?,
-	text: string?,
-	attrs: { [string]: string }?,
-	on: { Ev }?,
-	drag: string?,
-	svg: string?,
-	motion: boolean?,
-}
-
-type Rec = {
-	parent: string,
-	class: string,
-	text: string?,
-	attrs: { [string]: string? },
-	binds: { [string]: boolean },
-	drag: string?,
-	svg: string?,
-	kids: { string },
-}
+type Ev = tree.Ev
+type Props = tree.Props
 
 type Click = { name: string, value: string }
 type Target =
 	{ kind: "agent", id: string, title: string, pinned: boolean, child: boolean, parent: boolean, folded: boolean }
 	| { kind: "term" | "pin", id: string, title: string }
 	| { kind: "folder", id: string, title: string, locked: boolean, color: Color }
-type Timer = { read: () -> string, rec: Rec }
+type Timer = { read: () -> string, rec: tree.Node }
 type MenuRow = { id: string, label: string, keys: string?, disabled: boolean?, destructive: boolean? }
 
 type Pass = {
-	ui: PaneUI,
 	model: Rail,
-	seen: { [string]: Rec },
-	kids: { [string]: { string } },
-	born: { [string]: boolean },
 	clicks: { [string]: Click },
 	targets: { [string]: Target },
 	folders: { [string]: string },
@@ -160,17 +139,6 @@ local WORD: { [string]: string } = {
 	done = "done",
 	failed = "failed",
 	exited = "exited",
-}
-
-local PROVIDER: { [string]: string } = {
-	anthropic = "Claude",
-	["openai-codex"] = "Codex",
-	openai = "OpenAI",
-	zai = "Z.ai",
-	["google-antigravity"] = "Antigravity",
-	["github-copilot"] = "Copilot",
-	cursor = "Cursor",
-	["opencode-go"] = "OpenCode",
 }
 
 local METER_TONE: { [string]: string } = {
@@ -211,45 +179,14 @@ local CLOSE_FOLDER: Ask = {
 	confirm = "Close",
 }
 
-local function svg(body: string): string
-	return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-		.. body
-		.. "</svg>"
+local WIDTHS: { [number]: { [string]: string } } = {}
+for step = 0, 10 do
+	WIDTHS[step] = { ["--w"] = step * 10 .. "%" }
 end
-
-local ICONS: { [string]: string } = {
-	search = svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
-	more = svg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
-	open = svg('<path d="m6 9 6 6 6-6"/>'),
-	shut = svg('<path d="m9 18 6-6-6-6"/>'),
-	pin = svg(
-		'<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'
-	),
-	lock = svg('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
-	fork = svg(
-		'<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>'
-	),
-	subs = svg(
-		'<path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>'
-	),
-	note = svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
-	back = svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
-	plus = svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
-	term = svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
-	branch = svg('<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>'),
-	ci_fail = svg('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'),
-	ci_running = svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-	ci_pass = svg('<path d="m5 12 4 4L19 6"/>'),
-	ci_none = svg('<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>'),
-	unpushed = svg('<path d="M12 16V4m-5 5 5-5 5 5M5 19h14"/>'),
-	clear = svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
-	folder = svg(
-		'<path fill="currentColor" fill-opacity="0.3" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
-	),
-	folderOpen = svg(
-		'<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>'
-	),
-}
+local HEIGHTS: { [number]: { [string]: string } } = {}
+for step = 1, 8 do
+	HEIGHTS[step] = { ["--h"] = step * 12.5 .. "%" }
+end
 
 local MORE = "hd/more"
 local RECENT = "rec/h"
@@ -260,17 +197,11 @@ local CLICK_SETTLE_MS = 50
 local NAMED = 3
 local TOPIC = 14
 
-local MOTION: { flip: number?, bounce: number?, exit: number? } = { flip = 180, bounce = 0, exit = 140 }
-local DRAG: { threshold: number?, axis: ("x" | "y" | "both")? } = { threshold = 6, axis = "y" }
-local NONE: { [string]: string } = {}
-local NO_EVENTS: { Ev } = {}
 local CLICK: { Ev } = { "click" }
 local MENU: { Ev } = { "click", "contextmenu" }
 local DROP: { Ev } = { "drop" }
-local EMPTY: { string } = {}
 
-local prev: { [string]: Rec } = {}
-local top: { string } = {}
+local nodes = tree.new()
 local clicks: { [string]: Click } = {}
 local targets: { [string]: Target } = {}
 local folders: { [string]: string } = {}
@@ -297,160 +228,9 @@ local function elapsed(ms: number): string
 	return math.floor(s / 3600) .. "h " .. string.format("%02dm", math.floor(s % 3600 / 60))
 end
 
-local function put(p: Pass, key: string, parent: string, tag: string, props: Props): Rec
-	local ui = p.ui
-	local rec: Rec
-	local old = prev[key]
-	if old then
-		old.parent = parent
-		rec = old
-	else
-		ui.el(key, parent, tag)
-		local fresh: Rec = { parent = parent, class = "", attrs = {}, binds = {}, kids = {} }
-		rec = fresh
-		p.born[key] = true
-		if props.motion then
-			ui.motion(key, MOTION)
-		end
-	end
-	local class = props.class or ""
-	if class ~= rec.class then
-		rec.class = class
-		ui.classes(key, class)
-	end
-	if props.text ~= rec.text then
-		rec.text = props.text
-		ui.text(key, props.text or "")
-	end
-	local attrs = props.attrs or NONE
-	for name, value in attrs do
-		if rec.attrs[name] ~= value then
-			rec.attrs[name] = value
-			ui.attr(key, name, value)
-		end
-	end
-	for name in rec.attrs do
-		if attrs[name] == nil then
-			rec.attrs[name] = nil
-			ui.unset(key, name)
-		end
-	end
-	local events: { Ev } = props.on or NO_EVENTS
-	for i = 1, #events do
-		local ev: Ev = events[i]
-		if not rec.binds[ev] then
-			rec.binds[ev] = true
-			ui.bind(key, ev)
-			if ev == "contextmenu" then
-				ui.shortcut(key, "shift+f10", "menu")
-			end
-		end
-	end
-	local payload = props.drag
-	if payload and payload ~= rec.drag then
-		rec.drag = payload
-		ui.drag(key, payload, DRAG)
-	end
-	local markup = props.svg
-	if markup and markup ~= rec.svg then
-		rec.svg = markup
-		ui.svg(key, markup)
-	end
-	p.seen[key] = rec
-	local list = p.kids[parent]
-	if list == nil then
-		list = {}
-		p.kids[parent] = list
-	end
-	table.insert(list, key)
-	return rec
-end
-
 local function el(p: Pass, key: string, parent: string, tag: string, props: Props): string
-	put(p, key, parent, tag, props)
+	tree.put(nodes, key, parent, tag, props)
 	return key
-end
-
-local function arrange(ui: PaneUI, parent: string, have: { string }, want: { string }, born: { [string]: boolean })
-	local wanted: { [string]: boolean } = {}
-	for _, k in want do
-		wanted[k] = true
-	end
-	local now: { string } = {}
-	for _, k in have do
-		if wanted[k] then
-			table.insert(now, k)
-		end
-	end
-	for _, k in want do
-		if born[k] then
-			table.insert(now, k)
-		end
-	end
-	local same = #now == #want
-	if same then
-		for i, k in want do
-			if now[i] ~= k then
-				same = false
-				break
-			end
-		end
-	end
-	if same then
-		return
-	end
-	local at: { [string]: number } = {}
-	for i, k in now do
-		at[k] = i
-	end
-	local tails: { number } = {}
-	local tailAt: { number } = {}
-	local back: { [number]: number } = {}
-	for i, k in want do
-		local x = at[k]
-		if x then
-			local lo, hi = 1, #tails
-			while lo <= hi do
-				local mid = (lo + hi) // 2
-				if tailAt[mid] < x then
-					lo = mid + 1
-				else
-					hi = mid - 1
-				end
-			end
-			tails[lo] = i
-			tailAt[lo] = x
-			back[i] = if lo > 1 then tails[lo - 1] else 0
-		end
-	end
-	local stays: { [number]: boolean } = {}
-	local i: number? = tails[#tails]
-	while i ~= nil and i > 0 do
-		stays[i] = true
-		i = back[i]
-	end
-	for j = #want, 1, -1 do
-		if not stays[j] then
-			ui.insert(want[j], parent, want[j + 1])
-		end
-	end
-end
-
-local function settle(p: Pass)
-	local rootWant = p.kids[""] or EMPTY
-	arrange(p.ui, "", top, rootWant, p.born)
-	top = rootWant
-	for key, rec in p.seen do
-		local want = p.kids[key] or EMPTY
-		arrange(p.ui, key, rec.kids, want, p.born)
-		rec.kids = want
-	end
-	for key, rec in prev do
-		if p.seen[key] == nil and (rec.parent == "" or p.seen[rec.parent] ~= nil) then
-			p.ui.remove(key)
-		end
-	end
-	prev = p.seen
 end
 
 local function label(p: Pass, key: string, parent: string, class: string, text: string): string
@@ -486,7 +266,7 @@ local function hint(p: Pass, key: string, parent: string, id: string)
 end
 
 local function ticking(p: Pass, key: string, parent: string, class: string, read: () -> string)
-	p.timers[key] = { read = read, rec = put(p, key, parent, "span", { class = class, text = read() }) }
+	p.timers[key] = { read = read, rec = tree.put(nodes, key, parent, "span", { class = class, text = read() }) }
 end
 
 local function timer(p: Pass, key: string, parent: string, class: string, since: number, suffix: string)
@@ -803,7 +583,7 @@ local function gauge(p: Pass, key: string, a: Item)
 	if context ~= nil then
 		label(p, g .. "/p", g, "gp", context .. "%")
 		local bar = el(p, g .. "/b", g, "span", { class = "gb" })
-		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.floor(context / 10 + 0.5) })
+		el(p, bar .. "/f", bar, "span", { class = "cxf", attrs = WIDTHS[math.min(math.floor(context / 10 + 0.5), 10)] })
 	end
 	if cost ~= nil then
 		label(p, g .. "/c", g, "gc", exact(cost))
@@ -1241,7 +1021,7 @@ local function spend(p: Pass)
 			local chart = el(p, "use/h", top, "span", { class = "ph", attrs = { ["aria-hidden"] = "true" } })
 			for at, usd in u.hours do
 				local step = if usd == 0 then 0 else math.max(1, math.ceil(usd / peak * 8))
-				el(p, "use/h/" .. at, chart, "span", { class = "pb h-" .. step })
+				el(p, "use/h/" .. at, chart, "span", { class = if step == 0 then "pb h-0" else "pb", attrs = HEIGHTS[step] })
 			end
 		end
 	end
@@ -1252,14 +1032,15 @@ local function spend(p: Pass)
 		local reset_ms = if tone == "bad" or tone == "warm" then meter.reset_ms else nil
 		local spent = reset_ms ~= nil and meter.state == "exhausted"
 		el(p, key, "use", "span", { class = "pm " .. (if spent then "spent" else tone) })
-		label(p, key .. "/n", key, "pw", PROVIDER[meter.provider] or meter.provider)
+		local known = providers[meter.provider]
+		label(p, key .. "/n", key, "pw", if known then known.name else meter.provider)
 		label(p, key .. "/s", key, "ps", meter.short)
 		if reset_ms and spent then
 			countdown(p, key .. "/r", key, reset_ms, "back in ")
 			continue
 		end
 		local bar = el(p, key .. "/b", key, "span", { class = "gb" })
-		el(p, bar .. "/f", bar, "span", { class = "cxf cx-" .. math.clamp(math.floor(used / 10 + 0.5), 0, 10) })
+		el(p, bar .. "/f", bar, "span", { class = "cxf", attrs = WIDTHS[math.clamp(math.floor(used / 10 + 0.5), 0, 10)] })
 		label(p, key .. "/p", key, "pp", used .. "%")
 		if reset_ms then
 			countdown(p, key .. "/r", key, reset_ms, "· ")
@@ -1346,19 +1127,16 @@ local function draw(ui: PaneUI, m: Rail)
 	keys = m.keys
 	keep_picked(m)
 	local p: Pass = {
-		ui = ui,
 		model = m,
-		seen = {},
-		kids = {},
-		born = {},
 		clicks = {},
 		targets = {},
 		folders = {},
 		homes = {},
 		timers = {},
 	}
+	tree.begin(nodes, ui)
 	view(p)
-	settle(p)
+	tree.settle(nodes)
 	clicks = p.clicks
 	targets = p.targets
 	folders = p.folders
@@ -1673,8 +1451,7 @@ local program: PaneProgram<Rail> = {
 	update = render,
 	event = event,
 	unmount = function()
-		prev = {}
-		top = {}
+		nodes = tree.new()
 		clicks = {}
 		targets = {}
 		folders = {}

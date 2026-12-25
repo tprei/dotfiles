@@ -1,33 +1,3 @@
-#statusline .sl-plugin[data-plugin='workspace'] {
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
-
-#statusline .sl-plugin[data-plugin='workspace'] + .sl-plugin[data-plugin='workspace'] {
-	margin-left: 4px;
-}
-
-#statusline .sl-plugin[data-plugin='workspace'][data-tone='warn']::before,
-#statusline .sl-plugin[data-plugin='workspace'][data-tone='ok']::before {
-	content: "";
-	display: inline-block;
-	width: 1.15em;
-	height: 1.15em;
-	margin-right: 5px;
-	vertical-align: middle;
-	background-repeat: no-repeat;
-	background-position: center;
-	background-size: contain;
-}
-
-#statusline .sl-plugin[data-plugin='workspace'][data-tone='warn']::before {
-	background-image: url(bufo/bufo-waiting.png);
-}
-
-#statusline .sl-plugin[data-plugin='workspace'][data-tone='ok']::before {
-	background-image: url(bufo/bufo-typing.gif);
-}
-
 @keyframes ws-type {
 	from {
 		transform: translateY(0);
@@ -94,10 +64,6 @@
 
 	& .b-search {
 		background-image: url(bufo/bufo-detective.png);
-	}
-
-	& .b-keys {
-		background-image: url(bufo/bufo-leads-the-way-to-better-docs.png);
 	}
 
 	& .b-shrug {
@@ -228,29 +194,6 @@
 		white-space: nowrap;
 	}
 
-	& .roll {
-		flex: none;
-		width: 6px;
-		height: 6px;
-		border-radius: 3px;
-	}
-
-	& .roll.st-working {
-		background: var(--ws-work);
-	}
-
-	& .roll.st-waiting {
-		background: var(--ws-wait);
-	}
-
-	& .roll.st-done {
-		background: var(--ws-done);
-	}
-
-	& .roll.st-failed {
-		background: var(--ws-fail);
-	}
-
 	@media (prefers-reduced-motion: reduce) {
 		& .b-work {
 			animation: none;
@@ -265,7 +208,6 @@
 .plugin-mount[data-plugin='workspace'][data-ui='sidebar'] {
 	--gutter: 10px;
 	--bleed: 6px;
-	--step: 18px;
 	--row: 26px;
 	--ctl: 28px;
 	--sub: 17px;
@@ -1078,52 +1020,9 @@
 
 	& .cxf {
 		display: block;
+		width: var(--w);
 		height: 100%;
 		background: var(--t3);
-	}
-
-	& .cx-0 {
-		width: 0%;
-	}
-
-	& .cx-1 {
-		width: 10%;
-	}
-
-	& .cx-2 {
-		width: 20%;
-	}
-
-	& .cx-3 {
-		width: 30%;
-	}
-
-	& .cx-4 {
-		width: 40%;
-	}
-
-	& .cx-5 {
-		width: 50%;
-	}
-
-	& .cx-6 {
-		width: 60%;
-	}
-
-	& .cx-7 {
-		width: 70%;
-	}
-
-	& .cx-8 {
-		width: 80%;
-	}
-
-	& .cx-9 {
-		width: 90%;
-	}
-
-	& .cx-10 {
-		width: 100%;
 	}
 
 	& .use.hot .up {
@@ -1554,39 +1453,8 @@
 	}
 
 	& .pb:not(.h-0) {
+		height: var(--h);
 		background: var(--ws-green);
-	}
-
-	& .h-1 {
-		height: 12.5%;
-	}
-
-	& .h-2 {
-		height: 25%;
-	}
-
-	& .h-3 {
-		height: 37.5%;
-	}
-
-	& .h-4 {
-		height: 50%;
-	}
-
-	& .h-5 {
-		height: 62.5%;
-	}
-
-	& .h-6 {
-		height: 75%;
-	}
-
-	& .h-7 {
-		height: 87.5%;
-	}
-
-	& .h-8 {
-		height: 100%;
 	}
 
 	& .pm {
