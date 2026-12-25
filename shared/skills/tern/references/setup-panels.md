@@ -25,6 +25,7 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 - `cells.paint(owner, marks, cursor?, bubble?)` draws on the focused terminal by cell. In a pseudo-element of `.tn-pane.on .tv-grid`, `1ch` by `1lh` is exactly one cell at any font size. Never set `position` on `.tv-grid`: it collapses to no height.
 - The hint letters use the same pseudo-elements, so they run between `cells.suspend(true)` and `cells.suspend(false)`.
 - A bubble goes to the right of its quote when 28 columns are free there, else under it.
+- At any font size but 13 the interface is zoomed by `--tn-zoom` (font size / 13). `100vw` and `100vh` already are the whole window there, so never divide them by the zoom; do divide `--tn-bar` and pixel positions from events. A bundle's `scrollWidth`, `scrollTop`, `clientWidth` and click `x`/`y` are real pixels, so a CSS length must be multiplied by the zoom before comparing. The reader gets it from its ruler (measured line height / 16.5). Test copy mode at font 17 or 18 too, since 13 hides these mistakes.
 - Tern's CSS has no three-value `background-position`; use `right 6px top 50%`. Its log (`plugin style sheet has errors`) names every rule it drops.
 - In a chat, marks are native notes. Their elements carry `data-note="<index>"`, the note's 0-based place in the pane's list, and a `::after` on the last mark makes a bubble that scrolls with the text.
 

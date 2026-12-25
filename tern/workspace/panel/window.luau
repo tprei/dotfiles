@@ -108,13 +108,13 @@ local function position(p: Panel): string
 	local x, y = p.place.x, p.place.y
 	if x == nil or y == nil then
 		if p.spec.corner == "tr" then
-			return `right:min({right_edge(p)}px, calc(100vw / var(--tn-zoom, 1) - {width_of(p)}px - 8px));top:{BAR}px;left:auto;bottom:auto`
+			return `right:min({right_edge(p)}px, calc(100vw - {width_of(p)}px - 8px));top:{BAR}px;left:auto;bottom:auto`
 		end
-		local centered = `left:max(8px, calc(50vw / var(--tn-zoom, 1) - {width_of(p) / 2}px));right:auto;`
+		local centered = `left:max(8px, calc(50vw - {width_of(p) / 2}px));right:auto;`
 		return centered .. (if p.spec.corner == "top" then `top:{BAR}px;bottom:auto` else `bottom:{EDGE}px;top:auto`)
 	end
-	return `left:clamp(8px, {px(x)}, calc(100vw / var(--tn-zoom, 1) - {width_of(p)}px - 8px));`
-		.. `top:clamp(8px, {px(y)}, calc(100vh / var(--tn-zoom, 1) - 72px));right:auto;bottom:auto`
+	return `left:clamp(8px, {px(x)}, calc(100vw - {width_of(p)}px - 8px));`
+		.. `top:clamp(8px, {px(y)}, calc(100vh - 72px));right:auto;bottom:auto`
 end
 
 local function draw_place(p: Panel)
@@ -122,8 +122,8 @@ local function draw_place(p: Panel)
 	local height = p.place.h or p.spec.height
 	tern.css(
 		"panel-" .. p.spec.id,
-		`{scope}\{position:fixed;width:{width_of(p)}px;max-width:calc(100vw / var(--tn-zoom, 1) - 16px);{position(p)}}\n`
-			.. `{scope} .wp\{{if height then `height:{height}px` else "height:auto"};max-height:calc(100vh / var(--tn-zoom, 1) - {BAR + EDGE}px)}`
+		`{scope}\{position:fixed;width:{width_of(p)}px;max-width:calc(100vw - 16px);{position(p)}}\n`
+			.. `{scope} .wp\{{if height then `height:{height}px` else "height:auto"};max-height:calc(100vh - {BAR + EDGE}px)}`
 	)
 end
 

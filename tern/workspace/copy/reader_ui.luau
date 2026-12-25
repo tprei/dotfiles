@@ -6,6 +6,8 @@ type Drawn = { kind: types.Kind, pieces: { string }, spans: number }
 local GAUGE_MS = 200
 local PAST_END = 10000000
 local RULER = 100
+local LINE_PX = 16.5
+local FONT_PX = 13
 local RANGE = 1000000
 local FROM = 10
 local SIDE_PX = 44
@@ -22,10 +24,10 @@ local wheeled = false
 local nudge = PAST_END
 local position = 1
 local cell, line = 1, 1
-local margin = 0
+local indent = 0
 local size = ""
 local seen: { wide: number, tall: number }? = nil
-local placed: string? = nil
+local placed: { top: number, share: number }? = nil
 
 local function key(row: number): string
 	return "r" .. row
@@ -207,7 +209,7 @@ end
 local function measure(ui: PaneUI, ev: PaneEvent)
 	local wide, tall = ev.scrollWidth or 0, ev.scrollHeight or 0
 	if ev.key == "place" then
-		placed = placed or (if tall >= FROM then `{wide} {(tall - FROM) / RANGE}` else "0 none")
+		placed = placed or { top = wide, share = tall }
 	else
 		cell, line = wide / (RULER * 2), tall / RULER
 		seen = { wide = ev.clientWidth or 0, tall = ev.clientHeight or 0 }
@@ -215,11 +217,15 @@ local function measure(ui: PaneUI, ev: PaneEvent)
 	if seen == nil or placed == nil then
 		return
 	end
-	margin = math.max(0, (seen.wide - WIDEST_PX) / 2)
-	local found = `{math.floor((seen.wide - 2 * margin - SIDE_PX) / cell)} {math.floor(seen.tall / line)}`
+	local scale = math.round(line / LINE_PX * FONT_PX) / FONT_PX
+	local margin = math.max(0, (seen.wide - WIDEST_PX * scale) / 2)
+	indent = margin + PAD_PX * scale
+	local found = `{math.floor((seen.wide - 2 * margin - SIDE_PX * scale) / cell)} {math.floor(seen.tall / line)}`
 	if found ~= size then
 		size = found
-		ui.send("box", "reader.size", `{found} {placed}`)
+		local share = placed.share / scale
+		local place = if share >= FROM - 1 then `{placed.top / scale} {(share - FROM) / RANGE}` else "0 none"
+		ui.send("box", "reader.size", `{found} {place}`)
 	end
 end
 
@@ -278,7 +284,7 @@ local program: PaneProgram<types.Sheet> = {
 		if ev.ev == "wheel" then
 			wheeled = true
 		elseif ev.ev == "click" then
-			ui.send("box", "reader.click", `{math.floor(position + ev.y / line)} {(ev.x - margin - PAD_PX) / cell}`)
+			ui.send("box", "reader.click", `{math.floor(position + ev.y / line)} {(ev.x - indent) / cell}`)
 		elseif ev.ev == "scroll" and ev.key ~= "box" then
 			measure(ui, ev)
 		elseif ev.ev == "scroll" and wheeled then

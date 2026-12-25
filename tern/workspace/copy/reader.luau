@@ -53,8 +53,8 @@ end
 function reader.place(cx: WindowCx, pane: number)
 	local box = placed(cx, pane)
 	local left, top = "(var(--vt-room, 0px) + 1px)", "(var(--tn-bar, 38px) / var(--tn-zoom, 1))"
-	local wide = `(100vw / var(--tn-zoom, 1) - {left} - 1px)`
-	local tall = `(100vh / var(--tn-zoom, 1) - {top} - 1px)`
+	local wide = `(100vw - {left} - 1px)`
+	local tall = `(100vh - {top} - 1px)`
 	local gap = "var(--tn-pane-gap, 0px)"
 	local function edge(at: number): string
 		return if at > 0.001 and at < 0.999 then `{gap} / 2` else "0px"
