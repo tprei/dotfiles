@@ -272,18 +272,13 @@ local function publish(cx: WindowCx?)
 end
 
 local function start(cx: WindowCx, host: string, asked: { string })
-	local argv: { string }?
+	local argv: { string }
 	local stdin: string? = nil
 	if host == "local" then
 		argv = runner.command("prs.py", {})
 		stdin = tern.json.encode({ cwds = asked })
 	else
 		argv = runner.remote(host, "prs.py", asked)
-	end
-	if argv == nil then
-		problems[host] = "Link the Workspace plugin from WSL to read pull requests over SSH"
-		record(host, asked, nil)
-		return
 	end
 	running[host] = true
 	local failure: string? = nil

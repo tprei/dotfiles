@@ -75,7 +75,7 @@ tern-keys: tern-plugin
         echo "merged tern/keys.json into $settings and reloaded Tern's plugins; the workspace plugin then reloads settings"
     fi
 
-# Link the Tern plugins (tern/nav, tern/workspace, tern/review, tern/tell) into Tern's plugins folder on the machine that shows the window (Windows Tern when run from WSL, unless TERN_CONFIG_DIR is set), and unlink the old extrakto plugin, now part of workspace.
+# Link the Tern plugins (tern/nav, tern/workspace, tern/review, tern/tell) into Tern's plugins folder on the machine that shows the window, and unlink the old extrakto plugin, now part of workspace. From WSL (unless TERN_CONFIG_DIR is set) it copies them into Windows Tern instead: run it again after editing one.
 tern-plugin:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -92,9 +92,13 @@ tern-plugin:
     for plugin in nav workspace review tell; do
         src="{{ justfile_directory() }}/tern/$plugin"
         if [[ "$tern" == tern.exe ]]; then
-            src="$(wslpath -w "$src")"
+            if [[ -f "$plugins/$plugin.path" ]]; then
+                tern.exe plugin unlink "$plugin"
+            fi
+            tern.exe plugin install "$(wslpath -w "$src")" --force
+        else
+            tern plugin link "$src"
         fi
-        "$tern" plugin link "$src"
     done
 
 # Copy the review block (tern/review) to a remote Tern host over SSH, so "Review changes" works on its terminals; reloads every attached host's plugins.

@@ -35,10 +35,12 @@ update omp. Restart running sessions to pick up the new version.
   [plugins](tern/), replaces the [keybindings](tern/keys.json), selects Gruvbox
   and sets vertical tabs, which the sidebar takes over, in a 272px column whose
   edge you can drag. Then it reloads Tern's plugins. From WSL it targets
-  Windows Tern. Run `just tern-host` on every machine that runs panes, including
-  WSL. The interactive shell needs `tern`, `python3`, `omp` and `~/.local/bin`
-  on `PATH`. Reloading plugins makes Tern fall back to the shortcuts it started
-  with and does not apply `settings.json`, so the workspace plugin runs
+  Windows Tern and copies the plugins to the Windows disk, so run
+  `just tern-plugin` after you edit one. Run `just tern-host` on every machine
+  that runs panes, including WSL. The interactive shell needs `tern`,
+  `python3`, `omp` and `~/.local/bin` on `PATH`. Reloading plugins makes Tern
+  fall back to the shortcuts it started with and does not apply
+  `settings.json`, so the workspace plugin runs
   **Reload settings** each time it loads. If a chord
   still runs an old action, run **Reload settings** yourself (`Ctrl+A` then
   `R`). From WSL, `just tern-keys` also copies [`wsl-pane.cmd`](tern/wsl-pane.cmd)

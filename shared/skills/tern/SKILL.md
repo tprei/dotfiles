@@ -48,7 +48,7 @@ Read the file that covers your change before editing `tern/` or a keybind; each 
 2. When a guide and a `reference/` page disagree, the reference wins. Check API signatures with `tern plugin types DIR`.
 3. Prefer adapting a complete plugin from `tern docs examples/index`, or one of ours in `tern/`, over writing one from scratch.
 4. Use only command ids from `reference/actions` and only CSS variables and selectors from the `styles/` pages. Don't invent `settings.json` keys: the manual publishes no full schema, and `cx.settings` exposes the live tree to a window plugin.
-5. For a new plugin, run `tern plugin types DIR` so luau-lsp sees the declarations this build ships, then `tern plugin link DIR`. `tern plugin list` reports the host half and folder problems but never shows a failing window entry as failed; check Preferences › Plugins or the "Plugin *name* failed to load" toast for that (`tern docs reference/cli`).
+5. For a new plugin, run `tern plugin types DIR` so luau-lsp sees the declarations this build ships, then add it to the loop in `just tern-plugin` and run that. `tern plugin list` reports the host half and folder problems but never shows a failing window entry as failed; check Preferences › Plugins or the "Plugin *name* failed to load" toast for that (`tern docs reference/cli`).
 
 ## Where to look
 

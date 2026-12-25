@@ -47,6 +47,7 @@ local RUN_TIMEOUT_MS = 20000
 local QUOTE_BYTES = 4000
 local CHROME_ROWS = 7
 local MIN_PAGE = 3
+local FROM_WINDOWS = 'file=$(wslpath -u "$1"); shift; set -- "$file" "$@"; '
 local KINDS: { Kind } = { "test" :: Kind, "docs" :: Kind, "generated" :: Kind, "config" :: Kind, "code" :: Kind }
 
 local blocks: { [number]: Entry } = {}
@@ -56,13 +57,8 @@ local function command(args: { string }): { string }
 	local launch = 'exec python3 "$@"'
 	local argv: { string }
 	if tern.runtime.os == "windows" then
-		local path = string.gsub(string.gsub(script, "\\", "/"), "^//%?/UNC/", "//")
-		local distro, file = string.match(path, "^//wsl[^/]*/([^/]+)(/.*)$")
-		if distro and file then
-			argv = { "wsl.exe", "-d", distro, "--exec", "/bin/sh", "-lc", launch, "_", file }
-		else
-			argv = { "python3", script }
-		end
+		local path = string.gsub(string.gsub(script, "^\\\\%?\\UNC\\", "\\\\"), "^\\\\%?\\", "")
+		argv = { "wsl.exe", "--exec", "/bin/sh", "-lc", FROM_WINDOWS .. launch, "_", path }
 	else
 		argv = { tern.getenv("SHELL") or "/bin/sh", "-lc", launch, "_", script }
 	end
