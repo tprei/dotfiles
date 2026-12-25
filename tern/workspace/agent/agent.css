@@ -786,6 +786,10 @@
 		background: color-mix(in srgb, var(--ink) 35%, var(--wp-face));
 	}
 
+	& .ag-unread .wp-empty {
+		padding: 10px 16px 8px;
+	}
+
 	& .ag-spend {
 		position: relative;
 	}

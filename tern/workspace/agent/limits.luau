@@ -2,7 +2,13 @@
 local report = require("./report")
 local types = require("./types")
 
-type Feed = { windows: { types.Window }, day: types.Day?, month: types.Month?, read_ms: number }
+type Feed = {
+	windows: { types.Window },
+	day: types.Day?,
+	month: types.Month?,
+	unread: boolean,
+	read_ms: number,
+}
 
 local URL = "https://openclaw.tail2fec5e.ts.net/usage/widget.json"
 local KEY = "usage_limits"
@@ -103,6 +109,7 @@ local function decode_feed(body: string): Feed?
 		windows = used,
 		day = decode_day(value.usage),
 		month = decode_month(value.usage),
+		unread = type(value.lock) == "table" and string_of(value.lock.issue) ~= nil,
 		read_ms = generated,
 	}
 end
@@ -140,13 +147,11 @@ local function answered(result: FetchResult)
 	tern.kv.set(KEY, result.body)
 end
 
-function limits.refresh(cx: WindowCx)
-	restore()
-	local now = tern.now()
-	if loading or (asked_at ~= nil and now - asked_at < EVERY_MS) then
+function limits.reload()
+	if loading then
 		return
 	end
-	asked_at = now
+	asked_at = tern.now()
 	loading = true
 	tern.fetch(URL, { timeout_ms = TIMEOUT_MS }, function(result: FetchResult, next: WindowCx?)
 		answered(result)
@@ -158,6 +163,13 @@ function limits.refresh(cx: WindowCx)
 	end)
 end
 
+function limits.refresh()
+	restore()
+	if asked_at == nil or tern.now() - asked_at >= EVERY_MS then
+		limits.reload()
+	end
+end
+
 function limits.get(): types.Limits
 	restore()
 	local held = feed
@@ -165,6 +177,7 @@ function limits.get(): types.Limits
 		windows = if held then held.windows else {},
 		day = if held then held.day else nil,
 		month = if held then held.month else nil,
+		unread = held ~= nil and held.unread,
 		read_ms = if held then held.read_ms else nil,
 		loading = loading,
 		problem = problem,

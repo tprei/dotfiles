@@ -267,14 +267,9 @@ local function start(cx: WindowCx, host: string)
 			asked["pane:" .. pane] = want
 		end
 	end
-	local argv: { string }? = if host == "local"
+	local argv = if host == "local"
 		then runner.command(SCRIPT, args)
 		else runner.remote(host, SCRIPT, args)
-	if argv == nil then
-		settle(host, asked, nil, "Link the Workspace plugin from WSL to read sessions over SSH")
-		publish(cx)
-		return
-	end
 	running[host] = true
 	local failure: string? = nil
 	local ok = xpcall(function()

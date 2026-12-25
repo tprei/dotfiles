@@ -796,34 +796,25 @@ local function draw_month(parent: any, month: types.Month)
 	})
 end
 
-local function draw_limits(parent: any, body: Body, send: Send)
-	local limits = body.limits
-	local now_ms = body.now_ms
-	local age = if limits.read_ms then span(now_ms - limits.read_ms) else nil
-	if #limits.windows == 0 and limits.day == nil then
-		if limits.problem then
-			local empty = frame.empty(parent, "fail", limits.problem)
-			frame.button(empty, "retry", {
-				label = "Try again",
-				cap = "R",
-				press = function()
-					send("refresh")
-				end,
-			})
-		elseif limits.loading then
-			frame.empty(parent, "search", "Reading usage…")
-		else
-			frame.empty(parent, "shrug", "No usage limits reported")
-		end
-		return
+local function draw_unread(parent: any, key: string, class: string, text: string)
+	frame.empty(box(parent, key, class), "fail", text, "The usage reporter tries again every minute or two.")
+end
+
+local function cost_unread(limits: types.Limits): string?
+	if limits.day == nil and limits.month == nil then
+		return "Couldn't read your API cost"
+	elseif limits.day == nil then
+		return "Couldn't read the last 24 hours of cost"
+	elseif limits.month == nil then
+		return "Couldn't read the last 30 days of cost"
 	end
-	local scroll = box(parent, "limits", "wp-scroll ag-now")
-	if limits.problem then
-		draw_problem(scroll, limits.problem, if age then `Last read {age} ago` else nil, send)
-	end
+	return nil
+end
+
+local function draw_providers(parent: any, windows: { types.Window }, now_ms: number)
 	local order: { string } = {}
 	local by_provider: { [string]: { types.Window } } = {}
-	for _, window in limits.windows do
+	for _, window in windows do
 		local held = by_provider[window.provider]
 		if held == nil then
 			held = {}
@@ -834,7 +825,7 @@ local function draw_limits(parent: any, body: Body, send: Send)
 	end
 	for _, provider in order do
 		local known = PROVIDERS[provider]
-		local group = box(scroll, "p-" .. provider, "ag-provider")
+		local group = box(parent, "p-" .. provider, "ag-provider")
 		local head = box(group, "head", "ag-head")
 		if known and known.icon then
 			frame.icon(head, "icon", known.icon)
@@ -844,18 +835,55 @@ local function draw_limits(parent: any, body: Body, send: Send)
 			draw_window(group, at, window, now_ms)
 		end
 	end
+end
+
+local function draw_limits(parent: any, body: Body, send: Send)
+	local limits = body.limits
+	local now_ms = body.now_ms
+	local read_ms = limits.read_ms
+	if read_ms == nil then
+		if limits.problem then
+			local empty = frame.empty(parent, "fail", limits.problem)
+			frame.button(empty, "retry", {
+				label = "Try again",
+				cap = "R",
+				press = function()
+					send("refresh")
+				end,
+			})
+		else
+			frame.empty(parent, "search", "Reading usage…")
+		end
+		return
+	end
+	local age = span(now_ms - read_ms)
+	local scroll = box(parent, "limits", "wp-scroll ag-now")
+	if limits.problem then
+		draw_problem(scroll, limits.problem, `Last read {age} ago`, send)
+	end
+	local no_cost = cost_unread(limits)
+	if limits.unread and limits.day == nil and limits.month == nil then
+		draw_unread(scroll, "unread", "ag-unread", "Couldn't read your limits or API cost")
+		no_cost = nil
+	elseif limits.unread then
+		draw_unread(scroll, "unread", "ag-unread", "Couldn't read your limits")
+	elseif #limits.windows == 0 then
+		frame.empty(box(scroll, "unread", "ag-unread"), "shrug", "No provider reports a limit")
+	else
+		draw_providers(scroll, limits.windows, now_ms)
+	end
 	if limits.day then
 		draw_day(scroll, limits.day)
 	end
 	if limits.month then
 		draw_month(scroll, limits.month)
 	end
+	if no_cost then
+		draw_unread(scroll, "no-cost", "ag-group ag-unread", no_cost)
+	end
 	if limits.problem == nil then
 		local foot = box(parent, "age", "wp-bar ag-age")
-		local said = "Reading usage…"
-		if not limits.loading then
-			said = if age then `Read {age} ago` else "Not read yet"
-		end
+		local said = if limits.loading then "Reading usage…" else `Read {age} ago`
 		frame.text(foot, "said", "ag-main ag-dim", said)
 		frame.button(foot, "refresh", {
 			label = "Refresh",

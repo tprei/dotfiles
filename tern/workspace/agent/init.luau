@@ -87,7 +87,7 @@ end
 
 local function prepare(cx: WindowCx): types.Body
 	follow(cx)
-	limits.refresh(cx)
+	limits.refresh()
 	summarize(cx)
 	return render(cx)
 end
@@ -191,7 +191,7 @@ end
 local function refresh(cx: WindowCx)
 	sync_widgets(cx)
 	if shown.shown then
-		limits.refresh(cx)
+		limits.refresh()
 		follow(cx)
 		update(cx)
 	end
@@ -254,7 +254,7 @@ local events: { [string]: (cx: WindowCx, value: string) -> () } = {
 		if focused then
 			request(cx, focused)
 		end
-		limits.refresh(cx)
+		limits.reload()
 	end,
 	comments = function(cx: WindowCx)
 		run_action(cx, "plugin.workspace.comments")

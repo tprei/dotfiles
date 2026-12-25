@@ -83,6 +83,7 @@ export type Limits = {
 	windows: { Window },
 	day: Day?,
 	month: Month?,
+	unread: boolean,
 	read_ms: number?,
 	loading: boolean,
 	problem: string?,
