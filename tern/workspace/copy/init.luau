@@ -1588,28 +1588,28 @@ function copy.notes(provider: Notes)
 	notes = provider
 end
 
-tern.on("focus", function(ev: { pane: number }, cx: WindowCx)
+function copy.left(cx: WindowCx, pane: number)
 	local s = active
-	if s and ev.pane ~= s.pane then
+	if s and pane ~= s.pane then
 		panel.close(shown, cx)
 	end
 	local held = suspended
-	if held and ev.pane ~= held.pane then
+	if held and pane ~= held.pane then
 		suspended = nil
 		leave(cx, held)
 	end
-end)
+end
 
-tern.on("pane_closed", function(ev: { pane: number }, cx: WindowCx)
+function copy.closed(cx: WindowCx, pane: number)
 	local held = suspended
-	if held and held.pane == ev.pane then
+	if held and held.pane == pane then
 		suspended = nil
 	end
 	local s = active
-	if s and s.pane == ev.pane then
+	if s and s.pane == pane then
 		panel.close(shown, cx)
 	end
-end)
+end
 
 tern.command({
 	id = "copy_mode",

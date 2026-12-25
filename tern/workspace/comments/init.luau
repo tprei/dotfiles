@@ -7,7 +7,6 @@ local panel = require("./panel/window")
 local screen = require("./terminal/screen")
 local pick = require("./pick")
 local runner = require("./runner")
-local copy = require("./copy")
 local keys = require("./panel/keys")
 
 type Comment = store.Comment
@@ -39,10 +38,12 @@ local MAX_REVEAL_PAGES = 400
 local SURFACE_NODES = 5000
 local ADVISOR_TIMEOUT_MS = 135000
 local CAN_ADVISE = tern.runtime.os ~= "ios"
-local REVIEW_REF = "^review:(%d+):(.+):(%-?%d+)$"
+
+type Copy = typeof(require("./copy"))
 
 local comments = {}
 
+local copy: Copy? = nil
 local listeners: { (cx: WindowCx) -> () } = {}
 local composing: Draft? = nil
 local draft_serial = 0
@@ -153,9 +154,9 @@ local function active_of(all: { Comment }): (string?, string)
 	return nil, ""
 end
 
-local function paint(cx: WindowCx)
+local function paint(cx: WindowCx, held: { Comment }?)
 	local focused = cx.session:focused()
-	local all = with_draft()
+	local all = held or with_draft()
 	local id, note = active_of(all)
 	if focused ~= nil and screen.is_grid(cx, focused) then
 		lost = marks.grid(cx, focused, all, id, note)
@@ -167,7 +168,7 @@ local function paint(cx: WindowCx)
 end
 
 local function place_of(cx: WindowCx, comment: Comment): string?
-	local _, path, line = string.match(comment.ref or "", REVIEW_REF)
+	local _, path, line = string.match(comment.ref or "", store.REVIEW_REF)
 	if path ~= nil and line ~= nil then
 		return path .. ":" .. line
 	end
@@ -272,10 +273,14 @@ local function watch()
 	watching = true
 	tern.timer(WATCH_MS, function(cx: WindowCx?)
 		watching = false
-		if cx == nil or #(own_of(cx, with_draft())) == 0 then
+		if cx == nil then
 			return
 		end
-		paint(cx)
+		local all = with_draft()
+		if #(own_of(cx, all)) == 0 then
+			return
+		end
+		paint(cx, all)
 		local moved = list.focused ~= list_focused
 		for id in listed_lost do
 			moved = moved or not lost[id]
@@ -291,14 +296,15 @@ local function watch()
 end
 
 local function mark(cx: WindowCx)
-	marks.native(cx, with_draft())
-	paint(cx)
+	local all = with_draft()
+	marks.native(cx, all)
+	paint(cx, all)
 	sync_list(cx)
 	watch()
 end
 
 local function compose_body(cx: WindowCx, draft: Draft): types.ComposeBody
-	local _, path, line = string.match(draft.ref or "", REVIEW_REF)
+	local _, path, line = string.match(draft.ref or "", store.REVIEW_REF)
 	local _, delivers = deliver.describe(cx, draft.origin)
 	return {
 		id = draft.key,
@@ -321,7 +327,9 @@ end
 
 local function changed(cx: WindowCx)
 	mark(cx)
-	copy.changed(cx)
+	if copy then
+		copy.changed(cx)
+	end
 	for _, listener in listeners do
 		listener(cx)
 	end
@@ -368,6 +376,9 @@ function compose_closed(replaced: boolean)
 			return
 		end
 		mark(next_cx)
+		if copy == nil then
+			return
+		end
 		if resume then
 			copy.resume(next_cx, kept)
 		else
@@ -512,7 +523,9 @@ function compose_event(ev: panel.Event, cx: WindowCx)
 		end
 		close_compose(cx)
 		save_note(cx, draft, note)
-		copy.finish(cx)
+		if copy then
+			copy.finish(cx)
+		end
 		deliver_later(draft.origin, true)
 	elseif ev.ev == "ask" then
 		local question = store.trim(draft.note)
@@ -594,7 +607,7 @@ local function reveal_in_chat(cx: WindowCx, comment: Comment)
 end
 
 local function reveal(cx: WindowCx, comment: Comment)
-	local block = tonumber((string.match(comment.ref or "", REVIEW_REF)))
+	local block = tonumber((string.match(comment.ref or "", store.REVIEW_REF)))
 	if block ~= nil and cx.session:pane(block) ~= nil then
 		panel.unfocus(list)
 		cx.layout:focus(block)
@@ -725,7 +738,7 @@ local function picked_draft(cx: WindowCx, picked: pick.Picked): Draft
 end
 
 local function quote_focused(cx: WindowCx, verb: string): boolean
-	local copied = copy.picked()
+	local copied = if copy then copy.picked() else nil
 	if copied ~= nil then
 		local origin = store.target_of(cx, copied.pane)
 		local draft = new_draft(copied.text, origin, deliver.title(cx, origin))
@@ -809,38 +822,41 @@ local function deliver_focused(cx: WindowCx, send: boolean)
 		return
 	end
 	local target = store.target_of(cx, focused)
-	if pending_for(cx, focused) > 0 then
+	if copy and pending_for(cx, focused) > 0 then
 		copy.finish(cx)
 	end
 	deliver_later(target, send)
 end
 
-copy.notes({
-	anchors = function(pane: number, rows: { string })
-		return marks.anchors(store.load(), pane, rows)
-	end,
-	written = function(cx: WindowCx, pane: number)
-		return store.for_target(cx, store.load(), store.target_of(cx, pane))
-	end,
-	count = pending_for,
-	hover = function(cx: WindowCx, pane: number?, id: string?)
-		cursor_on = if pane then { id = id } else nil
-		recent = nil
-		paint(cx)
-	end,
-	edit = function(cx: WindowCx, id: string)
-		for _, comment in store.load() do
-			if comment.id == id then
-				open_compose(cx, edit_draft(comment))
-				return
+function comments.attach(mode: Copy)
+	copy = mode
+	mode.notes({
+		anchors = function(pane: number, rows: { string })
+			return marks.anchors(store.load(), pane, rows)
+		end,
+		written = function(cx: WindowCx, pane: number)
+			return store.for_target(cx, store.load(), store.target_of(cx, pane))
+		end,
+		count = pending_for,
+		hover = function(cx: WindowCx, pane: number?, id: string?)
+			cursor_on = if pane then { id = id } else nil
+			recent = nil
+			paint(cx)
+		end,
+		edit = function(cx: WindowCx, id: string)
+			for _, comment in store.load() do
+				if comment.id == id then
+					open_compose(cx, edit_draft(comment))
+					return
+				end
 			end
-		end
-	end,
-	remove = function(cx: WindowCx, id: string)
-		remove(cx, { [id] = true })
-	end,
-	deliver = deliver_focused,
-})
+		end,
+		remove = function(cx: WindowCx, id: string)
+			remove(cx, { [id] = true })
+		end,
+		deliver = deliver_focused,
+	})
+end
 
 tern.on("annotation", function(ev: AnnotationEvent, cx: WindowCx): boolean?
 	if string.sub(ev.id, 1, #marks.PREFIX) ~= marks.PREFIX then

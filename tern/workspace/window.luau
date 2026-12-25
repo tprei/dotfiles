@@ -17,13 +17,17 @@ local review = require("./review")
 local gist = require("./agent/gist")
 local limits = require("./agent/limits")
 require("./agent")
-require("./copy")
-require("./extract")
 require("./scratch")
+
+type Copy = typeof(require("./copy"))
+type Extract = typeof(require("./extract"))
 
 local state = rail.state
 local POLL_MS = 1500
 local KEYS_EVERY = 40
+
+local copy: Copy? = nil
+local extract: Extract? = nil
 
 local function split_first(value: string): (string, string)
 	local at = string.find(value, " ", 1, true)
@@ -267,6 +271,12 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 end)
 
 tern.on("focus", function(ev: { pane: number }, cx: WindowCx)
+	if copy then
+		copy.left(cx, ev.pane)
+	end
+	if extract then
+		extract.left(ev.pane)
+	end
 	state.unseen[ev.pane] = nil
 	snapshot.mark_stale(ev.pane)
 	pick.left(ev.pane)
@@ -284,7 +294,10 @@ local function host_connected(cx: WindowCx, key: string): boolean
 	return false
 end
 
-tern.on("pane_closed", function(ev: PaneEvent, cx: WindowCx)
+tern.on("pane_closed", function(ev: { pane: number }, cx: WindowCx)
+	if copy then
+		copy.closed(cx, ev.pane)
+	end
 	local seen = state.seen[ev.pane]
 	if seen ~= nil and host_connected(cx, seen.host) then
 		local entry = { title = seen.title, cwd = seen.cwd, host = seen.host, label = seen.label }
@@ -541,3 +554,67 @@ tern.timer(0, function(cx: WindowCx?)
 	comments.mark(cx)
 	poll(cx)
 end)
+
+local asked: string? = nil
+
+local function ask_later(id: string, title: string)
+	tern.command({
+		id = id,
+		title = title,
+		icon = "workspace-rail",
+		run = function()
+			asked = "plugin.workspace." .. id
+		end,
+	})
+end
+
+ask_later("copy_mode", "Copy mode")
+ask_later("extract", "Extract text from the terminal")
+ask_later("hints", "Pick text with letters")
+
+local LATER: { () -> () } = {
+	function()
+		require("./copy/motion")
+	end,
+	function()
+		require("./copy/terminal")
+	end,
+	function()
+		require("./copy/outline")
+	end,
+	function()
+		require("./copy/page")
+	end,
+	function()
+		require("./copy/peek")
+		require("./copy/reader")
+	end,
+	function()
+		local mode = require("./copy")
+		copy = mode
+		comments.attach(mode)
+	end,
+	function()
+		require("./extract/chat")
+	end,
+	function()
+		require("./extract/hints")
+	end,
+	function()
+		extract = require("./extract")
+	end,
+}
+
+local function load_later(at: number)
+	tern.timer(0, function(cx: WindowCx?)
+		local load = LATER[at]
+		if load ~= nil then
+			load_later(at + 1)
+			load()
+		elseif cx ~= nil and asked ~= nil then
+			cx:action(asked)
+		end
+	end)
+end
+
+load_later(1)

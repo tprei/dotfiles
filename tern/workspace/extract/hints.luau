@@ -4,6 +4,7 @@ local chat = require("./chat")
 local cells = require("../terminal/cells")
 local screen = require("../terminal/screen")
 local width = require("../terminal/width")
+local letters = require("../letters")
 
 export type Item = { label: string, text: string }
 export type Cell = { label: string, row: number, col: number }
@@ -74,29 +75,13 @@ local grabs = 0
 
 local hints = {}
 
-local function assign(count: number): { string }
-	local size = #LETTERS
-	local leads = if count > size then math.ceil((count - size) / (size - 1)) else 0
-	local singles = size - leads
-	local labels: { string } = {}
-	for at = 1, math.min(count, singles) do
-		labels[at] = string.sub(LETTERS, at, at)
-	end
-	for lead = singles + 1, size do
-		for tail = 1, size do
-			if #labels < count then
-				labels[#labels + 1] = string.sub(LETTERS, lead, lead) .. string.sub(LETTERS, tail, tail)
-			end
-		end
-	end
-	return labels
-end
-
 local function label(order: { string }, previous: Plan?): ({ Item }, { [string]: string }, { string })
 	local label_of: { [string]: string } = {}
 	local shown: { [string]: boolean } = {}
 	local kept = previous ~= nil and #previous.pool > 0
-	local pool: { string } = if previous ~= nil and kept then previous.pool else assign(math.min(MAX_HINTS, #order + SPARE_LABELS))
+	local pool: { string } = if previous ~= nil and kept
+		then previous.pool
+		else letters.assign(math.min(MAX_HINTS, #order + SPARE_LABELS), LETTERS)
 	local carried = 0
 	if previous ~= nil and kept then
 		local wanted: { [string]: boolean } = {}
@@ -310,20 +295,12 @@ local function chat_plan(cx: WindowCx, pane: number, previous: Plan?): Plan
 	return { mode = "chat", items = items, pool = pool, cells = {}, marks = marks, rows = if rows then #rows else 0 }
 end
 
-local function is_chat(cx: WindowCx, pane: PaneInfo): boolean
-	if pane.kind ~= "agent" or pane.exited ~= nil then
-		return false
-	end
-	local surface = cx.session:surface(pane.pane, { depth = 1 })
-	return type(surface) == "table" and surface.surface.role == "omp.session"
-end
-
 local function no_plan(): Plan
 	return { mode = "grid", items = {}, pool = {}, cells = {}, marks = {}, rows = 0 }
 end
 
 local function stamp_of(cx: WindowCx, pane: PaneInfo): string
-	if is_chat(cx, pane) then
+	if screen.is_omp(cx, pane) then
 		return chat.stamp(cx, pane.pane)
 	end
 	local read = cx.session:read(pane.pane, { lines = STAMP_LINES, max_chars = MAX_CHARS })
@@ -334,7 +311,7 @@ local function stamp_of(cx: WindowCx, pane: PaneInfo): string
 end
 
 local function plan_of(cx: WindowCx, pane: PaneInfo, previous: Plan?): Plan
-	if is_chat(cx, pane) then
+	if screen.is_omp(cx, pane) then
 		return chat_plan(cx, pane.pane, if previous ~= nil and previous.mode == "chat" then previous else nil)
 	end
 	return grid(cx, pane.pane, if previous ~= nil and previous.mode == "grid" then previous else nil)
@@ -651,11 +628,11 @@ function hints.start(cx: WindowCx, pane: PaneInfo, list: (cx: WindowCx, pane: Pa
 	return true
 end
 
-tern.on("focus", function(ev: FocusEvent, _: WindowCx)
+function hints.left(pane: number)
 	local session = active
-	if session ~= nil and session.pane.pane ~= ev.pane then
+	if session ~= nil and session.pane.pane ~= pane then
 		hints.stop()
 	end
-end)
+end
 
 return hints

@@ -632,4 +632,6 @@ tern.command({
 	end,
 })
 
+extract.left = hints.left
+
 return extract
