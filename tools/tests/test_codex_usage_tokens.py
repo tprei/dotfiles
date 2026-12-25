@@ -2414,6 +2414,15 @@ class ManifestSummaryTests(unittest.TestCase):
         self.assertEqual(usage["total"]["estimated_usd"], 0.6235)
         self.assertEqual(usage["total"]["tokens_by_hour"], [0] * 18 + [350] + [0] * 3 + [350, 0])
         self.assertEqual(usage["total"]["usd_by_hour"], [0.0] * 18 + [0.5] + [0.0] * 3 + [0.1235, 0.0])
+        self.assertEqual(
+            usage["daily"],
+            {
+                "start_ms": 1_786_408_000_000,
+                "tokens": 1600,
+                "estimated_usd": 1.6235,
+                "usd_by_day": [0.0] * 28 + [1.0, 0.6235],
+            },
+        )
         self.assertEqual((codex["tokens"], codex["estimated_usd"], codex["unpriced_tokens"]), (350, 0.5, 50))
         self.assertEqual(codex["tokens_by_hour"], [0] * 18 + [350] + [0] * 5)
         self.assertEqual((zai["tokens"], zai["estimated_usd"], zai["unpriced_tokens"]), (350, 0.1235, 50))

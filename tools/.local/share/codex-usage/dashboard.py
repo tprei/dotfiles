@@ -6,12 +6,19 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from token_usage import DAY_MS, HOUR_BIN_COUNT, HOUR_MS, DayTotal, ProviderTotal, TokenSnapshot
+from token_usage import (
+    DAY_MS,
+    HOUR_BIN_COUNT,
+    HOUR_MS,
+    DayTotal,
+    ProviderTotal,
+    TokenSnapshot,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,8 +205,10 @@ _ICONS = {
     "refresh": ('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/>', True),
     "calendar": ('<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>', True),
     "spark": (
-        '<path d="M12 1.5c.9 5.6 4.9 9.6 10.5 10.5-5.6.9-9.6 4.9-10.5 10.5-.9-5.6-4.9-9.6-10.5-10.5'
-        ' 5.6-.9 9.6-4.9 10.5-10.5z"/>',
+        (
+            '<path d="M12 1.5c.9 5.6 4.9 9.6 10.5 10.5-5.6.9-9.6 4.9-10.5 10.5-.9-5.6-4.9-9.6-10.5-10.5'
+            ' 5.6-.9 9.6-4.9 10.5-10.5z"/>'
+        ),
         False,
     ),
 }
@@ -488,7 +497,7 @@ class _Svg:
 
 
 def _utc(ms: int) -> datetime:
-    return datetime.fromtimestamp(ms / 1000, timezone.utc)
+    return datetime.fromtimestamp(ms / 1000, UTC)
 
 
 def _date(ms: int) -> str:
@@ -515,7 +524,7 @@ def _percent(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".") + "%"
 
 
-def _tokens(value: int | float) -> str:
+def _tokens(value: float) -> str:
     for threshold, suffix in ((1_000_000_000_000, "T"), (1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
         if value >= threshold * 0.9995:
             amount = value / threshold
@@ -1546,10 +1555,11 @@ def recent_summary(view: Dashboard) -> list[dict[str, object]]:
 
 
 def usage_summary(view: Dashboard) -> dict[str, object] | None:
-    """Tokens and estimated cost per provider for each UTC hour of the snapshot's last 24 hours."""
+    """Tokens and estimated cost per provider for each UTC hour of the last 24, and in all for each UTC day collected."""
     if view.tokens is None:
         return None
     hours = view.tokens["hours"]
+    days = view.tokens["days"]
     rows_by_hour = [{row["provider"]: row for row in hour["providers"]} for hour in hours]
     active: list[tuple[int, str, list[ProviderTotal]]] = []
     for total in view.tokens["providers"]:
@@ -1568,6 +1578,12 @@ def usage_summary(view: Dashboard) -> dict[str, object] | None:
             "estimated_usd": round(math.fsum(hour["estimated_usd"] for hour in hours), 4),
             "tokens_by_hour": [hour["tokens"] for hour in hours],
             "usd_by_hour": [round(hour["estimated_usd"], 4) for hour in hours],
+        },
+        "daily": {
+            "start_ms": days[0]["start_ms"],
+            "tokens": sum(day["tokens"] for day in days),
+            "estimated_usd": round(math.fsum(day["estimated_usd"] for day in days), 4),
+            "usd_by_day": [round(day["estimated_usd"], 4) for day in days],
         },
         "providers": [
             {
