@@ -555,23 +555,6 @@ tern.timer(0, function(cx: WindowCx?)
 	poll(cx)
 end)
 
-local asked: string? = nil
-
-local function ask_later(id: string, title: string)
-	tern.command({
-		id = id,
-		title = title,
-		icon = "workspace-rail",
-		run = function()
-			asked = "plugin.workspace." .. id
-		end,
-	})
-end
-
-ask_later("copy_mode", "Copy mode")
-ask_later("extract", "Extract text from the terminal")
-ask_later("hints", "Pick text with letters")
-
 local LATER: { () -> () } = {
 	function()
 		require("./copy/motion")
@@ -590,9 +573,12 @@ local LATER: { () -> () } = {
 		require("./copy/reader")
 	end,
 	function()
-		local mode = require("./copy")
-		copy = mode
-		comments.attach(mode)
+		copy = require("./copy")
+	end,
+	function()
+		if copy then
+			comments.attach(copy)
+		end
 	end,
 	function()
 		require("./extract/chat")
@@ -605,16 +591,56 @@ local LATER: { () -> () } = {
 	end,
 }
 
-local function load_later(at: number)
+local loading = false
+local asked: string? = nil
+
+local function answer(cx: WindowCx, id: string)
+	if id == "copy_mode" and copy == nil then
+		cx:toast("error", "Couldn't load copy mode", "Try again")
+	elseif id ~= "copy_mode" and extract == nil then
+		cx:toast("error", "Couldn't load Extrakto", "Try again")
+	else
+		cx:action("plugin.workspace." .. id)
+	end
+end
+
+local function load_step(at: number)
 	tern.timer(0, function(cx: WindowCx?)
 		local load = LATER[at]
 		if load ~= nil then
-			load_later(at + 1)
+			load_step(at + 1)
 			load()
-		elseif cx ~= nil and asked ~= nil then
-			cx:action(asked)
+			return
+		end
+		loading = false
+		local id = asked
+		asked = nil
+		if cx ~= nil and id ~= nil then
+			answer(cx, id)
 		end
 	end)
 end
 
-load_later(1)
+local function load_later()
+	if not loading then
+		loading = true
+		load_step(1)
+	end
+end
+
+local function ask_later(id: string, title: string)
+	tern.command({
+		id = id,
+		title = title,
+		icon = "workspace-rail",
+		run = function()
+			asked = id
+			load_later()
+		end,
+	})
+end
+
+ask_later("copy_mode", "Copy mode")
+ask_later("extract", "Extract text from the terminal")
+ask_later("hints", "Pick text with letters")
+load_later()
