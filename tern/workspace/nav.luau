@@ -196,9 +196,25 @@ function nav.back(cx: WindowCx)
 	state.back = nil
 end
 
-local function fork_command(source: string, pane: number): string
-	local script = [[import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))]]
-	return `exec "$SHELL" -lic 'exec python3 -c "{script}" --inspect {pane}'`
+local function quoted(word: string): string
+	return "'" .. string.gsub(word, "'", "'\\''") .. "'"
+end
+
+local function fork_command(session_file: string, cwd: string): string
+	local file = quoted(session_file)
+	local enter = if cwd == "" then "" else `cd {quoted(cwd)} && `
+	local missing = `printf 'tern-omp-fork: omp session file does not exist: %s\\n' {file} >&2`
+	local script = `test -f {file} || \{ {missing}; exit 1; }; {enter}exec omp --fork {file}`
+	return `exec "$SHELL" -lic {quoted(script)}`
+end
+
+local function agent_of(cx: WindowCx, pane: number): AgentBlock?
+	for _, agent in cx.agents:list() do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	return nil
 end
 
 function nav.fork(cx: WindowCx, pane: number?)
@@ -218,11 +234,17 @@ function nav.fork(cx: WindowCx, pane: number?)
 	local last = rail.state.last
 	local seen = if last then last.seen[info.pane] else nil
 	local wsl = tern.runtime.os == "windows" and seen ~= nil and seen.host == "local"
-	local new = cx.layout:new_tab({
-		command = if wsl
-			then "tern-omp-fork " .. info.pane
-			else fork_command(tern.fs.read("fork.py"), info.pane),
-	})
+	local command = "tern-omp-fork " .. info.pane
+	if not wsl then
+		local agent = agent_of(cx, info.pane)
+		local session_file = if agent then agent.omp_session_file else nil
+		if agent == nil or session_file == nil then
+			cx:toast("info", "No session file to fork", "Tern has not reported this chat's file")
+			return
+		end
+		command = fork_command(session_file, agent.cwd)
+	end
+	local new = cx.layout:new_tab({ command = command })
 	if new == nil then
 		cx:toast("error", "Fork could not open a tab")
 		return
