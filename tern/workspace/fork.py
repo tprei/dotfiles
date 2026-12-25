@@ -12,6 +12,10 @@ OMP = "omp"
 PROC = "/proc"
 SESSION_SUFFIX = ".jsonl"
 GONE = (FileNotFoundError, ProcessLookupError, PermissionError)
+REMOTE_PANE = 1 << 52
+REMOTE_ID_BITS = 46
+WINDOW_SERIAL_BITS = 20
+DAEMON_SERIAL_BITS = 32
 
 
 class ForkError(Exception):
@@ -75,6 +79,14 @@ def pane_argument(argv: list[str]) -> int:
         return int(argv[0])
     except ValueError as error:
         raise ForkError(f"not a pane id: {argv[0]!r}") from error
+
+
+def daemon_pane(window_pane: int) -> int:
+    if window_pane < REMOTE_PANE:
+        return window_pane
+    packed = window_pane % (1 << REMOTE_ID_BITS)
+    generation, serial = divmod(packed, 1 << WINDOW_SERIAL_BITS)
+    return (generation << DAEMON_SERIAL_BITS) + serial
 
 
 def read_bytes(path: str) -> bytes | None:
@@ -144,7 +156,7 @@ def pane_session(pane: int) -> tuple[str, str]:
 def main(argv: list[str]) -> int:
     try:
         if argv[:1] == ["--inspect"]:
-            session_file, cwd = reported_session(pane_argument(argv[1:]))
+            session_file, cwd = reported_session(daemon_pane(pane_argument(argv[1:])))
         else:
             session_file, cwd = pane_session(pane_argument(argv))
         if not os.path.isfile(session_file):

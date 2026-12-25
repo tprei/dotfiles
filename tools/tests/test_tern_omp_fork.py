@@ -62,7 +62,7 @@ class InspectTests(unittest.TestCase):
         Path(self.session).touch()
         Path(self.other).touch()
 
-    def fork(self, run, environ=DEFAULT_ENV, chdir_error=None, exec_error=None):
+    def fork(self, run, environ=DEFAULT_ENV, chdir_error=None, exec_error=None, pane="5"):
         events = []
         stderr = io.StringIO()
         with contextlib.ExitStack() as stack:
@@ -71,7 +71,7 @@ class InspectTests(unittest.TestCase):
             stack.enter_context(mock.patch("os.chdir", side_effect=recorder(events, "chdir", chdir_error)))
             stack.enter_context(mock.patch("os.execvp", side_effect=recorder(events, "exec", exec_error)))
             stack.enter_context(contextlib.redirect_stderr(stderr))
-            status = tern_omp_fork.main(["--inspect", "5"])
+            status = tern_omp_fork.main(["--inspect", pane])
         return Outcome(status, stderr.getvalue(), events, tern.call_args_list)
 
     def test_forks_the_named_panes_chat_in_its_directory(self):
@@ -88,6 +88,28 @@ class InspectTests(unittest.TestCase):
             outcome.events,
             [("chdir", "/home/me/app"), ("exec", "omp", ["omp", "--fork", self.session])],
         )
+
+    def test_window_pane_ids_name_the_hosts_own_pane(self):
+        cases = (
+            ("4573974700752919", 25924422598679),
+            ("4573974790930434", 26293789786114),
+            ("4573968371548162", 2),
+            ("4785074604081154", 2),
+            ("25924422598679", 25924422598679),
+        )
+        for window_pane, own_pane in cases:
+            with self.subTest(window_pane=window_pane):
+                outcome = self.fork(
+                    answers(
+                        inspection(
+                            entry(6329204759, omp_session_file=self.other),
+                            entry(own_pane, omp_session_file=self.session),
+                        )
+                    ),
+                    pane=window_pane,
+                )
+                self.assertEqual(outcome.stderr, "")
+                self.assertEqual(outcome.events, [("exec", "omp", ["omp", "--fork", self.session])])
 
     def test_origin_without_a_cwd_keeps_the_current_directory(self):
         outcome = self.fork(answers(inspection(entry(5, omp_session_file=self.session))))

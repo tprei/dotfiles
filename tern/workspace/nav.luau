@@ -2,8 +2,6 @@
 local rail = require("./rail")
 local store = require("./store")
 
-local HOST_TAG = 2 ^ 44
-
 local nav = {}
 
 local function step_in<T>(list: { T }, current: T?, delta: number): T
@@ -200,7 +198,7 @@ end
 
 local function fork_command(source: string, pane: number): string
 	local script = [[import base64;exec(base64.b64decode(\"]] .. tern.base64.encode(source) .. [[\"))]]
-	return `exec "$SHELL" -lic 'exec python3 -c "{script}" --inspect {pane % HOST_TAG}'`
+	return `exec "$SHELL" -lic 'exec python3 -c "{script}" --inspect {pane}'`
 end
 
 function nav.fork(cx: WindowCx, pane: number?)
