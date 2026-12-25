@@ -58,7 +58,7 @@ tern-keys: tern-plugin
     [[ -f "$settings" ]] || echo '{}' > "$settings"
     if [[ -n "${WSL_DISTRO_NAME:-}" && -z "${TERN_CONFIG_DIR:-}" ]]; then
         cp "{{ justfile_directory() }}/tern/wsl-pane.cmd" "$dir/wsl-pane.cmd"
-        shell="$(jq -n --arg shell "$(wslpath -w "$dir/wsl-pane.cmd") ~" '{shell: $shell}')"
+        shell="$(jq -n --arg shell "$(wslpath -w "$dir/wsl-pane.cmd")" '{shell: $shell}')"
         reload=(tern.exe plugin reload)
     else
         shell='{}'
