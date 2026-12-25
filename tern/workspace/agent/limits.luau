@@ -2,13 +2,14 @@
 local report = require("./report")
 local types = require("./types")
 
-type Feed = { windows: { types.Window }, day: types.Day?, read_ms: number }
+type Feed = { windows: { types.Window }, day: types.Day?, month: types.Month?, read_ms: number }
 
 local URL = "https://openclaw.tail2fec5e.ts.net/usage/widget.json"
 local KEY = "usage_limits"
 local EVERY_MS = 5 * 60 * 1000
 local TIMEOUT_MS = 15000
 local HOUR = 60 * 60
+local DAY = 24 * HOUR
 
 local number_of = report.number
 local string_of = report.string
@@ -63,6 +64,25 @@ local function decode_day(value: any): types.Day?
 	return { usd = usd, tokens = tokens, usd_by_hour = hours, starts = starts }
 end
 
+local function decode_month(value: any): types.Month?
+	if type(value) ~= "table" or type(value.daily) ~= "table" then
+		return nil
+	end
+	local usd = number_of(value.daily.estimated_usd)
+	local tokens = number_of(value.daily.tokens)
+	local days = report.list(value.daily.usd_by_day, number_of)
+	local start_ms = number_of(value.daily.start_ms)
+	if usd == nil or tokens == nil or days == nil or start_ms == nil then
+		return nil
+	end
+	local dates: { string } = {}
+	for at = 1, #days do
+		local date = os.date("!%b %d", start_ms // 1000 + (at - 1) * DAY) :: string
+		table.insert(dates, (string.gsub(date, " 0", " ")))
+	end
+	return { usd = usd, tokens = tokens, usd_by_day = days, dates = dates }
+end
+
 local function decode_feed(body: string): Feed?
 	local ok, value = pcall(tern.json.decode, body)
 	if not ok or type(value) ~= "table" or value.schema ~= 2 then
@@ -79,7 +99,12 @@ local function decode_feed(body: string): Feed?
 			table.insert(used, window)
 		end
 	end
-	return { windows = used, day = decode_day(value.usage), read_ms = generated }
+	return {
+		windows = used,
+		day = decode_day(value.usage),
+		month = decode_month(value.usage),
+		read_ms = generated,
+	}
 end
 
 local function restore()
@@ -139,6 +164,7 @@ function limits.get(): types.Limits
 	return {
 		windows = if held then held.windows else {},
 		day = if held then held.day else nil,
+		month = if held then held.month else nil,
 		read_ms = if held then held.read_ms else nil,
 		loading = loading,
 		problem = problem,

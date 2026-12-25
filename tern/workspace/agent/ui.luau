@@ -735,32 +735,65 @@ local function draw_window(parent: any, key: string | number, window: types.Wind
 	end
 end
 
-local function draw_hours(parent: any, day: types.Day)
+type Spend = {
+	usd: number,
+	tokens: number,
+	unit: string,
+	bars: { number },
+	labels: { string },
+	from: string,
+	to: string,
+}
+
+local function draw_spend(parent: any, key: string, spend: Spend)
 	local top = 0
-	for _, usd in day.usd_by_hour do
+	for _, usd in spend.bars do
 		top = math.max(top, usd)
 	end
-	local label = `Spend by hour, up to {money(top)}`
-	local chart = el(parent, "hours", "div", { class = "ag-hours", role = "img", ["aria-label"] = label })
-	for at, usd in day.usd_by_hour do
-		local till = day.starts[at + 1]
-		local hour = box(chart, at, if till then "ag-hour" else "ag-hour last")
-		el(hour, "bar", "span", { class = "ag-bar", ["--h"] = percent(if top > 0 then usd / top * 100 else 0) })
-		local read = el(hour, "read", "span", { class = "ag-read", text = `{day.starts[at]} to {till or "now"}` })
+	local group = box(parent, key, "ag-group ag-spend")
+	local line = box(group, "line", "ag-line")
+	frame.text(line, "figure", "ag-figure", money(spend.usd))
+	frame.text(line, "name", "ag-name", `in the last {#spend.bars} {spend.unit}s`)
+	frame.text(line, "tokens", "ag-side", amount(spend.tokens) .. " tokens")
+	local label = `Spend by {spend.unit}, up to {money(top)}`
+	local chart = el(group, "chart", "div", { class = "ag-chart", role = "img", ["aria-label"] = label })
+	for at, usd in spend.bars do
+		local slot = box(chart, at, if at == #spend.bars then "ag-slot last" else "ag-slot")
+		el(slot, "bar", "span", { class = "ag-bar", ["--h"] = percent(if top > 0 then usd / top * 100 else 0) })
+		local read = el(slot, "read", "span", { class = "ag-read", text = spend.labels[at] })
 		frame.text(read, "usd", "ag-num", money(usd))
 	end
+	local axis = box(group, "axis", "ag-axis")
+	frame.text(axis, "from", "", spend.from)
+	frame.text(axis, "to", "", spend.to)
 end
 
 local function draw_day(parent: any, day: types.Day)
-	local group = box(parent, "day", "ag-group ag-day")
-	local line = box(group, "line", "ag-line")
-	frame.text(line, "figure", "ag-figure", money(day.usd))
-	frame.text(line, "name", "ag-name", `in the last {#day.usd_by_hour} hours`)
-	frame.text(line, "tokens", "ag-side", amount(day.tokens) .. " tokens")
-	draw_hours(group, day)
-	local axis = box(group, "axis", "ag-axis")
-	frame.text(axis, "from", "", `{#day.usd_by_hour}h ago`)
-	frame.text(axis, "to", "", "now")
+	local labels: { string } = {}
+	for at, start in day.starts do
+		table.insert(labels, `{start} to {day.starts[at + 1] or "now"}`)
+	end
+	draw_spend(parent, "day", {
+		usd = day.usd,
+		tokens = day.tokens,
+		unit = "hour",
+		bars = day.usd_by_hour,
+		labels = labels,
+		from = `{#day.usd_by_hour}h ago`,
+		to = "now",
+	})
+end
+
+local function draw_month(parent: any, month: types.Month)
+	draw_spend(parent, "month", {
+		usd = month.usd,
+		tokens = month.tokens,
+		unit = "day",
+		bars = month.usd_by_day,
+		labels = month.dates,
+		from = month.dates[1],
+		to = "today",
+	})
 end
 
 local function draw_limits(parent: any, body: Body, send: Send)
@@ -813,6 +846,9 @@ local function draw_limits(parent: any, body: Body, send: Send)
 	end
 	if limits.day then
 		draw_day(scroll, limits.day)
+	end
+	if limits.month then
+		draw_month(scroll, limits.month)
 	end
 	if limits.problem == nil then
 		local foot = box(parent, "age", "wp-bar ag-age")

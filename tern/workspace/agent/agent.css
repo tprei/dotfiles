@@ -786,30 +786,30 @@
 		background: color-mix(in srgb, var(--ink) 35%, var(--wp-face));
 	}
 
-	& .ag-day {
+	& .ag-spend {
 		position: relative;
 	}
 
-	& .ag-hours {
+	& .ag-chart {
 		display: flex;
 		height: 36px;
 		margin: 8px -1px 0;
 		border-bottom: 1px solid var(--l3);
 	}
 
-	& .ag-hour {
+	& .ag-slot {
 		display: flex;
 		flex: 1 1 0;
 		align-items: flex-end;
 		padding: 0 1px;
 	}
 
-	& .ag-hour .ag-bar {
+	& .ag-slot .ag-bar {
 		flex: 1 1 0;
 	}
 
-	& .ag-hour:hover .ag-bar,
-	& .ag-hours:not(:hover) .ag-hour.last .ag-bar {
+	& .ag-slot:hover .ag-bar,
+	& .ag-chart:not(:hover) .ag-slot.last .ag-bar {
 		background: var(--t1);
 	}
 
@@ -828,7 +828,7 @@
 		pointer-events: none;
 	}
 
-	& .ag-hour:hover .ag-read {
+	& .ag-slot:hover .ag-read {
 		display: flex;
 	}
 
