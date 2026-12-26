@@ -19,11 +19,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from types import FrameType
 from typing import IO, Final, TextIO
 
 from .config import ConfigError, OffloadConfig, TaskSpec, load_config
 from .identity import base_key, host_slug, repo_slug, worker_name, worker_prefix
+from .local import exit_code, local_slot, raise_interrupt
 from .policy import (
     LOCKED_PRIVILEGES,
     memory_policy,
@@ -68,6 +68,7 @@ RUN_LIST: Final = "/tmp/off.files"
 EXIT_TIMEOUT: Final = 124
 EXIT_OFF_ERROR: Final = 125
 EXIT_INTERRUPTED: Final = 130
+LOCAL_WAIT_S: Final = 30 * 60
 KILL_GRACE_S: Final = 120
 SETUP_TIMEOUT_S: Final = 3600
 RSYNC_TIMEOUT_S: Final = 1800
@@ -292,10 +293,12 @@ def run_task(
     launcher: Path | None = None,
     verbose: bool = False,
 ) -> int:
-    previous = signal.signal(signal.SIGTERM, _raise_interrupt)
+    previous = signal.signal(signal.SIGTERM, raise_interrupt)
     try:
         if task.where == "local":
-            return _run_local(config, task, extra_args, verbose=verbose)
+            with local_slot(LOCAL_WAIT_S) as slot_env:
+                local_task = replace(task, env={**task.env, **slot_env})
+                return _run_local(config, local_task, extra_args, verbose=verbose)
         return _run_sprite(config, task, extra_args, launcher, verbose=verbose)
     except (OffError, SpriteError, OSError) as error:
         _say(sys.stderr, f"off: error: {error}\n")
@@ -304,10 +307,6 @@ def run_task(
         return EXIT_INTERRUPTED
     finally:
         signal.signal(signal.SIGTERM, previous)
-
-
-def _raise_interrupt(_signum: int, _frame: FrameType | None) -> None:
-    raise KeyboardInterrupt
 
 
 def repo_workers(sprites: Sprites, host: str, repo: str) -> list[SpriteInfo]:
@@ -739,24 +738,14 @@ def _logged_exit_code(config: OffloadConfig, task: TaskSpec, command: str, log: 
 
 def _local_exit_code(config: OffloadConfig, task: TaskSpec, command: str, output: IO[bytes] | None) -> int:
     env = {**os.environ, **task.env, "OFF": "1"}
-    proc = subprocess.Popen(
-        ["bash", "-lc", command],
-        cwd=config.root,
-        env=env,
-        start_new_session=True,
-        stdout=output,
-        stderr=None if output is None else subprocess.STDOUT,
-    )
     try:
-        return proc.wait(timeout=task.timeout_s)
+        return exit_code(
+            ["bash", "-lc", command], cwd=config.root, env=env, output=output, timeout_s=task.timeout_s
+        )
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
         _say(sys.stderr, f"off: task {task.name} timed out after {task.timeout_s}s\n")
         return EXIT_TIMEOUT
     except KeyboardInterrupt:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
         return EXIT_INTERRUPTED
 
 

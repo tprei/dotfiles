@@ -21,8 +21,19 @@ Use when the repo's git top level has `offload.toml`, or before heavy tests, bui
 8. The user can follow the live log: `off watch RUN_ID [--shard N]` follows a shard's log in any terminal, and `off run` opens a Tern session per Sprite shard only from an interactive terminal, so agent shells never get one.
 9. `off exec -- <command>` runs a test, build, lint or typecheck command no task declares, on a Sprite worker, with `--timeout` (default 30m). Use it only when the user asks to offload something no task covers. It refuses anything else with exit 64, before running it: run it locally.
 
+## Small machines
+
+`~/.config/off/small-machine` marks a machine that freezes when sessions run checks side by side. There, omp also blocks tests, builds, linters, typecheckers and Docker that no task covers. In this order:
+
+1. `off run <task> -- <args>` when a declared task fits.
+2. `off exec -- '<command>'` for any other test, build, lint or typecheck, without asking first. It needs an `offload.toml` in the repo.
+3. `off local -- '<command>'` when the command needs this machine's files or services, the repo has no `offload.toml`, or `off` refused it or exited 125. Use it in place of `OFF_LOCAL=1`. It runs one command at a time across all sessions, at low priority, and waits up to 30 minutes for its turn and 25% free memory. Give the bash call a timeout of 3600 so waiting doesn't kill it.
+
+`off run` of a `where = "local"` task waits in the same queue, so it needs the same timeout. Don't put dev servers in it: they would hold the only slot. Docker goes through `off local` too, with one worker and `--rm`, then `orb stop`. The queue doesn't track what a command leaves running, such as `docker compose up -d`, so stop that yourself.
+
 ## Exit codes
 
+- `75` with `gave up waiting`: `off local` never got its turn and nothing ran. Retry once later, then report it.
 - `64` with `off: refusing to offload`: `off exec` refused the command before starting a worker. Run it locally.
 - Any other non-zero code not listed below is the task's own exit code. `off run` prints the errors: fix the cause or report it. If the cause isn't there, search the full log at the path after `full log:`. Do not rerun it unchanged. For a parallel task, the `[label] exited N` lines name the failing step.
 - `124`: the task timed out. Read the log to see where it stopped. Do not rerun it unchanged. Changing `timeout` means editing `offload.toml`, which needs the user.
@@ -32,4 +43,4 @@ Use when the repo's git top level has `offload.toml`, or before heavy tests, bui
 ## Rules
 
 - Never call `sprite` directly. `off` owns worker creation, network and privilege policy, and sync.
-- Never edit `offload.toml` without the user. If no task covers a test, build, lint or typecheck command the user wants offloaded, use `off exec`. Quick commands (versions, file reads, git) always run locally.
+- Never edit `offload.toml` without the user. If no task covers a test, build, lint or typecheck command the user wants offloaded, or this is a small machine, use `off exec`. Quick commands (versions, file reads, git) always run locally.

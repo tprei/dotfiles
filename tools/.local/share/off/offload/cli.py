@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -19,6 +20,7 @@ from offload.config import (
 )
 from offload.heavy import refusal
 from offload.identity import base_key, host_slug, repo_slug, worker_prefix
+from offload.local import QueueTimeout, exit_code, local_slot, raise_interrupt
 from offload.policy import (
     LOCKED_PRIVILEGES,
     memory_policy,
@@ -27,6 +29,7 @@ from offload.policy import (
     setup_network_rules,
 )
 from offload.runner import (
+    EXIT_INTERRUPTED,
     EXIT_OFF_ERROR,
     OffError,
     destroy_workers,
@@ -44,18 +47,22 @@ CPU_HOUR_USD = 0.0385
 GB_HOUR_USD = 0.021875
 # Not 2: make, pytest, tsc and eslint all exit 2 on real failures, which an agent would then wrongly rerun locally.
 EXIT_REFUSED = 64
+EXIT_QUEUE_TIMEOUT = 75
 
 
 def main(argv: Sequence[str]) -> int:
     head, extra = _split_extra(list(argv))
     parser = _parser()
     args = parser.parse_args(head)
-    if extra is not None and args.command not in {"run", "exec"}:
-        parser.error("'--' is only accepted by run and exec")
-    if args.command == "exec" and not extra:
-        parser.error("exec needs a command after --")
+    if extra is not None and args.command not in {"run", "exec", "local"}:
+        parser.error("'--' is only accepted by run, exec and local")
+    if args.command in {"exec", "local"} and not extra:
+        parser.error(f"{args.command} needs a command after --")
     try:
         return _dispatch(args, extra or [])
+    except QueueTimeout as error:
+        print(f"off: {error}", file=sys.stderr)
+        return EXIT_QUEUE_TIMEOUT
     except (ConfigError, OffError, SpriteError, OSError) as error:
         print(f"off: error: {error}", file=sys.stderr)
         return EXIT_OFF_ERROR
@@ -72,6 +79,10 @@ def _parser() -> argparse.ArgumentParser:
     execute = commands.add_parser("exec", help="run a command on a Sprite worker; arguments after -- are the command")
     execute.add_argument("--timeout", type=_timeout_arg, default="30m")
     _add_verbose(execute)
+    local = commands.add_parser(
+        "local", help="run a command here; on a small machine, one at a time and only with memory to spare"
+    )
+    local.add_argument("--wait", type=_timeout_arg, default="30m", help="how long to wait for a turn")
     commands.add_parser("status", help="list this host's workers")
     down = commands.add_parser("down", help="destroy this repo's workers")
     down.add_argument("--all", action="store_true", help="destroy every worker on this host")
@@ -112,6 +123,8 @@ def _dispatch(args: argparse.Namespace, extra: list[str]) -> int:
         return _run(args.task, extra, verbose=args.verbose)
     if command == "exec":
         return _exec(args.timeout, extra, verbose=args.verbose)
+    if command == "local":
+        return _local(args.wait, extra)
     if command == "_reset":
         return _reset(args.name, args.checkpoint, args.root)
     if command == "status":
@@ -158,6 +171,19 @@ def _exec(timeout: int, argv: list[str], *, verbose: bool) -> int:
         env={},
     )
     return run_task(config, spec, [], launcher=Path(sys.argv[0]).resolve(), verbose=verbose)
+
+
+def _local(wait_s: int, argv: list[str]) -> int:
+    command = argv[0] if len(argv) == 1 else shlex.join(argv)
+    previous = signal.signal(signal.SIGTERM, raise_interrupt)
+    try:
+        with local_slot(wait_s) as slot_env:
+            shell = ["nice", "-n", "10", "bash", "-c", command]
+            return exit_code(shell, cwd=Path.cwd(), env={**os.environ, **slot_env})
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _reset(name: str, checkpoint: str, root: Path) -> int:

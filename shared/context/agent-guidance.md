@@ -34,6 +34,8 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 - New issue: new worktree and branch.
 - Dotfile edits: detect platform and shell first, keep edits idempotent and scoped.
 - In a repo with `offload.toml`, run every check it declares with `off run <task>` (see the `offload` skill). omp blocks the plain command. A lone typecheck, a few test files, or a test that needs this machine's services or files runs here.
+- If `~/.config/off/small-machine` exists, this machine freezes under parallel checks. Run every test, build, lint and typecheck on a Sprite, even a single file: `off run <task>` or `off exec -- '<command>'`. Anything heavy that has to run here, Docker included, goes through `off local -- '<command>'`, which runs one at a time across sessions. Run `orb stop` after using Docker, and close dev servers and browsers when you finish with them.
+- Put working clones and worktrees under `~/repos`, never `/tmp`, which a restart wipes. Push work in progress to a branch.
 
 ## Git and PRs
 

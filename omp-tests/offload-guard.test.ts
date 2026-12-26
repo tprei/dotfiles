@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as z from "@oh-my-pi/omptype/zod";
 import { analyzeBashApproval } from "@oh-my-pi/pi-natives";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { declaredTask } from "../omp/.omp/agent/extensions/offload-guard";
+import { declaredTask, heavyCommand } from "../omp/.omp/agent/extensions/offload-guard";
 
 const OFFLOAD = `
 version = 1
@@ -70,6 +71,99 @@ describe("commands a declared task covers", () => {
 		expect(await declaredTask(`cd ${root} && npx vitest run`, "/tmp", analyzeBashApproval, z)).toEqual({ root, task: "test" });
 		expect(await taskFor("cd .. && npx vitest run", join(root, "extension"))).toBe("test");
 		expect(await taskFor("npm run build", join(root, "extension"))).toBe("extension");
+	});
+});
+
+describe("commands a small machine doesn't run directly", () => {
+	const kindOf = (command: string) => heavyCommand(command, "/work", analyzeBashApproval)?.kind;
+
+	test.each([
+		["npx vitest run src/money.test.ts", "check"],
+		["OFF_LOCAL=1 npx vitest run", "check"],
+		["export API=http://localhost; npx vitest run", "check"],
+		["cd web && npm run lint 2>&1 | tail -20", "check"],
+		["(cd web && npx tsc --noEmit)", "check"],
+		["log=$(mktemp); { ./check.sh; } > \"$log\" 2>&1", "check"],
+		["bash check.sh", "check"],
+		["pnpm exec tsc -p tsconfig.app.json --noEmit", "check"],
+		["node node_modules/.bin/eslint --max-warnings 0 src", "check"],
+		["timeout 600 ./node_modules/.bin/vitest run", "check"],
+		["uv run --with pytest pytest -q tests", "check"],
+		[".venv/bin/python -m pytest -q", "check"],
+		["npm test", "check"],
+		["pnpm --filter web test", "check"],
+		["just check", "check"],
+		["cargo test", "check"],
+		["pnpm --filter web exec tsc --noEmit", "check"],
+		["npm exec -- tsc --noEmit", "check"],
+		["npx vitest@latest run", "check"],
+		["npx -p typescript tsc --noEmit", "check"],
+		["node --test", "check"],
+		["pnpm verify:fast", "check"],
+		["just ci", "check"],
+		["uvx mypy@2.4.1 --strict src", "check"],
+		["uv run --python 3.12 --no-project -m unittest discover", "check"],
+		["make -j8", "check"],
+		["cmake --build build -j 8", "check"],
+		["cargo +nightly test", "check"],
+		["go -C web test ./...", "check"],
+		["bash -c \"npm test\"", "check"],
+		["env -i PATH=/usr/bin npm test", "check"],
+		["timeout -k 5 60 npm test", "check"],
+		["docker container run --rm alpine true", "docker"],
+		["docker image build .", "docker"],
+		["docker --context orbstack run alpine", "docker"],
+		["docker run --rm alpine uname --version", "docker"],
+		["orb", "docker"],
+		["docker run --rm mcr.microsoft.com/playwright:v1.60.0-noble true", "docker"],
+		["docker compose -f dev.yml up -d", "docker"],
+		["orb start 2>&1 | tail -2; docker info", "docker"],
+		["npx supabase start", "docker"],
+		["open -a OrbStack", "docker"],
+	] as const)("%s", (command, kind) => {
+		expect(kindOf(command)).toBe(kind);
+	});
+
+	test.each([
+		"off run check",
+		"off exec -- 'npx vitest run src/money.test.ts'",
+		"off local -- 'npx vitest run'",
+		"off local -- docker run --rm alpine true",
+		"on oracle 'npm test'",
+		"npm run dev",
+		"npm ci",
+		"npx vitest --version",
+		"docker ps",
+		"docker stop web",
+		"orb stop",
+		"echo 'npm test'",
+		"git commit -m 'npm test passes'",
+		"rg vitest package.json",
+		"cat check.sh",
+		"node scripts/report.mjs",
+		"tsc -v",
+		"xcodebuild -list",
+		"docker buildx ls",
+		"docker compose logs -f build",
+		"./gradlew tasks",
+		"npm -g ls eslint",
+		"pnpm -r why eslint",
+		"npm install eslint",
+		"npx playwright install chromium",
+		"npx biome format --write a.ts",
+		"bun scripts/build-index.ts",
+		"make clean",
+		"pytest --version",
+		"orb list",
+		"uvx ruff check .",
+	])("allows %s", command => {
+		expect(kindOf(command)).toBeUndefined();
+	});
+
+	test("names the directory the command would run in", () => {
+		expect(heavyCommand("cd web && npm test", "/work", analyzeBashApproval)).toEqual({ kind: "check", directory: "/work/web" });
+		expect(heavyCommand('cd "$HOME/app" && npm test', "/work", analyzeBashApproval)?.directory).toBe(join(homedir(), "app"));
+		expect(heavyCommand("cd $APP && npm test", "/work", analyzeBashApproval)).toEqual({ kind: "check", directory: undefined });
 	});
 });
 
