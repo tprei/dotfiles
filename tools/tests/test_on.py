@@ -7,6 +7,11 @@ from pathlib import Path
 
 ON = Path(__file__).resolve().parents[1] / ".local" / "bin" / "on"
 FAKE_SSH = """#!/usr/bin/env bash
+if [[ "$1" == -G ]]; then
+  if [[ "$2" == odd ]]; then exit 255; fi
+  printf 'user me\\nhostname %s.tail.net\\n' "${2#*@}"
+  exit
+fi
 while [[ "$1" == -* ]]; do
   if [[ "$1" == -E ]]; then log="$2"; fi
   shift 2
@@ -19,6 +24,11 @@ cd "$HOME" && sh -c "$2"
 status=$?
 if [[ "$1" == drops ]]; then exit 255; fi
 exit "$status"
+"""
+FAKE_TERN = """#!/usr/bin/env bash
+if [[ "$*" == *taken* ]]; then echo "tern new: a session is already called taken" >&2; exit 1; fi
+if [[ "$1" == new && "$*" == *--json* ]]; then printf '{\\n  "block": 10681583665157\\n}\\n'; exit; fi
+if [[ "$1" == new ]]; then echo 10681583665155; else echo "ran $*"; fi
 """
 
 
@@ -33,10 +43,27 @@ class OnTest(unittest.TestCase):
         ssh.parent.mkdir()
         ssh.write_text(FAKE_SSH)
         ssh.chmod(0o755)
-        self.env = {**os.environ, "HOME": str(self.home), "PATH": f"{ssh.parent}:{os.environ['PATH']}", "TMPDIR": str(root)}
+        tern = self.home / ".local" / "bin" / "tern"
+        tern.parent.mkdir(parents=True)
+        tern.write_text(FAKE_TERN)
+        tern.chmod(0o755)
+        self.launches = root / "config" / "plugin-data" / "workspace" / "launches"
+        self.launches.mkdir(parents=True)
+        self.env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "PATH": f"{ssh.parent}:{os.environ['PATH']}",
+            "TMPDIR": str(root),
+            "TERN_CONFIG_DIR": str(root / "config"),
+            "TERN_PANE": "1722281885698",
+        }
 
     def on(self, *args, stdin=""):
         return subprocess.run([ON, *args], input=stdin, capture_output=True, text=True, env=self.env, timeout=30, check=False)
+
+    def launched(self):
+        records = [json.loads(path.read_text()) for path in self.launches.iterdir()]
+        return sorted((r["alias"], r["address"], r["pane"], r["parent"]) for r in records)
 
     def test_script_reaches_bash_unchanged(self):
         result = self.on("box", """x='a "b" $c'; echo "=== $x *none*"; [[ -n $BASH ]] && echo bash""")
@@ -122,6 +149,35 @@ class OnTest(unittest.TestCase):
         result = self.on("box", "-", stdin="#" * 95_000)
         self.assertEqual(result.returncode, 1)
         self.assertIn("scp", result.stderr)
+
+    def test_starting_an_agent_records_who_started_it(self):
+        result = self.on("me@box", "set -eu; echo before; tern new session cards -- omp hi; tern ls")
+        self.assertEqual((result.stdout, result.stderr, result.returncode), ("before\n10681583665155\nran ls\n", "", 0))
+        self.assertEqual(self.launched(), [("box", "box.tail.net", 10681583665155, 1722281885698)])
+
+    def test_every_agent_started_in_one_script_is_recorded(self):
+        self.on("box", "tern new tab -- omp; bash -c 'tern new session x --json'; exit 3")
+        self.assertEqual([pane for _, _, pane, _ in self.launched()], [10681583665155, 10681583665157])
+
+    def test_a_refused_start_keeps_its_status_and_records_nothing(self):
+        result = self.on("box", "tern new session taken")
+        self.assertEqual((result.stdout, result.returncode), ("", 1))
+        self.assertIn("already called taken", result.stderr)
+        self.assertEqual(self.launched(), [])
+
+    def test_nothing_is_recorded_outside_a_tern_pane_or_without_the_sidebar(self):
+        self.launches.rmdir()
+        self.assertEqual(self.on("box", "tern new tab").stdout, "10681583665155\n")
+        self.assertFalse(self.launches.exists())
+        self.launches.mkdir()
+        del self.env["TERN_PANE"]
+        self.assertEqual(self.on("box", "tern new tab").stdout, "10681583665155\n")
+        self.assertEqual(self.launched(), [])
+
+    def test_a_record_that_cannot_be_made_leaves_the_exit_status_alone(self):
+        result = self.on("odd", "tern new tab; exit 4")
+        self.assertEqual((result.stdout, result.returncode), ("10681583665155\n", 4))
+        self.assertIn("the Tern sidebar was not told", result.stderr)
 
 
 if __name__ == "__main__":

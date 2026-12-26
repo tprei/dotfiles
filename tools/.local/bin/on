@@ -6,11 +6,17 @@ import argparse
 import base64
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share" / "tern-cli"))
+from tern_data import plugin_data
 
 SSH_FAILED = 255
 NEVER_STARTED = (
@@ -37,6 +43,22 @@ export PATH
 if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
   export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 fi
+"""
+
+
+STARTS_PANE = re.compile(r"\btern\s+new\b")
+PANE_ID = re.compile(r'^\s*(?:"block"\s*:\s*)?(\d+),?\s*$', re.MULTILINE)
+LOOKUP_TIMEOUT_S = 20
+TRACK = """\
+tern() {{
+  if [ "${{1:-}}" != new ]; then command tern "$@"; return; fi
+  local said status=0
+  said=$(command tern "$@") || status=$?
+  if [ -n "$said" ]; then printf '%s\\n' "$said"; fi
+  if [ "$status" -eq 0 ]; then printf '%s\\n' "$said" >> {log}; fi
+  return "$status"
+}}
+export -f tern
 """
 
 
@@ -84,9 +106,10 @@ def remote_dir(path: str, home: str) -> str:
     return shlex.quote(path)
 
 
-def remote_command(script: str, cwd: str | None, timeout: int | None, home: str) -> str:
+def remote_command(script: str, cwd: str | None, timeout: int | None, home: str, log: str | None) -> str:
     enter = f"cd -- {remote_dir(cwd, home)} || exit\n" if cwd else ""
-    payload = (PRELUDE + enter + script).encode()
+    track = TRACK.format(log=log) if log else ""
+    payload = (PRELUDE + track + enter + script).encode()
     if len(payload) > MAX_SCRIPT_BYTES:
         raise SystemExit(f"on: the script is {len(payload)} bytes; copy files over {MAX_SCRIPT_BYTES} with scp and run them there")
     limit = f"timeout -k 5 {timeout} " if timeout else ""
@@ -100,6 +123,45 @@ def outcome_of(status: int, ssh_said: str) -> str:
     if any(phrase in ssh_said for phrase in NEVER_STARTED):
         return "not_started"
     return "connection_lost"
+
+
+def untracked(error: Exception) -> None:
+    print(f"on: the Tern sidebar was not told which agent started this: {error}", file=sys.stderr)
+
+
+def launch_folder(script: str) -> Path | None:
+    if not os.environ.get("TERN_PANE", "").isdigit() or not STARTS_PANE.search(script):
+        return None
+    try:
+        folder = plugin_data("workspace") / "launches"
+    except (OSError, subprocess.SubprocessError) as error:
+        untracked(error)
+        return None
+    return folder if folder.is_dir() else None
+
+
+def quick(argv: list[str]) -> str:
+    return subprocess.run(
+        argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=LOOKUP_TIMEOUT_S, check=True
+    ).stdout
+
+
+def record_launches(folder: Path, host: str, log: str) -> None:
+    started = PANE_ID.findall(quick([*SSH, host, f"if [ -f {log} ]; then cat {log}; rm -f {log}; fi"]))
+    if not started:
+        return
+    settings = dict(line.partition(" ")[::2] for line in quick(["ssh", "-G", host]).splitlines())
+    for pane in started:
+        record = {
+            "alias": host.rpartition("@")[2],
+            "address": settings["hostname"],
+            "pane": int(pane),
+            "parent": int(os.environ["TERN_PANE"]),
+            "at": int(time.time()),
+        }
+        draft = folder / f"{uuid.uuid4().hex}.tmp"
+        draft.write_text(json.dumps(record), encoding="utf-8")
+        draft.rename(draft.with_suffix(".json"))
 
 
 def shorten(text: str, name: str) -> dict[str, object]:
@@ -116,7 +178,10 @@ def shorten(text: str, name: str) -> dict[str, object]:
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    command = remote_command(script_of(args.command), args.cwd, args.timeout, os.path.expanduser("~"))
+    script = script_of(args.command)
+    launches = launch_folder(script)
+    launch_log = f"/tmp/on-launch-{uuid.uuid4().hex}" if launches else None
+    command = remote_command(script, args.cwd, args.timeout, os.path.expanduser("~"), launch_log)
     stdin = subprocess.DEVNULL if args.command == ["-"] else None
     capture = subprocess.PIPE if args.json else None
     with tempfile.NamedTemporaryFile("r", prefix="on-ssh-", encoding="utf-8", errors="replace") as log:
@@ -144,6 +209,11 @@ def main(argv: list[str]) -> int:
         print(f"on: could not reach {args.host}, nothing ran: {ssh_said}", file=sys.stderr)
     elif not finished:
         print(f"on: lost the connection to {args.host}; the command may have run: {ssh_said}", file=sys.stderr)
+    if launches and launch_log and outcome != "not_started":
+        try:
+            record_launches(launches, args.host, launch_log)
+        except (OSError, subprocess.SubprocessError) as error:
+            untracked(error)
     return result.returncode
 
 
