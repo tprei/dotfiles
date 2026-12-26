@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { findProgram } from "../lib/user-path";
 
 type Analyze = typeof Natives.analyzeBashApproval;
 type Zod = ExtensionAPI["zod"];
@@ -235,11 +236,7 @@ function smallMachineReason({ kind, directory }: Heavy): string {
 }
 
 export default async function offloadGuard(pi: ExtensionAPI): Promise<void> {
-	const userBin = join(homedir(), ".local/bin");
-	if (!existsSync(join(userBin, "off")) || !existsSync(join(homedir(), ".config/off/org"))) return;
-	if (Bun.which("off") === null) {
-		process.env.PATH = [userBin, "/opt/homebrew/bin", process.env.PATH].filter(Boolean).join(":");
-	}
+	if (findProgram("off") === null || !existsSync(join(homedir(), ".config/off/org"))) return;
 	const { analyzeBashApproval } = await import("@oh-my-pi/pi-natives");
 	const smallMachine = existsSync(join(homedir(), ".config/off/small-machine"));
 	pi.on("tool_call", async (event, ctx) => {

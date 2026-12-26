@@ -3,6 +3,7 @@ import { dirname, extname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { EditToolResultEvent, ToolResultEvent } from "@oh-my-pi/pi-coding-agent/extensibility/shared-events";
 import type * as Natives from "@oh-my-pi/pi-natives";
+import { findProgram } from "../lib/user-path";
 
 export type Finding = { line: number; rule: string; message: string };
 export type SlopParser = Pick<typeof Natives, "astMatch">;
@@ -191,7 +192,7 @@ export async function lintFindings(path: string, source: string): Promise<Findin
 
 async function runLinter(linter: Linter, path: string): Promise<Finding[]> {
 	try {
-		const proc = Bun.spawn(linter.argv(path), { cwd: dirname(path), stdout: "pipe", stderr: "pipe", timeout: LINT_TIMEOUT_MS });
+		const proc = Bun.spawn(linter.argv(path), { cwd: dirname(path), env: process.env, stdout: "pipe", stderr: "pipe", timeout: LINT_TIMEOUT_MS });
 		const [stdout, stderr, exitCode] = await Promise.all([
 			new Response(proc.stdout).text(),
 			new Response(proc.stderr).text(),
@@ -287,7 +288,7 @@ export function formatFindings(byFile: Map<string, Finding[]>, cwd: string): str
 
 export default async function slopLint(pi: ExtensionAPI): Promise<void> {
 	const parser = await import("@oh-my-pi/pi-natives");
-	if (Bun.which("uvx") === null) throw new Error("slop-lint needs uvx on PATH to run ruff and shellcheck");
+	if (findProgram("uvx") === null) throw new Error("slop-lint needs uvx on PATH to run ruff and shellcheck");
 	pi.on("tool_result", async (event, ctx) => {
 		if (event.isError) return undefined;
 		const byFile = new Map<string, Finding[]>();
