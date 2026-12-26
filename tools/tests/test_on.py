@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -158,6 +159,16 @@ class OnTest(unittest.TestCase):
     def test_every_agent_started_in_one_script_is_recorded(self):
         self.on("box", "tern new tab -- omp; bash -c 'tern new session x --json'; exit 3")
         self.assertEqual([pane for _, _, pane, _ in self.launched()], [10681583665155, 10681583665157])
+
+    def test_stopping_a_long_script_still_records_the_agent_it_started(self):
+        with subprocess.Popen(
+            [ON, "box", "tern new tab; exec sleep 5"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, env=self.env
+        ) as running:
+            self.assertEqual(running.stdout.readline(), "10681583665155\n")
+            time.sleep(0.5)
+            running.terminate()
+            self.assertEqual(running.wait(timeout=20), 143)
+        self.assertEqual([pane for _, _, pane, _ in self.launched()], [10681583665155])
 
     def test_a_refused_start_keeps_its_status_and_records_nothing(self):
         result = self.on("box", "tern new session taken")

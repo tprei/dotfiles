@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -176,12 +177,7 @@ def shorten(text: str, name: str) -> dict[str, object]:
     }
 
 
-def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    script = script_of(args.command)
-    launches = launch_folder(script)
-    launch_log = f"/tmp/on-launch-{uuid.uuid4().hex}" if launches else None
-    command = remote_command(script, args.cwd, args.timeout, os.path.expanduser("~"), launch_log)
+def relay(args: argparse.Namespace, command: str) -> tuple[int, str]:
     stdin = subprocess.DEVNULL if args.command == ["-"] else None
     capture = subprocess.PIPE if args.json else None
     with tempfile.NamedTemporaryFile("r", prefix="on-ssh-", encoding="utf-8", errors="replace") as log:
@@ -209,12 +205,28 @@ def main(argv: list[str]) -> int:
         print(f"on: could not reach {args.host}, nothing ran: {ssh_said}", file=sys.stderr)
     elif not finished:
         print(f"on: lost the connection to {args.host}; the command may have run: {ssh_said}", file=sys.stderr)
-    if launches and launch_log and outcome != "not_started":
-        try:
-            record_launches(launches, args.host, launch_log)
-        except (OSError, subprocess.SubprocessError) as error:
-            untracked(error)
-    return result.returncode
+    return result.returncode, outcome
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    script = script_of(args.command)
+    launches = launch_folder(script)
+    home = os.path.expanduser("~")
+    if launches is None:
+        return relay(args, remote_command(script, args.cwd, args.timeout, home, None))[0]
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    launch_log = f"/tmp/on-launch-{uuid.uuid4().hex}"
+    outcome = "stopped"
+    try:
+        status, outcome = relay(args, remote_command(script, args.cwd, args.timeout, home, launch_log))
+    finally:
+        if outcome != "not_started":
+            try:
+                record_launches(launches, args.host, launch_log)
+            except (OSError, subprocess.SubprocessError) as error:
+                untracked(error)
+    return status
 
 
 if __name__ == "__main__":
