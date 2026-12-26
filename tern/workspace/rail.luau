@@ -231,6 +231,7 @@ function rail.sync(cx: WindowCx)
 	local built, order = model.build({
 		now = tern.now(),
 		compact = store.compact(),
+		nested = store.nested(),
 		hints = state.hints,
 		folders = folders,
 		sessions = snap.sessions,

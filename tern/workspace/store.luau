@@ -182,6 +182,14 @@ function store.set_compact(value: boolean)
 	tern.kv.set("compact", value)
 end
 
+function store.nested(): boolean
+	return tern.kv.get("nested") ~= false
+end
+
+function store.set_nested(value: boolean)
+	tern.kv.set("nested", value)
+end
+
 function store.rail(): boolean
 	return tern.kv.get("rail") ~= false
 end

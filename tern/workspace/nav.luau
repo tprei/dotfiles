@@ -1,4 +1,5 @@
 --!strict
+local model = require("./model")
 local rail = require("./rail")
 local store = require("./store")
 
@@ -283,7 +284,7 @@ function nav.toggle_pin(cx: WindowCx)
 	store.set_pin(seen.key, store.pins()[seen.key] ~= true)
 end
 
-type Peer = { key: string, title: string }
+type Peer = { key: string, title: string, place: string? }
 
 local function peers_of(pane: number?): (string?, { Peer })
 	local last = rail.state.last
@@ -322,6 +323,30 @@ local function peers_of(pane: number?): (string?, { Peer })
 	return own_key, list
 end
 
+local function relatives_of(pane: number?): (string?, { Peer })
+	local key, peers = peers_of(pane)
+	local last = rail.state.last
+	if key == nil or last == nil or not store.nested() then
+		return key, peers
+	end
+	local held: { [string]: boolean } = { [key] = true }
+	for _, peer in peers do
+		held[peer.key] = true
+	end
+	local places: { [number]: string } = {}
+	for _, session in last.sessions do
+		for _, tab in session.tabs do
+			places[tab.id] = model.where_of(session.name, session.host)
+		end
+	end
+	for _, agent in last.agents do
+		if not held[agent.key] then
+			table.insert(peers, { key = agent.key, title = agent.title, place = places[agent.tab] })
+		end
+	end
+	return key, peers
+end
+
 local function descends(threads: { [string]: string }, key: string, ancestor: string): boolean
 	local at: string? = threads[key]
 	local steps = 0
@@ -336,7 +361,7 @@ local function descends(threads: { [string]: string }, key: string, ancestor: st
 end
 
 function nav.set_parent(cx: WindowCx, pane: number?)
-	local key, peers = peers_of(pane)
+	local key, peers = relatives_of(pane)
 	if key == nil then
 		cx:toast("info", "Focus an agent to set its parent")
 		return
@@ -348,12 +373,17 @@ function nav.set_parent(cx: WindowCx, pane: number?)
 	end
 	for _, peer in peers do
 		if not descends(threads, peer.key, key) then
-			table.insert(items, { label = peer.title, parent = peer.key, current = threads[key] == peer.key })
+			table.insert(items, {
+				label = peer.title,
+				detail = peer.place,
+				parent = peer.key,
+				current = threads[key] == peer.key,
+			})
 		end
 	end
 	if #items == 0 then
 		if #peers == 0 then
-			cx:toast("info", "No other agent in this folder")
+			cx:toast("info", if store.nested() then "No other agent is open" else "No other agent in this folder")
 		else
 			cx:toast("info", "Every other agent here is already under this one")
 		end
@@ -378,9 +408,10 @@ function nav.adopt_peers(cx: WindowCx, pane: number?)
 		return
 	end
 	local threads = store.threads()
+	local _, relatives = relatives_of(pane)
 	local here: { [string]: boolean } = { [key] = true }
-	for _, peer in peers do
-		here[peer.key] = true
+	for _, relative in relatives do
+		here[relative.key] = true
 	end
 	local adopted = 0
 	for _, peer in peers do
@@ -410,7 +441,7 @@ function nav.leave_thread(pane: number)
 end
 
 function nav.fold_thread(cx: WindowCx, pane: number?)
-	local key, peers = peers_of(pane)
+	local key, peers = relatives_of(pane)
 	if key == nil then
 		cx:toast("info", "Focus an agent to fold its thread")
 		return

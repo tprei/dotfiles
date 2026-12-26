@@ -42,6 +42,7 @@ export type Item = {
 	kids: Kids?,
 	context: number?,
 	cost: number?,
+	home: string?,
 }
 
 export type Group = {
@@ -67,6 +68,7 @@ export type Rail = {
 	now: number,
 	clock_ms: number,
 	compact: boolean,
+	nested: boolean,
 	hints: boolean,
 	working: number,
 	waiting: number,
@@ -115,6 +117,7 @@ export type InputRecent = { title: string, place: string?, label: string, at: nu
 export type Input = {
 	now: number,
 	compact: boolean,
+	nested: boolean,
 	hints: boolean,
 	folders: {
 		names: { string },
@@ -139,7 +142,8 @@ export type Input = {
 }
 
 type Entry = { pane: number, item: Item, where: string, group: string, order: number }
-type Node = { item: Item, key: string?, pane: number?, where: string, up: Node?, down: { Node } }
+type Node = { item: Item, key: string?, pane: number?, folder: string, where: string, up: Node?, down: { Node } }
+type Plot = { name: string, nodes: { Node }, current: boolean, locked: boolean }
 
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
 local EMPTY_READING: omp.Reading = { subs = {} }
@@ -352,7 +356,11 @@ local function agent_item(input: Input, ia: InputAgent, session: InputSession, h
 	}
 end
 
-local function link(nodes: { Node }, parents: { [string]: string })
+local function together(a: Node, b: Node): boolean
+	return a.folder == b.folder and a.item.host == b.item.host
+end
+
+local function link(nodes: { Node }, parents: { [string]: string }, nested: boolean)
 	local by_key: { [string]: Node } = {}
 	for _, node in ipairs(nodes) do
 		local key = node.key
@@ -364,7 +372,7 @@ local function link(nodes: { Node }, parents: { [string]: string })
 		local key = node.key
 		local parent = if key then parents[key] else nil
 		local up = if parent then by_key[parent] else nil
-		if up ~= nil and up ~= node and up.item.host == node.item.host then
+		if up ~= nil and up ~= node and (nested or together(up, node)) then
 			node.up = up
 		end
 	end
@@ -385,6 +393,29 @@ local function link(nodes: { Node }, parents: { [string]: string })
 			table.insert(up.down, node)
 		end
 	end
+end
+
+local function root_of(node: Node): Node
+	local at = node
+	while at.up ~= nil do
+		at = at.up
+	end
+	return at
+end
+
+local function shown_in(plot: Plot): string
+	local at: Node? = nil
+	local rooted = #plot.nodes == 0
+	for _, node in ipairs(plot.nodes) do
+		if node.item.focused then
+			at = node
+		end
+		rooted = rooted or root_of(node).folder == plot.name
+	end
+	if at == nil and not rooted then
+		at = plot.nodes[1]
+	end
+	return if at then root_of(at).folder else plot.name
 end
 
 local function tally(node: Node, kids: Kids)
@@ -446,6 +477,8 @@ local function build(input: Input): (Rail, Order)
 	local terminals: { string } = {}
 	local entries: { Entry } = {}
 	local groups: { Group } = {}
+	local plots: { Plot } = {}
+	local all: { Node } = {}
 
 	local function place(items: { Item }, item: Item)
 		rows += 1
@@ -458,8 +491,6 @@ local function build(input: Input): (Rail, Order)
 		local bucket = by_name[name]
 		if bucket ~= nil then
 			table.sort(bucket, by_host)
-			local group_id = group_id_of(name)
-			local items: { Item } = {}
 			local nodes: { Node } = {}
 			local current, locked = false, false
 			for _, session in ipairs(bucket) do
@@ -470,13 +501,14 @@ local function build(input: Input): (Rail, Order)
 				for _, tab in ipairs(session.tabs) do
 					local agents = by_tab[tab.id]
 					if agents == nil then
-						table.insert(nodes, { item = term_item(session, tab, host), where = where, down = {} })
+						table.insert(nodes, { item = term_item(session, tab, host), folder = name, where = where, down = {} })
 					else
 						for _, ia in ipairs(agents) do
 							table.insert(nodes, {
 								item = agent_item(input, ia, session, host),
 								key = ia.key,
 								pane = ia.pane,
+								folder = name,
 								where = where,
 								down = {},
 							})
@@ -484,11 +516,35 @@ local function build(input: Input): (Rail, Order)
 					end
 				end
 			end
-			link(nodes, input.parents)
+			table.move(nodes, 1, #nodes, #all + 1, all)
+			table.insert(plots, { name = name, nodes = nodes, current = current, locked = locked })
+		end
+	end
+	link(all, input.parents, input.nested)
+
+	local current_name: string? = nil
+	for _, plot in ipairs(plots) do
+		if plot.current then
+			current_name = shown_in(plot)
+		end
+	end
+
+	for _, plot in ipairs(plots) do
+		local name, nodes = plot.name, plot.nodes
+		local roots: { Node } = {}
+		for _, node in ipairs(nodes) do
+			if node.up == nil then
+				table.insert(roots, node)
+			end
+		end
+		if #roots > 0 or #nodes == 0 then
+			local group_id = group_id_of(name)
+			local items: { Item } = {}
 
 			local function emit(node: Node, depth: number, last: boolean, hidden: boolean, guides: string)
 				local item = node.item
 				local key = node.key
+				item.home = if node.folder ~= name then node.folder else nil
 				item.depth = depth
 				item.last = last or hidden
 				item.guides = guides
@@ -514,10 +570,8 @@ local function build(input: Input): (Rail, Order)
 					emit(child, depth + 1, index == #node.down, hidden or item.folded, below)
 				end
 			end
-			for _, node in ipairs(nodes) do
-				if node.up == nil then
-					emit(node, 0, false, false, "")
-				end
+			for _, node in ipairs(roots) do
+				emit(node, 0, false, false, "")
 			end
 
 			local working, waiting, done = 0, 0, 0
@@ -535,8 +589,8 @@ local function build(input: Input): (Rail, Order)
 				name = name,
 				color = input.folders.colors[name] or "gray",
 				collapsed = input.folders.collapsed[name] == true,
-				current = current,
-				locked = locked,
+				current = name == current_name,
+				locked = plot.locked,
 				digit = digit_of(#groups + 1),
 				working = working,
 				waiting = waiting,
@@ -626,6 +680,7 @@ local function build(input: Input): (Rail, Order)
 		now = input.now,
 		clock_ms = input.clock_ms,
 		compact = input.compact,
+		nested = input.nested,
 		hints = input.hints,
 		working = working_total,
 		waiting = waiting_total,

@@ -50,7 +50,7 @@ local function build_switch_rows(rail: model.Rail): { SwitchRow }
 		for _, item in group.items do
 			table.insert(rows, {
 				id = item.id, kind = item.kind, title = item.title,
-				sub = model.where_of(group.name, item.host),
+				sub = model.where_of(item.home or group.name, item.host),
 				state = item.state, digit = item.digit, current = item.focused, color = group.color,
 			})
 		end
