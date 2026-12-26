@@ -4,7 +4,7 @@ import { analyzeBashApproval } from "@oh-my-pi/pi-natives";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { declaredTask, heavyCommand } from "../omp/.omp/agent/extensions/offload-guard";
+import { declaredTask, heavyCommand, smallMachine } from "../omp/.omp/agent/extensions/offload-guard";
 
 const OFFLOAD = `
 version = 1
@@ -27,6 +27,9 @@ let root: string;
 let plain: string;
 let broken: string;
 let unreadable: string;
+let limited: string;
+let alwaysHere: string;
+let invalid: string;
 
 async function repo(offload?: string): Promise<string> {
 	const directory = await mkdtemp("/tmp/omp-offload-guard-test-");
@@ -40,12 +43,15 @@ beforeAll(async () => {
 	root = await repo(OFFLOAD);
 	plain = await repo();
 	broken = await repo("[tasks.test\nrun = ");
+	limited = await repo(`sprites_up_to_gb = 16\n${OFFLOAD}`);
+	alwaysHere = await repo(`sprites_up_to_gb = 0\n${OFFLOAD}`);
+	invalid = await repo(`sprites_up_to_gb = -1\n${OFFLOAD}`);
 	unreadable = await repo();
 	await mkdir(join(unreadable, "offload.toml"));
 });
 
 afterAll(async () => {
-	for (const directory of [root, plain, broken, unreadable]) await rm(directory, { recursive: true });
+	for (const directory of [root, plain, broken, unreadable, limited, alwaysHere, invalid]) await rm(directory, { recursive: true });
 });
 
 const taskFor = async (command: string, cwd = root) => (await declaredTask(command, cwd, analyzeBashApproval, z))?.task;
@@ -164,6 +170,29 @@ describe("commands a small machine doesn't run directly", () => {
 		expect(heavyCommand("cd web && npm test", "/work", analyzeBashApproval)).toEqual({ kind: "check", directory: "/work/web" });
 		expect(heavyCommand('cd "$HOME/app" && npm test', "/work", analyzeBashApproval)?.directory).toBe(join(homedir(), "app"));
 		expect(heavyCommand("cd $APP && npm test", "/work", analyzeBashApproval)).toEqual({ kind: "check", directory: undefined });
+	});
+});
+
+describe("machine size", () => {
+	const GB = 1024 ** 3;
+
+	test("8 GB or less is always small, and a repo can raise the limit", async () => {
+		expect(await smallMachine(root, z, 8 * GB)).toBe(true);
+		expect(await smallMachine(root, z, 16 * GB)).toBe(false);
+		expect(await smallMachine(undefined, z, 8 * GB)).toBe(true);
+		expect(await smallMachine(broken, z, 8 * GB)).toBe(true);
+		expect(await smallMachine(alwaysHere, z, 8 * GB)).toBe(true);
+		expect(await smallMachine(invalid, z, 8 * GB)).toBe(true);
+		expect(await smallMachine(join(limited, "extension"), z, 16 * GB)).toBe(true);
+		expect(await smallMachine(limited, z, 64 * GB)).toBe(false);
+	});
+
+	test("declared tasks run directly on machines above the repo's limit", async () => {
+		const task = async (cwd: string, memory: number) =>
+			(await declaredTask("npx vitest run", cwd, analyzeBashApproval, z, memory))?.task;
+		expect(await task(limited, 16 * GB)).toBe("test");
+		expect(await task(limited, 64 * GB)).toBeUndefined();
+		expect(await task(root, 64 * GB)).toBe("test");
 	});
 });
 

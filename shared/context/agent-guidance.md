@@ -33,8 +33,8 @@ Each agent already runs on the right model for its job, so pick by the kind of w
 - Every blocking finding from any reviewer ends as a fix, an issue, or a written reason to leave it. List the ones you didn't fix in your answer.
 - New issue: new worktree and branch.
 - Dotfile edits: detect platform and shell first, keep edits idempotent and scoped.
-- In a repo with `offload.toml`, run every check it declares with `off run <task>` (see the `offload` skill). omp blocks the plain command. A lone typecheck, a few test files, or a test that needs this machine's services or files runs here.
-- If `~/.config/off/small-machine` exists, this machine freezes under parallel checks. Run every test, build, lint and typecheck on a Sprite, even a single file: `off run <task>` or `off exec -- '<command>'`. Anything heavy that has to run here, Docker included, goes through `off local -- '<command>'`, which runs one at a time across sessions. Run `orb stop` after using Docker, and close dev servers and browsers when you finish with them.
+- In a repo with `offload.toml`, run every check it declares with `off run <task>` (see the `offload` skill). omp blocks the plain command, except on machines with more memory than the repo's `sprites_up_to_gb`. A lone typecheck, a few test files, or a test that needs this machine's services or files runs here.
+- If `off runs-here` exits non-zero (8 GB of memory or less, or up to the repo's `sprites_up_to_gb`), this machine freezes under parallel checks. Run every test, build, lint and typecheck on a Sprite, even a single file: `off run <task>` or `off exec -- '<command>'`. Anything heavy that has to run here, Docker included, goes through `off local -- '<command>'`, which runs one at a time across sessions. Run `orb stop` after using Docker, and close dev servers and browsers when you finish with them.
 - Put working clones and worktrees under `~/repos`, never `/tmp`, which a restart wipes. Push work in progress to a branch.
 
 ## Git and PRs

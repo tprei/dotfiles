@@ -22,7 +22,14 @@ from offload.config import (
     parse_config,
     parse_duration,
 )
-from offload.identity import base_key, host_slug, repo_slug, token, worker_name, worker_prefix
+from offload.identity import (
+    base_key,
+    host_slug,
+    repo_slug,
+    token,
+    worker_name,
+    worker_prefix,
+)
 from offload.policy import policy_hash, run_network_rules, setup_network_rules
 from offload.state import (
     Lease,
@@ -110,6 +117,12 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "unknown key tasks.check.timout"):
             self._load(MINIMAL.replace('timeout = "20m"', 'timout = "20m"'))
 
+    def test_sprites_up_to_gb(self) -> None:
+        self.assertIsNone(self._load(MINIMAL).sprites_up_to_gb)
+        self.assertEqual(self._load(f"sprites_up_to_gb = 0\n{MINIMAL}").sprites_up_to_gb, 0)
+        with self.assertRaisesRegex(ConfigError, "sprites_up_to_gb: expected an integer"):
+            self._load(f'sprites_up_to_gb = "16"\n{MINIMAL}')
+
     def test_timeout_must_be_a_duration(self) -> None:
         with self.assertRaisesRegex(ConfigError, "tasks.check.timeout: bad duration"):
             self._load(MINIMAL.replace('"20m"', '"20"'))
@@ -144,9 +157,8 @@ class ConfigTest(unittest.TestCase):
 
     def test_task_names_follow_rules(self) -> None:
         for name in ["Check", "1check", "check_all", "a" * 33]:
-            with self.subTest(name=name):
-                with self.assertRaisesRegex(ConfigError, "invalid task name"):
-                    self._load(MINIMAL.replace("[tasks.check]", f"[tasks.{name}]"))
+            with self.subTest(name=name), self.assertRaisesRegex(ConfigError, "invalid task name"):
+                self._load(MINIMAL.replace("[tasks.check]", f"[tasks.{name}]"))
         longest = "a" * 32
         config = self._load(MINIMAL.replace("[tasks.check]", f"[tasks.{longest}]"))
         self.assertEqual(set(config.tasks), {longest})
@@ -197,14 +209,13 @@ class ConfigTest(unittest.TestCase):
 
     def test_parallel_step_labels_are_checked(self) -> None:
         for label in ["Lint", "1lint", "lint_all", "a" * 17]:
-            with self.subTest(label=label):
-                with self.assertRaisesRegex(ConfigError, "invalid step label"):
-                    self._load(
-                        MINIMAL.replace(
-                            'run = "yarn test"',
-                            f'parallel = {{ {label} = "yarn test", lint = "yarn lint" }}',
-                        )
+            with self.subTest(label=label), self.assertRaisesRegex(ConfigError, "invalid step label"):
+                self._load(
+                    MINIMAL.replace(
+                        'run = "yarn test"',
+                        f'parallel = {{ {label} = "yarn test", lint = "yarn lint" }}',
                     )
+                )
         config = self._load(
             MINIMAL.replace('run = "yarn test"', 'parallel = { lint-2 = "yarn lint", a = "yarn test" }')
         )
@@ -255,9 +266,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(parse_duration("20m"), 1200)
         self.assertEqual(parse_duration("2h"), 7200)
         for text in ["20", "1.5m", "20d", "20M", "", "0s", "soon"]:
-            with self.subTest(text=text):
-                with self.assertRaises(ConfigError):
-                    parse_duration(text)
+            with self.subTest(text=text), self.assertRaises(ConfigError):
+                parse_duration(text)
 
 
 class ComposeParallelTest(unittest.TestCase):

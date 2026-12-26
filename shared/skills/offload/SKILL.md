@@ -12,7 +12,7 @@ Use when the repo's git top level has `offload.toml`, or before heavy tests, bui
 ## Workflow
 
 1. Run `off plan` once, from inside the repo. It makes no network calls. It lists each task with its `where`, `shards`, `timeout`, and `run` command. A parallel task shows its step labels in the run column instead.
-2. For any listed task, run `off run <task>` instead of its command. It prints nothing while the task runs, then the errors if it failed, the result, and the path of the full log. Don't add `-v`: it streams the whole log into your context. omp blocks the plain command and names the task. Put `OFF_LOCAL=1` directly before the command to run it on this machine, only when it needs services or files from this machine, when you need the files it writes, or when `off` itself failed with exit 125. Tasks with `where = "local"` also go through `off run`. They run on this machine in the repo root and return the command's exit code.
+2. For any listed task, run `off run <task>` instead of its command. It prints nothing while the task runs, then the errors if it failed, the result, and the path of the full log. Don't add `-v`: it streams the whole log into your context. omp blocks the plain command and names the task, except on machines with more memory than the repo's `sprites_up_to_gb` (see Small machines). Put `OFF_LOCAL=1` directly before the command to run it on this machine, only when it needs services or files from this machine, when you need the files it writes, or when `off` itself failed with exit 125. Tasks with `where = "local"` also go through `off run`. They run on this machine in the repo root and return the command's exit code.
 3. Pass extra arguments after `--`: `off run <task> -- <args>`. They are shell-quoted and appended to the task command. A parallel task takes none; `off` rejects them.
 4. Shards are automatic. Sprite tasks with `shards` above 1 run in parallel on that many workers, and output lines get an `[i/n]` prefix. The exit code is that of the first failing shard, in shard order. Do not start shards yourself. A parallel task runs its steps at once, and a `[label] exited N` line gives the result of each. In the full log, each output line has a `[label]` prefix. Its exit code is that of the first failing step, in declared order.
 5. Before a Sprite run, `off` syncs the files `git ls-files -co --exclude-standard` lists to the worker, so uncommitted edits and new files are tested. Anything git ignores, and `.git` itself, is not synced. During a run, network access is limited to the `egress` domains in `offload.toml`.
@@ -23,7 +23,25 @@ Use when the repo's git top level has `offload.toml`, or before heavy tests, bui
 
 ## Small machines
 
-`~/.config/off/small-machine` marks a machine that freezes when sessions run checks side by side. There, omp also blocks tests, builds, linters, typecheckers and Docker that no task covers. In this order:
+A machine with 8 GB of memory or less freezes when sessions run checks side by side. `off runs-here` exits 0 only on bigger ones. A git hook that runs checks uses it like this, so that any failure of `off` picks the Sprite:
+
+```sh
+if ! command -v off >/dev/null || off runs-here; then
+  ./check.sh
+else
+  off run check
+fi
+```
+
+A repo can set `sprites_up_to_gb = N`, a top-level line in its `offload.toml`:
+
+- Machines with N GB or less send its tasks to Sprites, and count as small there even above 8 GB.
+- Bigger machines run its tasks themselves: `off run <task>` starts no Sprite. With `0`, no machine uses Sprites for them, and those with 8 GB or less still queue.
+- Without the line, every machine sends declared tasks to Sprites.
+
+`off plan` prints which applies. Before adding the line, check that each task's `run` is safe in a real checkout, where `.git` exists.
+
+On a small machine, omp also blocks tests, builds, linters, typecheckers and Docker that no task covers. In this order:
 
 1. `off run <task> -- <args>` when a declared task fits.
 2. `off exec -- '<command>'` for any other test, build, lint or typecheck, without asking first. It needs an `offload.toml` in the repo.

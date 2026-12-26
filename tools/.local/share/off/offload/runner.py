@@ -296,7 +296,7 @@ def run_task(
     previous = signal.signal(signal.SIGTERM, raise_interrupt)
     try:
         if task.where == "local":
-            with local_slot(LOCAL_WAIT_S) as slot_env:
+            with local_slot(LOCAL_WAIT_S, config.sprites_up_to_gb) as slot_env:
                 local_task = replace(task, env={**task.env, **slot_env})
                 return _run_local(config, local_task, extra_args, verbose=verbose)
         return _run_sprite(config, task, extra_args, launcher, verbose=verbose)

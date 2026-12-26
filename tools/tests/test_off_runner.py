@@ -414,6 +414,31 @@ class RunnerEndToEndTest(unittest.TestCase):
         self.assertEqual(code, 3, output)
         self.assert_short_failure(output)
 
+    def test_a_repo_can_keep_its_tasks_on_bigger_machines(self) -> None:
+        config = self.repo / "offload.toml"
+        config.write_text(f"sprites_up_to_gb = 16\n{OFFLOAD_TOML}")
+        with mock.patch("offload.local.memory_gb", return_value=64.0):
+            code, output = self.off("run", "-v", "two")
+            self.assertEqual(code, 0, output)
+            self.assertFalse(self.state_file.exists(), "a Sprite was used")
+            self.assertEqual(self.off("runs-here")[0], 0)
+        with mock.patch("offload.local.memory_gb", return_value=16.0):
+            self.assertEqual(self.off("run", "ok")[0], 0)
+            self.assertEqual(self.creates(), [self.workers[0]])
+            self.assertEqual(self.off("runs-here")[0], 1)
+
+    def test_a_broken_config_leaves_a_small_machine_protected(self) -> None:
+        for content in (b"<<<<<<< HEAD\n", b"\xff\n", b"sprites_up_to_gb = -1\n", b"unknown = 1\n"):
+            (self.repo / "offload.toml").write_bytes(content)
+            with self.subTest(content=content), mock.patch("offload.local.memory_gb", return_value=8.0):
+                self.assertEqual(self.off("runs-here")[0], 1)
+                self.assertEqual(self.off("local", "--", '[ "$OFF_HOLDS_LOCAL_SLOT" = 1 ] && exit 7')[0], 7)
+
+    def test_a_repo_without_a_limit_uses_sprites_from_bigger_machines(self) -> None:
+        with mock.patch("offload.local.memory_gb", return_value=64.0):
+            self.assertEqual(self.off("run", "ok")[0], 0)
+            self.assertEqual(self.creates(), [self.workers[0]])
+
     def test_verbose_prints_everything(self) -> None:
         code, output = self.off("run", "-v", "noisy")
         self.assertEqual(code, 3, output)

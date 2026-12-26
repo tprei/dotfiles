@@ -203,9 +203,12 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   `off plan` lists tasks and `off run <task>` runs one. It prints the result, any
   errors and the path of the full log. Add `-v` to stream everything. See the
   [repo config](offload.toml) and the [offload skill](shared/skills/offload/SKILL.md).
-  On a machine with little memory, also run `touch ~/.config/off/small-machine` and
-  restart omp. omp then sends every check to a Sprite, and `off local -- '<command>'`
-  runs what has to stay, one at a time. Other machines are not affected.
+  On a machine with 8 GB of memory or less, omp sends every check to a Sprite, and
+  `off local -- '<command>'` runs what has to stay, one at a time. Bigger machines
+  send only the tasks in `offload.toml`. A repo changes this with a line above its
+  first table: with `sprites_up_to_gb = 16`, machines with 16 GB or less send it all
+  and bigger ones run its tasks themselves. Git hooks ask with `off runs-here`, which
+  exits 0 only when checks can run freely on this machine.
 
 `just private <name>` opens a Git-ignored workspace under `private/`.
 

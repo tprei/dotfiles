@@ -13,6 +13,8 @@ from typing import IO, Final
 
 from .state import Lease, lock_path
 
+# offload-guard.ts has the same limit.
+SMALL_MACHINE_GB: Final = 8
 MIN_FREE_PERCENT: Final = 25
 POLL_S: Final = 2.0
 STOP_GRACE_S: Final = 10
@@ -27,17 +29,27 @@ def raise_interrupt(_signum: int, _frame: FrameType | None) -> None:
     raise KeyboardInterrupt
 
 
-def small_machine() -> bool:
-    return (Path.home() / ".config" / "off" / "small-machine").exists()
+def memory_gb() -> float:
+    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024**3
+
+
+def small_machine(limit_gb: int | None) -> bool:
+    """Whether checks can freeze this machine. A repo's `sprites_up_to_gb` can raise the limit but not lower it."""
+    return memory_gb() <= max(SMALL_MACHINE_GB, limit_gb or 0)
+
+
+def runs_tasks_here(limit_gb: int | None) -> bool:
+    """Whether a repo's Sprite tasks run on this machine instead, which only a repo that sets a limit asks for."""
+    return limit_gb is not None and memory_gb() > limit_gb
 
 
 @contextmanager
-def local_slot(wait_s: float) -> Iterator[Mapping[str, str]]:
+def local_slot(wait_s: float, limit_gb: int | None) -> Iterator[Mapping[str, str]]:
     """Hold this machine's only slot for heavy work, and yield the environment that tells nested runs so.
 
-    Machines not marked small have no limit.
+    Machines with more memory have no limit.
     """
-    if not small_machine() or _HOLDS_SLOT in os.environ:
+    if not small_machine(limit_gb) or _HOLDS_SLOT in os.environ:
         yield {}
         return
     lease = Lease(lock_path("local"))
@@ -70,13 +82,13 @@ def exit_code(
     try:
         return proc.wait(timeout=timeout_s)
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
-        _stop(proc)
+        _stop(proc, gently=_HOLDS_SLOT in env)
         raise
 
 
-def _stop(proc: subprocess.Popen[bytes]) -> None:
+def _stop(proc: subprocess.Popen[bytes], *, gently: bool) -> None:
     try:
-        if small_machine():
+        if gently:
             _stop_gently(proc)
     finally:
         with suppress(ProcessLookupError, PermissionError):

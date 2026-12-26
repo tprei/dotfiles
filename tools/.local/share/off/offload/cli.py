@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,10 +18,19 @@ from offload.config import (
     TaskSpec,
     load_config,
     parse_timeout,
+    read_sprites_up_to_gb,
 )
 from offload.heavy import refusal
 from offload.identity import base_key, host_slug, repo_slug, worker_prefix
-from offload.local import QueueTimeout, exit_code, local_slot, raise_interrupt
+from offload.local import (
+    QueueTimeout,
+    exit_code,
+    local_slot,
+    memory_gb,
+    raise_interrupt,
+    runs_tasks_here,
+    small_machine,
+)
 from offload.policy import (
     LOCKED_PRIVILEGES,
     memory_policy,
@@ -83,6 +93,7 @@ def _parser() -> argparse.ArgumentParser:
         "local", help="run a command here; on a small machine, one at a time and only with memory to spare"
     )
     local.add_argument("--wait", type=_timeout_arg, default="30m", help="how long to wait for a turn")
+    commands.add_parser("runs-here", help="exit 0 if this repo's checks can run freely on this machine, for git hooks")
     commands.add_parser("status", help="list this host's workers")
     down = commands.add_parser("down", help="destroy this repo's workers")
     down.add_argument("--all", action="store_true", help="destroy every worker on this host")
@@ -125,6 +136,8 @@ def _dispatch(args: argparse.Namespace, extra: list[str]) -> int:
         return _exec(args.timeout, extra, verbose=args.verbose)
     if command == "local":
         return _local(args.wait, extra)
+    if command == "runs-here":
+        return 1 if small_machine(_memory_limit()) else 0
     if command == "_reset":
         return _reset(args.name, args.checkpoint, args.root)
     if command == "status":
@@ -139,7 +152,10 @@ def _dispatch(args: argparse.Namespace, extra: list[str]) -> int:
 
 def _run(name: str, extra: list[str], *, verbose: bool) -> int:
     config = load_config(_repo_root())
-    return run_task(config, _task(config, name), extra, launcher=Path(sys.argv[0]).resolve(), verbose=verbose)
+    task = _task(config, name)
+    if runs_tasks_here(config.sprites_up_to_gb):
+        task = replace(task, where="local", env={"OFF_SHARD": "1", "OFF_SHARDS": "1", **task.env})
+    return run_task(config, task, extra, launcher=Path(sys.argv[0]).resolve(), verbose=verbose)
 
 
 def _timeout_arg(text: str) -> int:
@@ -177,7 +193,7 @@ def _local(wait_s: int, argv: list[str]) -> int:
     command = argv[0] if len(argv) == 1 else shlex.join(argv)
     previous = signal.signal(signal.SIGTERM, raise_interrupt)
     try:
-        with local_slot(wait_s) as slot_env:
+        with local_slot(wait_s, _memory_limit()) as slot_env:
             shell = ["nice", "-n", "10", "bash", "-c", command]
             return exit_code(shell, cwd=Path.cwd(), env={**os.environ, **slot_env})
     except KeyboardInterrupt:
@@ -246,6 +262,9 @@ def _plan(name: str | None) -> int:
     }
     env = ", ".join(f"{key} {'set' if key in os.environ else 'MISSING'}" for key in config.env_pass) or "none"
     print(f"config   {config.root / 'offload.toml'}")
+    place = "here" if runs_tasks_here(config.sprites_up_to_gb) else "on Sprites"
+    limit = "not set" if config.sprites_up_to_gb is None else f"= {config.sprites_up_to_gb}"
+    print(f"machine  {memory_gb():.0f} GB of memory, sprites_up_to_gb {limit}: Sprite tasks run {place}")
     print(f"base     {base_key(config)}:{policy_hash(config.worker)}")
     print(f"workers  {worker_prefix(host, repo)}[1-{config.worker.max}]  {config.worker.memory_mb} MiB each")
     print(f"sync     {len(files)} files, {size / 1024**2:.1f} MiB (what git would add; sync excludes applied)")
@@ -331,6 +350,13 @@ def _optional_config() -> OffloadConfig | None:
     if root is None or not (root / "offload.toml").is_file():
         return None
     return load_config(root)
+
+
+def _memory_limit() -> int | None:
+    """The limit of the repo around the current directory. It must not fail: `off local` works without a config."""
+    here = Path.cwd()
+    root = next((path for path in (here, *here.parents) if (path / ".git").exists()), None)
+    return None if root is None else read_sprites_up_to_gb(root)
 
 
 def _print_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> None:

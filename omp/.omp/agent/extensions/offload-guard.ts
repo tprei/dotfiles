@@ -2,13 +2,17 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type * as Natives from "@oh-my-pi/pi-natives";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, totalmem } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { findProgram } from "../lib/user-path";
+
+// off's local.py has the same limit.
+const SMALL_MACHINE_GB = 8;
 
 type Analyze = typeof Natives.analyzeBashApproval;
 type Zod = ExtensionAPI["zod"];
 type Task = { run?: string; parallel?: Record<string, string>; where?: string };
+type Config = { tasks: Record<string, Task>; sprites_up_to_gb?: number };
 type Match = { root: string; task: string };
 type Kind = "check" | "docker";
 type Heavy = { kind: Kind; directory: string | undefined };
@@ -86,8 +90,9 @@ function gitRoot(directory: string): string | undefined {
 	}
 }
 
-async function readTasks(root: string, z: Zod): Promise<Record<string, Task>> {
+async function readConfig(root: string, z: Zod): Promise<Config> {
 	const config = z.object({
+		sprites_up_to_gb: z.number().int().min(0).max(4096).optional(),
 		tasks: z.record(
 			z.string(),
 			z.object({
@@ -101,11 +106,18 @@ async function readTasks(root: string, z: Zod): Promise<Record<string, Task>> {
 	try {
 		data = Bun.TOML.parse(await readFile(join(root, "offload.toml"), "utf8"));
 	} catch (error) {
-		if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) return {};
+		if (error instanceof SyntaxError || (error instanceof Error && "code" in error)) return { tasks: {} };
 		throw error;
 	}
 	const parsed = config.safeParse(data);
-	return parsed.success ? parsed.data.tasks : {};
+	return parsed.success ? parsed.data : { tasks: {} };
+}
+
+/** Whether checks in `directory` can freeze this machine. A repo's `sprites_up_to_gb` can raise the limit but not lower it. */
+export async function smallMachine(directory: string | undefined, z: Zod, memory = totalmem()): Promise<boolean> {
+	const root = directory === undefined ? undefined : gitRoot(directory);
+	const limit = root === undefined ? undefined : (await readConfig(root, z)).sprites_up_to_gb;
+	return memory <= Math.max(SMALL_MACHINE_GB, limit ?? 0) * 1024 ** 3;
 }
 
 function coveredCommands(task: Task, root: string, commands: Map<string, Set<string>>, analyze: Analyze): number {
@@ -124,14 +136,22 @@ function coveredCommands(task: Task, root: string, commands: Map<string, Set<str
 	return covered;
 }
 
-export async function declaredTask(command: string, cwd: string, analyze: Analyze, z: Zod): Promise<Match | undefined> {
+export async function declaredTask(
+	command: string,
+	cwd: string,
+	analyze: Analyze,
+	z: Zod,
+	memory = totalmem(),
+): Promise<Match | undefined> {
 	const commands = commandsByDirectory(command, cwd, analyze);
 	if (!commands) return;
 	for (const root of new Set([...commands.keys()].map(gitRoot))) {
 		if (root === undefined) continue;
+		const { tasks, sprites_up_to_gb: limit } = await readConfig(root, z);
+		if (limit !== undefined && memory > limit * 1024 ** 3) continue;
 		let best: Match | undefined;
 		let most = 0;
-		for (const [task, spec] of Object.entries(await readTasks(root, z))) {
+		for (const [task, spec] of Object.entries(tasks)) {
 			if (spec.where === "local") continue;
 			const covered = coveredCommands(spec, root, commands, analyze);
 			if (covered > most) {
@@ -238,13 +258,12 @@ function smallMachineReason({ kind, directory }: Heavy): string {
 export default async function offloadGuard(pi: ExtensionAPI): Promise<void> {
 	if (findProgram("off") === null || !existsSync(join(homedir(), ".config/off/org"))) return;
 	const { analyzeBashApproval } = await import("@oh-my-pi/pi-natives");
-	const smallMachine = existsSync(join(homedir(), ".config/off/small-machine"));
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash" || typeof event.input.command !== "string") return;
 		const cwd = typeof event.input.cwd === "string" ? resolve(ctx.cwd, event.input.cwd) : ctx.cwd;
 		const match = await declaredTask(event.input.command, cwd, analyzeBashApproval, pi.zod);
 		if (match) {
-			const local = smallMachine
+			const local = (await smallMachine(match.root, pi.zod))
 				? "Use `off local -- '<command>'` to run it on this machine"
 				: "Put OFF_LOCAL=1 directly before the declared command to run it on this machine";
 			return {
@@ -252,7 +271,7 @@ export default async function offloadGuard(pi: ExtensionAPI): Promise<void> {
 				reason: `${match.root}/offload.toml declares this as the "${match.task}" task. Run \`off run ${match.task}\` in ${match.root} instead, separately from the rest of this command. ${local}, only when it needs services or files from this machine, when you need the files it writes, or when off itself failed with exit 125.`,
 			};
 		}
-		const heavy = smallMachine ? heavyCommand(event.input.command, cwd, analyzeBashApproval) : undefined;
-		if (heavy) return { block: true, reason: smallMachineReason(heavy) };
+		const heavy = heavyCommand(event.input.command, cwd, analyzeBashApproval);
+		if (heavy && (await smallMachine(heavy.directory, pi.zod))) return { block: true, reason: smallMachineReason(heavy) };
 	});
 }

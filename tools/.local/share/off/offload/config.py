@@ -47,10 +47,11 @@ class OffloadConfig:
     env_pass: tuple[str, ...]
     tasks: Mapping[str, TaskSpec]
     warm: tuple[str, ...] = ()
+    sprites_up_to_gb: int | None = None
 
 
 MAX_TIMEOUT_S = 6 * 3600
-_TOP_LEVEL_KEYS = frozenset({"version", "worker", "setup", "warm", "sync", "env", "tasks"})
+_TOP_LEVEL_KEYS = frozenset({"version", "sprites_up_to_gb", "worker", "setup", "warm", "sync", "env", "tasks"})
 _WORKER_KEYS = frozenset({"memory_mb", "max", "egress", "setup_egress"})
 _TASK_KEYS = frozenset({"run", "parallel", "timeout", "where", "shards", "artifacts", "env"})
 _TASK_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -140,7 +141,23 @@ def parse_config(root: Path, data: Mapping[str, object]) -> OffloadConfig:
         ),
         tasks=MappingProxyType(tasks),
         warm=warm,
+        sprites_up_to_gb=_sprites_up_to_gb(data),
     )
+
+
+def read_sprites_up_to_gb(root: Path) -> int | None:
+    """The repo's limit, or None when it sets none or its offload.toml can't be read."""
+    try:
+        with (root / "offload.toml").open("rb") as handle:
+            return _sprites_up_to_gb(tomllib.load(handle))
+    except (OSError, ValueError, ConfigError):
+        return None
+
+
+def _sprites_up_to_gb(data: Mapping[str, object]) -> int | None:
+    if "sprites_up_to_gb" not in data:
+        return None
+    return _int(data, "", "sprites_up_to_gb", low=0, high=4096, default=0)
 
 
 def _task(name: str, body: object, worker: WorkerSpec) -> TaskSpec:
