@@ -32,26 +32,40 @@ local function machine(address: string): string
 	return string.lower((string.gsub(host, ":%d+$", "")))
 end
 
-local function host_of(hosts: { ManagedHost }, launch: Launch): ManagedHost?
-	for _, host in hosts do
-		if host.kind == "remote" and host.address ~= nil and machine(host.address) == string.lower(launch.address) then
-			return host
-		end
+local function short(name: string): string
+	return string.match(name, "^([%w%-]+)%.%a") or name
+end
+
+local function is_target(host: ManagedHost, launch: Launch): boolean
+	if host.kind ~= "remote" then
+		return false
 	end
-	for _, host in hosts do
-		if host.kind == "remote" and string.lower(host.name) == string.lower(launch.alias) then
-			return host
-		end
-	end
-	return nil
+	local alias, name = string.lower(launch.alias), string.lower(host.name)
+	return (host.address ~= nil and machine(host.address) == string.lower(launch.address))
+		or name == alias
+		or short(name) == alias
 end
 
 local function pane_here(host: ManagedHost, pane: number): number
 	return 2 ^ 52 + host.id * 2 ^ 46 + math.floor(pane / 2 ^ 32) * 2 ^ 20 + pane % 2 ^ 32
 end
 
+local function key_of(cx: WindowCx, launch: Launch): string?
+	for _, host in cx.hosts:list() do
+		local pane = pane_here(host, launch.pane)
+		if is_target(host, launch) and cx.session:pane(pane) ~= nil then
+			return store.pane_key(store.host_key(host), pane)
+		end
+	end
+	return nil
+end
+
 function launches.adopt(cx: WindowCx)
+	if not tern.fs.exists(DIR) then
+		return
+	end
 	local threads: { [string]: string }? = nil
+	local settled: { string } = {}
 	for _, name in tern.fs.list(DIR) do
 		if string.sub(name, -#SUFFIX) ~= SUFFIX then
 			continue
@@ -63,24 +77,25 @@ function launches.adopt(cx: WindowCx)
 		end
 		local launch = decode(body)
 		if launch == nil or os.time() - launch.at > KEEP_S then
-			tern.fs.remove(path)
+			table.insert(settled, path)
 			continue
 		end
-		local host = host_of(cx.hosts:list(), launch)
-		local pane = if host then pane_here(host, launch.pane) else nil
-		if host == nil or pane == nil or cx.session:pane(pane) == nil or cx.session:pane(launch.parent) == nil then
+		local key = if cx.session:pane(launch.parent) then key_of(cx, launch) else nil
+		if key == nil then
 			continue
 		end
 		local known = threads or store.threads()
-		local key = store.pane_key(store.host_key(host), pane)
 		if known[key] == nil then
 			known[key] = store.pane_key("local", launch.parent)
 			threads = known
 		end
-		tern.fs.remove(path)
+		table.insert(settled, path)
 	end
 	if threads ~= nil then
 		store.save_threads(threads)
+	end
+	for _, path in settled do
+		pcall(tern.fs.remove, path)
 	end
 end
 

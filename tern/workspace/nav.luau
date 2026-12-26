@@ -49,7 +49,7 @@ function nav.folder_of(group_id: string): string?
 	return nil
 end
 
-function nav.open_folder(cx: WindowCx, name: string)
+local function switch_to(cx: WindowCx, name: string)
 	if cx.sessions:current().name == name then
 		return
 	end
@@ -57,6 +57,41 @@ function nav.open_folder(cx: WindowCx, name: string)
 		if session.name == name then
 			cx.sessions:switch(session.id)
 			return
+		end
+	end
+end
+
+local function drawn_in(row: string): string?
+	local sidebar = rail.state.rail
+	if sidebar == nil then
+		return nil
+	end
+	for _, group in sidebar.groups do
+		for _, item in group.items do
+			if item.id == row then
+				return group.name
+			end
+		end
+	end
+	return nil
+end
+
+function nav.open_folder(cx: WindowCx, name: string)
+	switch_to(cx, name)
+	local row = nav.current_item(cx)
+	local shown = if row then drawn_in(row) else nil
+	local sidebar = rail.state.rail
+	if sidebar == nil or shown == nil or shown == name then
+		return
+	end
+	for _, group in sidebar.groups do
+		if group.name == name then
+			for _, item in group.items do
+				if item.home == nil then
+					nav.open_item(cx, item.id)
+					return
+				end
+			end
 		end
 	end
 end

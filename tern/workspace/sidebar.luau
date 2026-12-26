@@ -1243,6 +1243,26 @@ local function moreRows(m: Rail): { MenuRow | string }
 	}
 end
 
+local function named(titles: { string }): string
+	local text = table.concat(titles, ", ", 1, math.min(#titles, NAMED))
+	if #titles > NAMED then
+		text ..= ` and {#titles - NAMED} more`
+	end
+	return text
+end
+
+local function drawn_elsewhere(folder: string): { string }
+	local titles: { string } = {}
+	for _, g in if last then last.groups else {} do
+		for _, item in g.items do
+			if item.home == folder then
+				table.insert(titles, item.title)
+			end
+		end
+	end
+	return titles
+end
+
 local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 	local act = verb .. " " .. t.id
 	local ask: Ask
@@ -1257,10 +1277,15 @@ local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 		ui.send(key, "act", act)
 		return
 	end
+	local message = ask.message
+	local away = if t.kind == "folder" then drawn_elsewhere(t.title) else {}
+	if message and #away > 0 then
+		message ..= ` This also ends {named(away)}, shown under another folder.`
+	end
 	pending[key] = { name = "act", value = act }
 	ui.confirm(key, {
 		title = string.format(ask.title, t.title),
-		message = ask.message,
+		message = message,
 		confirm = ask.confirm,
 		cancel = "Cancel",
 		destructive = true,
@@ -1334,13 +1359,9 @@ local function ask_close(ui: PaneUI, key: string)
 	end
 	local message = if #ids == 1 then "What runs in it ends." else "What runs in them ends."
 	if #busy > 0 then
-		local named = table.concat(busy, ", ", 1, math.min(#busy, NAMED))
-		if #busy > NAMED then
-			named ..= ` and {#busy - NAMED} more`
-		end
 		message = if #busy == 1
-			then `{named} is still running. What it was doing is lost.`
-			else `{#busy} of them are still running: {named}. What they were doing is lost.`
+			then `{named(busy)} is still running. What it was doing is lost.`
+			else `{#busy} of them are still running: {named(busy)}. What they were doing is lost.`
 	end
 	local what = plural(#ids, "terminal", "terminals")
 	pending[key] = { name = "close", value = table.concat(ids, " ") }

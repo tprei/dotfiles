@@ -142,7 +142,16 @@ export type Input = {
 }
 
 type Entry = { pane: number, item: Item, where: string, group: string, order: number }
-type Node = { item: Item, key: string?, pane: number?, folder: string, where: string, up: Node?, down: { Node } }
+type Node = {
+	item: Item,
+	key: string?,
+	pane: number?,
+	folder: string,
+	where: string,
+	open: boolean,
+	up: Node?,
+	down: { Node },
+}
 type Plot = { name: string, nodes: { Node }, current: boolean, locked: boolean }
 
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
@@ -407,7 +416,7 @@ local function shown_in(plot: Plot): string
 	local at: Node? = nil
 	local rooted = #plot.nodes == 0
 	for _, node in ipairs(plot.nodes) do
-		if node.item.focused then
+		if node.item.focused or (at == nil and node.open) then
 			at = node
 		end
 		rooted = rooted or root_of(node).folder == plot.name
@@ -501,7 +510,13 @@ local function build(input: Input): (Rail, Order)
 				for _, tab in ipairs(session.tabs) do
 					local agents = by_tab[tab.id]
 					if agents == nil then
-						table.insert(nodes, { item = term_item(session, tab, host), folder = name, where = where, down = {} })
+						table.insert(nodes, {
+							item = term_item(session, tab, host),
+							folder = name,
+							where = where,
+							open = tab.current,
+							down = {},
+						})
 					else
 						for _, ia in ipairs(agents) do
 							table.insert(nodes, {
@@ -510,6 +525,7 @@ local function build(input: Input): (Rail, Order)
 								pane = ia.pane,
 								folder = name,
 								where = where,
+								open = tab.current,
 								down = {},
 							})
 						end
