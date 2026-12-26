@@ -18,6 +18,8 @@ From WSL call `tern.exe`. The Linux `tern` there looks for a daemon inside WSL a
 
 States are `working`, `idle`, `waiting_input` (a question is open) and `exited`.
 
+An agent started with `on HOST 'tern new …'` from a Tern pane shows up in the sidebar under the agent that started it. Call `tern new` directly in the script: `timeout 5 tern new …` or a command stored in a variable isn't noticed.
+
 - An id from `tern.exe agents` differs from the id the same pane has in `tern ls` on its own machine. `tern.exe capture` and `tern.exe send` don't know the mini's panes; run those there: `on mini 'tern capture PANE --surfaces'`.
 - `tern agents wait --until waiting_input` times out when a prompt was just delivered and the agent stopped on a question. `tern-tell --wait` handles this: it returns `"now": "waiting_input"`. Otherwise read the state from `tern.exe agents --json`.
 
