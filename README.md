@@ -196,9 +196,11 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   3 hours before it expires.
 - **iPhone widget:** On `openclaw`, serve `~/.local/state/codex-usage/widget/`
   at `/usage` with Tailscale Serve. Serve [the widget script](scriptable/omp-usage.js)
-  at `/omp-usage.js` and [the loader](scriptable/omp-usage-loader.js) at
-  `/omp-usage-loader.js`. Paste the loader into a new Scriptable script and
-  select it in the widget.
+  at `/omp-usage.js`, its signature at `/omp-usage.js.sig`, and
+  [the loader](scriptable/omp-usage-loader.js) at `/omp-usage-loader.js`. Paste
+  the loader into a new Scriptable script and select it in the widget. The loader
+  runs only script versions signed on the Mac. After editing the script, bump
+  `SCRIPT_VERSION` and run `just scriptable-sign`.
 - **Offload:** Run `just stow tools`, then `just sprites-setup <fly-org>` once.
   `off plan` lists tasks and `off run <task>` runs one. It prints the result, any
   errors and the path of the full log. Add `-v` to stream everything. See the

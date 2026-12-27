@@ -1,3 +1,4 @@
+const SCRIPT_VERSION = 1;
 // OMP usage widget for Scriptable: native Home Screen quota rings with Now, Forecast, and Recent views, plus Lock Screen views.
 // Reads https://openclaw.tail2fec5e.ts.net/usage/widget.json over Tailscale; a tap on the body opens detail.html on the same host.
 
