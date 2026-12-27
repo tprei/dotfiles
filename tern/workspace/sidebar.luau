@@ -62,6 +62,7 @@ type Item = {
 	kids: Kids?,
 	context: number?,
 	cost: number?,
+	home: string?,
 }
 
 type Group = {
@@ -90,6 +91,7 @@ type Rail = {
 	now: number,
 	clock_ms: number,
 	compact: boolean,
+	nested: boolean,
 	hints: boolean,
 	working: number,
 	waiting: number,
@@ -689,10 +691,16 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string, tagge
 		said ..= ", terminal"
 	end
 	local title = item.title
+	local place: { string } = {}
+	if item.home then
+		table.insert(place, item.home)
+	end
 	if item.host ~= "" then
-		local host = hostText(item)
-		said ..= ", " .. host
-		title ..= "\n" .. host
+		table.insert(place, hostText(item))
+	end
+	if #place > 0 then
+		said ..= ", " .. table.concat(place, ", ")
+		title ..= "\n" .. table.concat(place, " · ")
 	end
 	local kids = item.kids
 	if kids then
@@ -766,13 +774,20 @@ local function itemRow(p: Pass, item: Item, parent: string, group: string, tagge
 	end
 end
 
+local function strays(item: Item, shared: Item?): boolean
+	if item.host == "" then
+		return false
+	end
+	return shared == nil or item.host ~= shared.host or item.link ~= shared.link
+end
+
 local function sharedHost(g: Group): Item?
 	local first = g.items[1]
 	if first == nil or first.host == "" then
 		return nil
 	end
 	for _, item in g.items do
-		if item.host ~= first.host or item.link ~= first.link then
+		if item.depth == 0 and strays(item, first) then
 			return nil
 		end
 	end
@@ -862,7 +877,7 @@ local function groupBlock(p: Pass, g: Group)
 		motion = true,
 	})
 	groupHead(p, g, key)
-	local mixed = sharedHost(g) == nil
+	local shared = sharedHost(g)
 	if g.collapsed then
 		local leak = g.leak
 		if leak then
@@ -873,7 +888,7 @@ local function groupBlock(p: Pass, g: Group)
 			for _, item in g.items do
 				if item.id == leak.id then
 					shown = item
-					if item.host ~= "" and mixed then
+					if strays(item, shared) then
 						said ..= ", " .. hostText(item)
 					end
 					break
@@ -889,7 +904,7 @@ local function groupBlock(p: Pass, g: Group)
 			avatar(p, l .. "/av", l1, "waiting")
 			titled(p, l, l1, leak.title)
 			if shown then
-				if mixed and shown.host ~= "" then
+				if strays(shown, shared) then
 					hostTag(p, l, l1, shown)
 				end
 				local stack = shown.stack
@@ -907,7 +922,7 @@ local function groupBlock(p: Pass, g: Group)
 	local body = el(p, key .. "/items", key, "div", { class = "items" })
 	for _, item in g.items do
 		if not item.hidden then
-			itemRow(p, item, body, g.id, mixed and item.host ~= "")
+			itemRow(p, item, body, g.id, strays(item, shared))
 		end
 	end
 end
@@ -1213,14 +1228,39 @@ local function menuRows(t: Target): { MenuRow | string }
 	return rows
 end
 
-local function moreRows(compact: boolean): { MenuRow | string }
+local function moreRows(m: Rail): { MenuRow | string }
 	return {
-		{ id = "compact", label = if compact then "Show details" else "Compact rows", keys = keys.toggle_compact },
+		{ id = "compact", label = if m.compact then "Show details" else "Compact rows", keys = keys.toggle_compact },
+		{
+			id = "nest",
+			label = if m.nested then "Keep agents in their folders" else "Nest agents under their parents",
+			keys = keys.toggle_nesting,
+		},
 		{ id = "new_terminal", label = "New terminal", keys = keys.new_terminal },
 		{ id = "new_folder", label = "New folder", keys = keys.new_folder },
 		"-",
 		{ id = "keys", label = "Keyboard shortcuts", keys = keys.shortcuts },
 	}
+end
+
+local function named(titles: { string }): string
+	local text = table.concat(titles, ", ", 1, math.min(#titles, NAMED))
+	if #titles > NAMED then
+		text ..= ` and {#titles - NAMED} more`
+	end
+	return text
+end
+
+local function drawn_elsewhere(folder: string): { string }
+	local titles: { string } = {}
+	for _, g in if last then last.groups else {} do
+		for _, item in g.items do
+			if item.home == folder then
+				table.insert(titles, item.title)
+			end
+		end
+	end
+	return titles
 end
 
 local function choose(ui: PaneUI, key: string, t: Target, verb: string)
@@ -1237,10 +1277,15 @@ local function choose(ui: PaneUI, key: string, t: Target, verb: string)
 		ui.send(key, "act", act)
 		return
 	end
+	local message = ask.message
+	local away = if t.kind == "folder" then drawn_elsewhere(t.title) else {}
+	if message and #away > 0 then
+		message ..= ` This also ends {named(away)}, shown under another folder.`
+	end
 	pending[key] = { name = "act", value = act }
 	ui.confirm(key, {
 		title = string.format(ask.title, t.title),
-		message = ask.message,
+		message = message,
 		confirm = ask.confirm,
 		cancel = "Cancel",
 		destructive = true,
@@ -1314,13 +1359,9 @@ local function ask_close(ui: PaneUI, key: string)
 	end
 	local message = if #ids == 1 then "What runs in it ends." else "What runs in them ends."
 	if #busy > 0 then
-		local named = table.concat(busy, ", ", 1, math.min(#busy, NAMED))
-		if #busy > NAMED then
-			named ..= ` and {#busy - NAMED} more`
-		end
 		message = if #busy == 1
-			then `{named} is still running. What it was doing is lost.`
-			else `{#busy} of them are still running: {named}. What they were doing is lost.`
+			then `{named(busy)} is still running. What it was doing is lost.`
+			else `{#busy} of them are still running: {named(busy)}. What they were doing is lost.`
 	end
 	local what = plural(#ids, "terminal", "terminals")
 	pending[key] = { name = "close", value = table.concat(ids, " ") }
@@ -1368,7 +1409,7 @@ local function click(ui: PaneUI, ev: PaneEvent, m: Rail)
 		anchor = c.value
 	end
 	if ev.key == MORE then
-		ui.menu(MORE, moreRows(m.compact))
+		ui.menu(MORE, moreRows(m))
 	elseif ev.key == RECENT then
 		recentOpen = not recentOpen
 		draw(ui, m)
