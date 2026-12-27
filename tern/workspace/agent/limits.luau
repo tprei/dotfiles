@@ -7,6 +7,7 @@ type Feed = {
 	day: types.Day?,
 	month: types.Month?,
 	unread: boolean,
+	quota_ms: number?,
 	read_ms: number,
 }
 
@@ -110,6 +111,7 @@ local function decode_feed(body: string): Feed?
 		day = decode_day(value.usage),
 		month = decode_month(value.usage),
 		unread = type(value.lock) == "table" and string_of(value.lock.issue) ~= nil,
+		quota_ms = if type(value.lock) == "table" then number_of(value.lock.updated_ms) else nil,
 		read_ms = generated,
 	}
 end
@@ -178,6 +180,7 @@ function limits.get(): types.Limits
 		day = if held then held.day else nil,
 		month = if held then held.month else nil,
 		unread = held ~= nil and held.unread,
+		quota_ms = if held then held.quota_ms else nil,
 		read_ms = if held then held.read_ms else nil,
 		loading = loading,
 		problem = problem,

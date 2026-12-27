@@ -84,6 +84,7 @@ export type Limits = {
 	day: Day?,
 	month: Month?,
 	unread: boolean,
+	quota_ms: number?,
 	read_ms: number?,
 	loading: boolean,
 	problem: string?,
@@ -98,4 +99,11 @@ export type Body = {
 	limits: Limits,
 }
 
-return {}
+local STALE_MS = 30 * 60 * 1000
+
+local function quotas_old(limits: Limits, now_ms: number): boolean
+	local quota_ms = limits.quota_ms
+	return limits.unread or (quota_ms ~= nil and now_ms - quota_ms > STALE_MS)
+end
+
+return { STALE_MS = STALE_MS, quotas_old = quotas_old }
