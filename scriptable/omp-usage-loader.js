@@ -1170,9 +1170,11 @@ async function download() {
   const highest = highestVersion();
   if (version < highest) throw new Error(`${SOURCE} version ${version} is older than ${highest}`);
   const compiled = new AsyncFunction(code);
-  try {
+  if (version > highest) {
     if (!files.fileExists(directory)) files.createDirectory(directory, true);
     store(versionPath, Data.fromString(String(version)));
+  }
+  try {
     store(codePath, codeData);
     store(signaturePath, signatureData);
   } catch (error) {
