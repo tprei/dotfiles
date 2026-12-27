@@ -156,7 +156,6 @@ type Plot = { name: string, nodes: { Node }, current: boolean, locked: boolean }
 
 local STRIP: { [string]: boolean } = { waiting = true, failed = true, done = true, working = true }
 local EMPTY_READING: omp.Reading = { subs = {} }
-local STALE_MS = 30 * 60 * 1000
 local PROVIDERS = {
 	"anthropic",
 	"openai-codex",
@@ -225,7 +224,9 @@ local function usage_of(limits: types.Limits, clock_ms: number): Usage?
 		day_usd = if day then day.usd else nil,
 		hours = if day then day.usd_by_hour else {},
 		meters = meters,
-		stale = limits.problem ~= nil or clock_ms - read_ms > STALE_MS,
+		stale = limits.problem ~= nil
+			or clock_ms - read_ms > types.STALE_MS
+			or (#meters > 0 and types.quotas_old(limits, clock_ms)),
 	}
 end
 

@@ -15,6 +15,7 @@ Window resets post a new, notifying alert photo.
 
 from __future__ import annotations
 
+import dataclasses
 import fcntl
 import gzip
 import json
@@ -83,7 +84,7 @@ RELAY_REMOTE_CHECK = "import gzip, json, sys; json.load(gzip.open(sys.argv[1]))"
 RELAY_ENTRY_FIELDS = {"tokens": ("records", "timestamp_ms"), "history": ("samples", "recorded_at_ms"), "activity": ("records", "at_ms")}
 WIDGET_DIR_ENV = "OMP_USAGE_WIDGET_DIR"
 WIDGET_DIR = Path.home() / ".local" / "state" / "codex-usage" / "widget"
-WIDGET_SCHEMA = 2
+WIDGET_SCHEMA = 3
 RETIRED_WIDGET_IMAGES = ("small.png", "medium.png", "large.png")
 LIMITS_STATE_KEY = "message_id"
 LOCK_PATH = CODEX_STATE_PATH.parent / "update.lock"
@@ -92,6 +93,7 @@ FORECAST_STATE_KEY = "forecast_message_id"
 FORECAST_PINNED_STATE_KEY = "forecast_pinned_message_id"
 RETIRED_STATE_KEYS = ("tokens_message_id",)
 RESET_WATCH_STATE_KEY = "reset_watch"
+LAST_GOOD_QUOTAS_STATE_KEY = "last_good_quotas"
 RESET_FORWARD_TOLERANCE_MS = 60_000
 CAPTION_MAX_CHARS = 1024
 RESET_WATCH_TTL_MS = 40 * 86_400_000
@@ -1615,8 +1617,8 @@ def payload_updated_ms(payload: dict | None, checked_ms: int) -> int | None:
 def dashboard_caption(view: dashboard.Dashboard) -> str:
     checked = datetime.fromtimestamp(view.now_ms / 1000, timezone.utc)
     caption = f"OMP usage · checked {checked:%Y-%m-%d %H:%M UTC}"
-    if not view.quotas:
-        caption += f" · {view.quota_issue or 'provider quotas unavailable'}"
+    if view.quota_issue:
+        caption += f" · {view.quota_issue}"
     return caption
 
 
@@ -1894,6 +1896,87 @@ def publish_predictions(config: dict, view: dashboard.Dashboard, *, force_pin: b
     return 0
 
 
+def quotas_to_state(quotas: list[dashboard.ProviderQuota]) -> list[dict]:
+    return [dataclasses.asdict(quota) for quota in quotas]
+
+
+def pace_from_state(saved: dict | None, saved_ms: int, now_ms: int) -> dashboard.Pace | None:
+    if saved is None:
+        return None
+    exhaust_in_ms = saved["exhaust_in_ms"]
+    if exhaust_in_ms is not None:
+        exhaust_in_ms += saved_ms - now_ms
+        if exhaust_in_ms <= 0:
+            return None
+    return dashboard.Pace(
+        verdict=saved["verdict"],
+        projected_percent=saved["projected_percent"],
+        rate=saved["rate"],
+        detail="",
+        exhaust_in_ms=exhaust_in_ms,
+        spark=tuple(saved["spark"]),
+    )
+
+
+def window_from_state(saved: dict, saved_ms: int, now_ms: int) -> dashboard.QuotaWindow:
+    reset_ms = saved["reset_ms"]
+    if reset_ms is not None and reset_ms <= now_ms:
+        return dashboard.QuotaWindow(
+            label=saved["label"],
+            used_percent=None,
+            reset_ms=reset_ms,
+            status=None,
+            pace=None,
+            window_ms=saved["window_ms"],
+        )
+    return dashboard.QuotaWindow(
+        label=saved["label"],
+        used_percent=saved["used_percent"],
+        reset_ms=reset_ms,
+        status=saved["status"],
+        pace=pace_from_state(saved["pace"], saved_ms, now_ms),
+        window_ms=saved["window_ms"],
+    )
+
+
+def quotas_from_state(saved: list[dict], saved_ms: int, now_ms: int) -> list[dashboard.ProviderQuota]:
+    return [
+        dashboard.ProviderQuota(
+            provider=quota["provider"],
+            account=quota["account"],
+            plan=quota["plan"],
+            windows=[window_from_state(window, saved_ms, now_ms) for window in quota["windows"]],
+        )
+        for quota in saved
+    ]
+
+
+def save_last_good_quotas(view: dashboard.Dashboard) -> bool:
+    state = load_state()
+    state[LAST_GOOD_QUOTAS_STATE_KEY] = {
+        "updated_ms": view.quota_updated_ms,
+        "checked_ms": view.now_ms,
+        "quotas": quotas_to_state(view.quotas),
+    }
+    try:
+        save_state(state)
+    except OSError as error:
+        print(f"codex-usage-check: failed to persist last good quotas: {error}", file=sys.stderr)
+        return False
+    return True
+
+
+def restore_last_good_quotas(view: dashboard.Dashboard) -> dashboard.Dashboard:
+    saved = load_state().get(LAST_GOOD_QUOTAS_STATE_KEY)
+    if saved is None or "checked_ms" not in saved:
+        return view
+    return dataclasses.replace(
+        view,
+        quotas=quotas_from_state(saved["quotas"], saved["checked_ms"], view.now_ms),
+        quota_updated_ms=saved["updated_ms"],
+    )
+
+
 def publish_dashboard(config: dict, *, force_pin: bool = False) -> int:
     started_ms = time.time_ns() // 1_000_000
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -1911,8 +1994,18 @@ def publish_dashboard(config: dict, *, force_pin: bool = False) -> int:
     if not quotas_usable and not tokens_usable:
         return section_exit_code(codes)
     checked_ms = time.time_ns() // 1_000_000
+    last_good_code = 0
     try:
         view = build_dashboard(payload, tokens, history, checked_ms, activity)
+        if not any(quota.windows for quota in view.quotas):
+            restored = restore_last_good_quotas(view)
+            if quotas_usable and any(quota.windows for quota in restored.quotas):
+                quotas_usable = False
+                restored = dataclasses.replace(restored, quota_issue=restored.quota_issue or "No provider reports")
+            if not quotas_usable:
+                view = restored
+        if quotas_usable:
+            last_good_code = 0 if save_last_good_quotas(view) else 2
     except UsageError as error:
         return fail(error)
     widget_code = export_widget(view)
@@ -1940,7 +2033,7 @@ def publish_dashboard(config: dict, *, force_pin: bool = False) -> int:
         except UsageError as error:
             print(f"codex-usage-check: {error}", file=sys.stderr)
             reset_code = error.exit_code
-    return section_exit_code([*codes, widget_code, predictions_code, reset_code])
+    return section_exit_code([*codes, last_good_code, widget_code, predictions_code, reset_code])
 
 
 def fail(error: Exception) -> int:

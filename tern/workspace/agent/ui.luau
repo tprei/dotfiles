@@ -819,14 +819,16 @@ local function draw_limits(parent: any, body: Body, send: Send)
 		draw_problem(scroll, limits.problem, `Last read {age} ago`, send)
 	end
 	local no_cost = cost_unread(limits)
-	if limits.unread and limits.day == nil and limits.month == nil then
+	local held = #limits.windows > 0
+	if limits.unread and not held and limits.day == nil and limits.month == nil then
 		draw_unread(scroll, "unread", "ag-unread", "Couldn't read your limits or API cost")
 		no_cost = nil
-	elseif limits.unread then
+	elseif limits.unread or (held and types.quotas_old(limits, now_ms)) then
 		draw_unread(scroll, "unread", "ag-unread", "Couldn't read your limits")
-	elseif #limits.windows == 0 then
+	elseif not held then
 		frame.empty(box(scroll, "unread", "ag-unread"), "shrug", "No provider reports a limit")
-	else
+	end
+	if held then
 		draw_providers(scroll, limits.windows, now_ms)
 	end
 	if limits.day then

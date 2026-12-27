@@ -1,9 +1,10 @@
+const SCRIPT_VERSION = 1;
 // OMP usage widget for Scriptable: native Home Screen quota rings with Now, Forecast, and Recent views, plus Lock Screen views.
 // Reads https://openclaw.tail2fec5e.ts.net/usage/widget.json over Tailscale; a tap on the body opens detail.html on the same host.
 
 const BASE = "https://openclaw.tail2fec5e.ts.net/usage/";
 const BOT_URL = "tg://resolve?domain=PreiPreiClaudeButlerBot";
-const FEED_SCHEMA = 2;
+const FEED_SCHEMA = 3;
 const REFRESH_MS = 5 * 60 * 1000;
 const TAP_DEBOUNCE_MS = 2000;
 const SETTLE_MS = 20 * 1000;
@@ -36,7 +37,6 @@ const RAISED = new Color("#2C2C2E");
 const SELECTED = new Color("#636366");
 const LABEL = new Color("#FFFFFF");
 const SECONDARY = new Color("#EBEBF5", 0.6);
-const TERTIARY = new Color("#EBEBF5", 0.3);
 const HEAT_HEX = "#FF9F0A";
 const OUT_HEX = "#FF453A";
 const HEAT = new Color(HEAT_HEX);
@@ -121,37 +121,37 @@ async function fetchFeed() {
   return feed;
 }
 
-function decode(feed, family) {
+function decode(feed) {
   if (!feed || feed.schema !== FEED_SCHEMA) throw new Error(`Unsupported schema ${feed && feed.schema}`);
-  if (HOME.includes(family) && !(Array.isArray(feed.windows) && Array.isArray(feed.recent))) {
+  if (typeof feed.generated_at_ms !== "number") throw new Error("Feed has no generated time");
+  if (!feed.lock || !Array.isArray(feed.lock.next)) throw new Error("Feed has no lock summary");
+  if (!(Array.isArray(feed.windows) && Array.isArray(feed.recent))) {
     throw new Error("Feed has no windows or recent activity");
   }
-  if (!HOME.includes(family) && !feed.lock) throw new Error("Feed has no lock summary");
   return feed;
 }
 
-function readCache(family) {
+function readCache() {
   if (!files.fileExists(feedPath)) return null;
   try {
-    const feed = decode(JSON.parse(files.readString(feedPath)), family);
-    return { feed, savedMs: files.modificationDate(feedPath).getTime() };
+    return decode(JSON.parse(files.readString(feedPath)));
   } catch (error) {
     console.error(error);
     return null;
   }
 }
 
-async function snapshot(family, cacheFirst) {
-  const cached = readCache(family);
-  if (cacheFirst && cached) return { feed: cached.feed, offline: false };
+async function snapshot(cacheFirst) {
+  const cached = readCache();
+  if (cacheFirst && cached) return { feed: cached, offline: false };
   try {
-    const feed = decode(await fetchFeed(), family);
+    const feed = decode(await fetchFeed());
     ensureCacheDir();
     files.writeString(feedPath, JSON.stringify(feed));
     return { feed, offline: false };
   } catch (error) {
     console.error(error);
-    return cached ? { feed: cached.feed, offline: true } : null;
+    return cached ? { feed: cached, offline: true } : null;
   }
 }
 
@@ -206,10 +206,10 @@ function autoAdvance(path, steps, settled) {
   advanceTurn(path, steps);
 }
 
-async function handleAction(family, action) {
+async function handleAction(action) {
   const fresh = recordAction();
   if (action === REFRESH_ACTION) {
-    await snapshot(family, false);
+    await snapshot(false);
     return;
   }
   if (VIEW_IDS.includes(action)) saveView(action);
@@ -805,7 +805,7 @@ function nowView(body, family, feed, now) {
   if (!windows.length) return addNote(body, "No quota windows yet");
   const groups = providerGroups(windows);
   if (groups.length) addRings(body, groups.slice(0, 4), family, now);
-  else addNote(body, "No provider reports a limit");
+  else if (!feed.lock.issue) addNote(body, "No provider reports a limit");
   if (family !== "large" && groups.length) return;
   const rows = windows.slice(0, groups.length ? LIST_ROWS : 2);
   body.addSpacer(groups.length ? 16 : 10);
@@ -891,13 +891,9 @@ function recentView(body, family, feed, now) {
     row.addSpacer(9);
     const text = row.addStack();
     text.layoutVertically();
-    addLabel(text, record.title || record.project || "Untitled session", Font.semiboldSystemFont(13), LABEL);
+    addLabel(text, record.project || "Untitled session", Font.semiboldSystemFont(13), LABEL);
     const detail = addRow(text);
     addLabel(detail, modelName(record.model), Font.regularSystemFont(11), SECONDARY);
-    if (record.title && record.project) {
-      detail.addSpacer(6);
-      addLabel(detail, record.project, Font.regularSystemFont(11), TERTIARY);
-    }
     row.addSpacer();
     row.addSpacer(8);
     addLabel(row, age(now - record.at_ms), Font.mediumRoundedSystemFont(12), SECONDARY);
@@ -906,6 +902,20 @@ function recentView(body, family, feed, now) {
 
 function offlineText(feed) {
   return `Offline · updated ${clock(feed.generated_at_ms)}`;
+}
+
+function quotaStale(result, now) {
+  const { feed } = result;
+  const quotaOld = feed.lock.updated_ms !== null && now - feed.lock.updated_ms > STALE_MS;
+  return result.offline || now - feed.generated_at_ms > STALE_MS || quotaOld;
+}
+
+function quotaNote(result, now) {
+  const { feed } = result;
+  if (feed.lock.issue) return feed.lock.issue;
+  if (!quotaStale(result, now)) return null;
+  const dataMs = feed.lock.updated_ms !== null ? feed.lock.updated_ms : feed.generated_at_ms;
+  return `Quota ${age(now - dataMs)} ago`;
 }
 
 function addControls(widget, view, result) {
@@ -957,6 +967,8 @@ function homeWidget(family, view, result) {
   else if (view === "recent") recentView(body, family, result.feed, now);
   else nowView(body, family, result.feed, now);
   body.addSpacer();
+  const quotaLine = quotaNote(result, now);
+  if (quotaLine) addLabel(body, quotaLine, Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
   addControls(widget, view, result);
   return widget;
 }
@@ -985,8 +997,13 @@ function smallBody(container, result, now) {
   const hero = heroGroup(groups);
   if (!hero) {
     container.addSpacer();
-    const note = windows.length ? "No provider reports a limit" : "No quota windows yet";
-    addLabel(container, note, Font.semiboldSystemFont(15), LABEL).lineLimit = 2;
+    const quotaLine = result.feed.lock.issue ? null : quotaNote(result, now);
+    if (quotaLine) {
+      addLabel(container, quotaLine, Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
+    } else {
+      const note = result.feed.lock.issue || (windows.length ? "No provider reports a limit" : "No quota windows yet");
+      addLabel(container, note, Font.semiboldSystemFont(15), LABEL).lineLimit = 2;
+    }
     if (result.offline) addLabel(container, offlineText(result.feed), Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
     return;
   }
@@ -1013,6 +1030,11 @@ function smallBody(container, result, now) {
   name.addSpacer();
   if (result.offline) {
     addLabel(container, offlineText(result.feed), Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
+    return;
+  }
+  const quotaLine = quotaNote(result, now);
+  if (quotaLine) {
+    addLabel(container, quotaLine, Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
     return;
   }
   addVerdict(addRow(container), entry, now, clock, 12);
@@ -1129,7 +1151,7 @@ function circularWidget(lock, stale, ageText) {
   widget.backgroundImage = gauge(focus.used);
   const number = addLine(widget, percent(focus.used), Font.semiboldRoundedSystemFont(18));
   number.centerAlignText();
-  const label = addLine(widget, stale ? `${ageText} old` : focus.window, Font.mediumRoundedSystemFont(10), 0.8);
+  const label = addLine(widget, stale || lock.issue ? `${ageText} old` : focus.window, Font.mediumRoundedSystemFont(10), 0.8);
   label.centerAlignText();
   return widget;
 }
@@ -1171,7 +1193,10 @@ function rectangularWidget(lock, now, stale, ageText) {
   foot.centerAlignContent();
   foot.spacing = 4;
   const next = lock.next[0];
-  if (stale) {
+  if (lock.issue) {
+    addSymbol(foot, "exclamationmark.triangle", 10);
+    addLine(foot, lock.issue, Font.regularSystemFont(12), 0.75);
+  } else if (stale) {
     addSymbol(foot, "clock.badge.exclamationmark", 10);
     addLine(foot, `${ageText} old`, Font.regularSystemFont(12), 0.75);
   } else if (next) {
@@ -1194,7 +1219,7 @@ function inlineWidget(lock, now, stale, ageText) {
   }
   const symbol = stale ? "clock.badge.exclamationmark" : SYMBOLS[focus.state] || SYMBOLS.unknown;
   widget.addImage(symbolImage(symbol, 12));
-  widget.addText(brief(focus, stale ? `${ageText} old` : status(focus, now)));
+  widget.addText(lock.issue || brief(focus, stale ? `${ageText} old` : status(focus, now)));
   return widget;
 }
 
@@ -1202,7 +1227,7 @@ function lockWidget(family, result) {
   const now = Date.now();
   const lock = result.feed.lock;
   const dataMs = lock.updated_ms !== null ? lock.updated_ms : result.feed.generated_at_ms;
-  const stale = result.offline || now - dataMs > STALE_MS;
+  const stale = quotaStale(result, now);
   const ageText = age(now - dataMs);
   if (family === "accessoryCircular") return circularWidget(lock, stale, ageText);
   if (family === "accessoryInline") return inlineWidget(lock, now, stale, ageText);
@@ -1382,6 +1407,8 @@ function usageBody(widget) {
 function usageWidget(family, result) {
   const widget = new ListWidget();
   widget.backgroundColor = CANVAS;
+  const now = Date.now();
+  const footer = result.offline ? offlineText(result.feed) : quotaNote(result, now);
   const usage = result.feed.usage;
   if (!usage || !usage.providers.length) {
     widget.setPadding(14, 16, 13, 16);
@@ -1409,7 +1436,7 @@ function usageWidget(family, result) {
     addLabel(body, `${usdText(slide.estimated_usd)} API est.`, Font.semiboldRoundedSystemFont(13), GREEN);
     body.addSpacer(8);
     body.addImage(bucketChart(slide, usage, metric, 142, 30, false)).imageSize = new Size(142, 30);
-    if (result.offline) addLabel(widget, offlineText(result.feed), Font.semiboldSystemFont(10), AMBER).minimumScaleFactor = 0.7;
+    if (footer) addLabel(widget, footer, Font.semiboldSystemFont(10), AMBER).minimumScaleFactor = 0.7;
     return widget;
   }
   widget.setPadding(13, 16, 12, 16);
@@ -1422,7 +1449,7 @@ function usageWidget(family, result) {
   body.addImage(bucketChart(slide, usage, metric, ART_WIDTH, chartHeight, true)).imageSize = new Size(ART_WIDTH, chartHeight);
   if (family === "large") addUsageList(body, usage, slide);
   body.addSpacer();
-  if (result.offline) addLabel(widget, offlineText(result.feed), Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
+  if (footer) addLabel(widget, footer, Font.semiboldSystemFont(11), AMBER).minimumScaleFactor = 0.75;
   return widget;
 }
 
@@ -1433,7 +1460,7 @@ function usageMode(family) {
 async function buildUsage(family) {
   const settled = settling();
   autoAdvance(usageTurnPath, 1, settled);
-  const result = await snapshot(family, settled);
+  const result = await snapshot(settled);
   if (!result) return errorWidget(family, UNREACHABLE);
   return usageWidget(family, result);
 }
@@ -1442,7 +1469,7 @@ async function build(family) {
   if (usageMode(family)) return buildUsage(family);
   const settled = settling();
   if (HOME.includes(family)) autoAdvance(turnPath, 1, settled);
-  const result = await snapshot(family, settled);
+  const result = await snapshot(settled);
   if (!result) return errorWidget(family, UNREACHABLE);
   if (!HOME.includes(family)) return lockWidget(family, result);
   return family === "small" ? smallWidget(result) : homeWidget(family, savedView(), result);
@@ -1461,7 +1488,7 @@ const requested = config.runsInApp ? "medium" : config.widgetFamily || "medium";
 const family = requested === "extraLarge" ? "large" : requested;
 const action = args.widgetAction ? args.widgetAction.id : null;
 if (action !== null) {
-  await handleAction(family, action);
+  await handleAction(action);
 } else {
   const widget = await render(family);
   if (!HOME.includes(family)) widget.url = BOT_URL;
