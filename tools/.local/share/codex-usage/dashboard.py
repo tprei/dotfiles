@@ -1546,7 +1546,6 @@ def recent_summary(view: Dashboard) -> list[dict[str, object]]:
             "provider": record["provider"],
             "model": record["model"],
             "project": record["project"],
-            "title": record["title"],
             "at_ms": record["at_ms"],
             "tokens": record["tokens"],
         }

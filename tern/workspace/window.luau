@@ -5,6 +5,7 @@ local store = require("./store")
 local snapshot = require("./snapshot")
 local switcher = require("./switcher")
 local folders = require("./folders")
+local launches = require("./launches")
 local comments = require("./comments")
 local pick = require("./pick")
 local questions = require("./questions")
@@ -188,6 +189,8 @@ local function cmd_event(cx: WindowCx, value: string)
 		comments.review(cx)
 	elseif value == "compact" then
 		store.set_compact(not store.compact())
+	elseif value == "nest" then
+		store.set_nested(not store.nested())
 	elseif value == "keys" then
 		switcher.keys(cx)
 	elseif value == "new_folder" then
@@ -363,6 +366,10 @@ tern.command({
 
 command("toggle_compact", "Toggle compact sidebar", function()
 	store.set_compact(not store.compact())
+end)
+
+command("toggle_nesting", "Toggle nesting agents under their parents", function()
+	store.set_nested(not store.nested())
 end)
 
 command("toggle_rail", "Toggle the sidebar", rail.toggle)
@@ -543,6 +550,7 @@ local function poll(cx: WindowCx?)
 		state.keys = snapshot.keys(cx)
 	end
 	polls += 1
+	launches.adopt(cx)
 	rail.sync(cx)
 end
 

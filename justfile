@@ -312,6 +312,43 @@ diagrams:
         bunx -p @mermaid-js/mermaid-cli@11.17.1 mmdc -q -i "$src" -o "${src%.mmd}.png" -w 1000 -s 2 -b '#282828' -c assets/diagrams/mermaid-config.json
     done
 
+scriptable-sign-keygen:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    key="$HOME/.config/omp-usage/scriptable-signing.pem"
+    if [[ -e "$key" ]]; then
+        echo "exists: $key"
+        exit 0
+    fi
+    install -d -m 700 "$(dirname "$key")"
+    umask 077
+    openssl genpkey -algorithm ed25519 -out "$key"
+    echo "created $key"
+
+scriptable-sign:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    key="$HOME/.config/omp-usage/scriptable-signing.pem"
+    if [[ ! -f "$key" ]]; then
+        echo "missing $key; run: just scriptable-sign-keygen" >&2
+        exit 1
+    fi
+    signature="$(openssl pkeyutl -sign -rawin -inkey "$key" -in scriptable/omp-usage.js | openssl base64 -A)"
+    printf '%s\n' "$signature" > scriptable/omp-usage.js.sig
+
+scriptable-sign-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    public_key="$(sed -n 's/^const PUBLIC_KEY = "\(.*\)";$/\1/p' scriptable/omp-usage-loader.js)"
+    [[ -n "$public_key" ]] || { echo "PUBLIC_KEY not found in scriptable/omp-usage-loader.js" >&2; exit 1; }
+    { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; printf '%s' "$public_key" | openssl base64 -d -A; } > "$tmp/public.der"
+    openssl base64 -d -A -in scriptable/omp-usage.js.sig > "$tmp/signature.bin"
+    openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$tmp/public.der" -sigfile "$tmp/signature.bin" -in scriptable/omp-usage.js
+
 # Lean CI gate: Python, Bun, and Node tests, ruff, shellcheck, omp config check, and a secret scan of HEAD.
 ci:
     #!/usr/bin/env bash
@@ -348,6 +385,7 @@ ci:
     uvx --from shellcheck-py@0.11.0.1 shellcheck "${sh_files[@]}"
     {{ just_executable() }} slop-rules-test
     {{ just_executable() }} omp-config-check
+    {{ just_executable() }} scriptable-sign-check
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     git archive HEAD | tar -x -C "$tmp"

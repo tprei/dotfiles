@@ -582,7 +582,7 @@ function nowPanel(feed, now) {
   const groups = providerGroups(windows);
   const unknown = windows.filter((entry) => entry.used === null);
   return [
-    groups.length ? null : emptyCell("No provider reports a limit", "Token counts still arrive for these providers."),
+    groups.length || feed.lock.issue ? null : emptyCell("No provider reports a limit", "Token counts still arrive for these providers."),
     ...groups.map((group) => providerCard(group, now)),
     unknown.length ? h("div", { class: "list" }, ...unknown.map((entry) => unknownRow(entry))) : null,
   ];
@@ -660,12 +660,12 @@ function forecastPanel(feed, now) {
 }
 
 function sessionRow(record, now) {
-  const facts = [modelName(record.model), record.title ? record.project : null].filter(Boolean);
+  const facts = [modelName(record.model)].filter(Boolean);
   return h("div", { class: "row session" },
     logo(record.provider),
     h("div", { style: "min-width:0" },
       h("div", { class: "line" },
-        h("span", { class: "topic", text: record.title || record.project || "Untitled session" }),
+        h("span", { class: "topic", text: record.project || "Untitled session" }),
         h("time", { class: "age", datetime: new Date(record.at_ms).toISOString(), title: new Date(record.at_ms).toLocaleString(), text: age(now - record.at_ms) })),
       h("div", { class: "detail" },
         h("div", { class: "facts" }, ...facts.map((fact) => h("span", { text: fact }))),
@@ -707,8 +707,14 @@ function renderStatus() {
     node.append(symbol("icon-offline", "", null), `Offline · updated ${updated}`);
     return;
   }
-  if (Date.now() - state.feed.generated_at_ms > STALE_MS) node.classList.add("warn");
-  node.textContent = `Updated ${updated}`;
+  const now = Date.now();
+  const quotaMs = state.feed.lock.updated_ms !== null ? state.feed.lock.updated_ms : state.feed.generated_at_ms;
+  const stale = now - state.feed.generated_at_ms > STALE_MS || now - quotaMs > STALE_MS;
+  const parts = [`Updated ${updated}`];
+  if (state.feed.lock.issue) parts.push(state.feed.lock.issue);
+  if (stale) parts.push(`Quota ${age(now - quotaMs)} ago`);
+  node.textContent = parts.join(" · ");
+  if (stale || state.feed.lock.issue) node.classList.add("warn");
 }
 
 function renderPanels() {
@@ -761,7 +767,8 @@ function applyView() {
 }
 
 function valid(feed) {
-  return Boolean(feed) && feed.schema === 2 && typeof feed.generated_at_ms === "number"
+  return Boolean(feed) && feed.schema === 3 && typeof feed.generated_at_ms === "number"
+    && Boolean(feed.lock) && Array.isArray(feed.lock.next)
     && Array.isArray(feed.windows) && Array.isArray(feed.recent);
 }
 
@@ -791,7 +798,7 @@ async function fetchFeed() {
   const response = await fetch(`widget.json?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) throw new FeedError(`The server answered HTTP ${response.status}.`);
   const feed = await response.json();
-  if (!valid(feed)) throw new FeedError("The usage feed is missing windows or recent activity.");
+  if (!valid(feed)) throw new FeedError("The usage feed doesn't match schema 3 or is missing fields.");
   return feed;
 }
 

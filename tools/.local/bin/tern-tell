@@ -13,6 +13,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share" / "tern-cli"))
+from tern_data import on_wsl, plugin_data
+
 ACTION = "plugin.tell.deliver"
 REPLY_WAIT_S = 5.0
 REPLY_POLL_S = 0.05
@@ -26,10 +29,6 @@ TIMED_OUT = 124
 
 class TellError(Exception):
     pass
-
-
-def on_wsl() -> bool:
-    return "WSL_DISTRO_NAME" in os.environ
 
 
 def run(argv: list[str], timeout: float = CALL_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
@@ -92,17 +91,10 @@ def reply_to(pane: int, seconds: int) -> dict[str, Any]:
 
 
 def data_dir() -> Path:
-    override = os.environ.get("TERN_CONFIG_DIR")
-    if override:
-        state = Path(override)
-    elif on_wsl():
-        local = run(["cmd.exe", "/d", "/c", "echo %LOCALAPPDATA%"]).stdout.strip()
-        state = Path(run(["wslpath", local]).stdout.strip()) / "Tern"
-    elif sys.platform == "darwin":
-        state = Path.home() / "Library/Application Support/Tern"
-    else:
-        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "tern"
-    return state / "plugin-data" / "tell"
+    try:
+        return plugin_data("tell")
+    except (OSError, subprocess.SubprocessError) as error:
+        raise TellError(f"cannot find Tern's data folder: {error}") from error
 
 
 def find_agent(rows: list[dict[str, Any]], name: str, own_pane: str | None) -> dict[str, Any]:
