@@ -91,7 +91,7 @@ end
 
 local function decode_feed(body: string): Feed?
 	local ok, value = pcall(tern.json.decode, body)
-	if not ok or type(value) ~= "table" or value.schema ~= 2 then
+	if not ok or type(value) ~= "table" or (value.schema ~= 2 and value.schema ~= 3) then
 		return nil
 	end
 	local generated = number_of(value.generated_at_ms)

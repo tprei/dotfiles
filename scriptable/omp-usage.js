@@ -3,7 +3,7 @@
 
 const BASE = "https://openclaw.tail2fec5e.ts.net/usage/";
 const BOT_URL = "tg://resolve?domain=PreiPreiClaudeButlerBot";
-const FEED_SCHEMA = 2;
+const FEED_SCHEMA = 3;
 const REFRESH_MS = 5 * 60 * 1000;
 const TAP_DEBOUNCE_MS = 2000;
 const SETTLE_MS = 20 * 1000;
@@ -36,7 +36,6 @@ const RAISED = new Color("#2C2C2E");
 const SELECTED = new Color("#636366");
 const LABEL = new Color("#FFFFFF");
 const SECONDARY = new Color("#EBEBF5", 0.6);
-const TERTIARY = new Color("#EBEBF5", 0.3);
 const HEAT_HEX = "#FF9F0A";
 const OUT_HEX = "#FF453A";
 const HEAT = new Color(HEAT_HEX);
@@ -891,13 +890,9 @@ function recentView(body, family, feed, now) {
     row.addSpacer(9);
     const text = row.addStack();
     text.layoutVertically();
-    addLabel(text, record.title || record.project || "Untitled session", Font.semiboldSystemFont(13), LABEL);
+    addLabel(text, record.project || "Untitled session", Font.semiboldSystemFont(13), LABEL);
     const detail = addRow(text);
     addLabel(detail, modelName(record.model), Font.regularSystemFont(11), SECONDARY);
-    if (record.title && record.project) {
-      detail.addSpacer(6);
-      addLabel(detail, record.project, Font.regularSystemFont(11), TERTIARY);
-    }
     row.addSpacer();
     row.addSpacer(8);
     addLabel(row, age(now - record.at_ms), Font.mediumRoundedSystemFont(12), SECONDARY);

@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import gzip
 import importlib.machinery
 import importlib.util
@@ -2140,7 +2141,7 @@ class WidgetExportTests(TempRootMixin):
             reporter.DETAIL_PATH.read_bytes(),
         )
         manifest = json.loads((self.widget_dir / "widget.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["schema"], 2)
+        self.assertEqual(manifest["schema"], 3)
         self.assertEqual(set(manifest), {"schema", "generated_at_ms", "lock", "windows", "recent", "usage"})
         self.assertEqual(manifest["generated_at_ms"], FIXED_NOW_MS)
         self.assertEqual(
@@ -2185,6 +2186,16 @@ class WidgetExportTests(TempRootMixin):
         self.assertEqual(
             {path.name: stat.S_IMODE(path.stat().st_mode) for path in self.widget_dir.iterdir()},
             {"detail.html": 0o600, "widget.json": 0o600},
+        )
+
+    def test_session_title_never_reaches_the_published_feed(self):
+        record = {"provider": "zai", "model": "glm-5.3", "project": "omp", "title": "Quarterly layoffs memo", "at_ms": FIXED_NOW_MS, "tokens": 512, "session_id": "s1"}
+        self.assertEqual(reporter.export_widget(dataclasses.replace(self.view, recent=(record,))), 0)
+        published = (self.widget_dir / "widget.json").read_text(encoding="utf-8")
+        self.assertNotIn("Quarterly layoffs memo", published)
+        self.assertEqual(
+            json.loads(published)["recent"],
+            [{"provider": "zai", "model": "glm-5.3", "project": "omp", "at_ms": FIXED_NOW_MS, "tokens": 512}],
         )
 
     def test_missing_detail_page_exits_two_and_keeps_the_previous_widget_files(self):
@@ -2384,11 +2395,11 @@ class ManifestSummaryTests(unittest.TestCase):
         entries = dashboard.recent_summary(self.view([], None, tuple(reversed(records))))
         self.assertEqual(len(entries), dashboard._RECENT_LIMIT)
         self.assertEqual([entry["at_ms"] for entry in entries], sorted((entry["at_ms"] for entry in entries), reverse=True))
-        self.assertEqual(entries[0]["title"], "session 0")
+        self.assertEqual(entries[0]["at_ms"], FIXED_NOW_MS)
         for entry in entries:
             self.assertEqual(
                 sorted(entry),
-                ["at_ms", "model", "project", "provider", "title", "tokens"],
+                ["at_ms", "model", "project", "provider", "tokens"],
             )
 
     def test_usage_is_null_without_a_token_snapshot(self):

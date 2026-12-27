@@ -660,12 +660,12 @@ function forecastPanel(feed, now) {
 }
 
 function sessionRow(record, now) {
-  const facts = [modelName(record.model), record.title ? record.project : null].filter(Boolean);
+  const facts = [modelName(record.model)].filter(Boolean);
   return h("div", { class: "row session" },
     logo(record.provider),
     h("div", { style: "min-width:0" },
       h("div", { class: "line" },
-        h("span", { class: "topic", text: record.title || record.project || "Untitled session" }),
+        h("span", { class: "topic", text: record.project || "Untitled session" }),
         h("time", { class: "age", datetime: new Date(record.at_ms).toISOString(), title: new Date(record.at_ms).toLocaleString(), text: age(now - record.at_ms) })),
       h("div", { class: "detail" },
         h("div", { class: "facts" }, ...facts.map((fact) => h("span", { text: fact }))),
@@ -761,7 +761,8 @@ function applyView() {
 }
 
 function valid(feed) {
-  return Boolean(feed) && feed.schema === 2 && typeof feed.generated_at_ms === "number"
+  return Boolean(feed) && feed.schema === 3 && typeof feed.generated_at_ms === "number"
+    && Boolean(feed.lock) && Array.isArray(feed.lock.next)
     && Array.isArray(feed.windows) && Array.isArray(feed.recent);
 }
 
@@ -791,7 +792,7 @@ async function fetchFeed() {
   const response = await fetch(`widget.json?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) throw new FeedError(`The server answered HTTP ${response.status}.`);
   const feed = await response.json();
-  if (!valid(feed)) throw new FeedError("The usage feed is missing windows or recent activity.");
+  if (!valid(feed)) throw new FeedError("The usage feed doesn't match schema 3 or is missing fields.");
   return feed;
 }
 
