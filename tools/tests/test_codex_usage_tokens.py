@@ -2441,7 +2441,7 @@ class ManifestSummaryTests(unittest.TestCase):
         self.assertEqual(zai["usd_by_hour"], [0.0] * 22 + [0.1235, 0.0])
 
 
-class PublishDashboardTests(unittest.TestCase):
+class PublishDashboardTests(TelegramStateMixin):
     def setUp(self):
         super().setUp()
         self.config = {"bot_token": "unit-test-token", "chat_id": "42"}
@@ -2460,6 +2460,7 @@ class PublishDashboardTests(unittest.TestCase):
         update_patcher = mock.patch.object(reporter, "update_pinned", return_value=True)
         announce_patcher = mock.patch.object(reporter, "announce_window_resets", return_value=0)
         widget_patcher = mock.patch.object(reporter, "export_widget", return_value=0)
+        clock_patcher = mock.patch.object(reporter.time, "time_ns", return_value=FIXED_NOW_MS * 1_000_000)
         self.run_usage = usage_patcher.start()
         self.collect_tokens = token_patcher.start()
         self.collect_history = history_patcher.start()
@@ -2469,7 +2470,8 @@ class PublishDashboardTests(unittest.TestCase):
         self.update = update_patcher.start()
         self.announce = announce_patcher.start()
         self.export_widget = widget_patcher.start()
-        for patcher in (usage_patcher, token_patcher, history_patcher, activity_patcher, render_patcher, forecast_patcher, update_patcher, announce_patcher, widget_patcher):
+        clock_patcher.start()
+        for patcher in (usage_patcher, token_patcher, history_patcher, activity_patcher, render_patcher, forecast_patcher, update_patcher, announce_patcher, widget_patcher, clock_patcher):
             self.addCleanup(patcher.stop)
 
     def rendered_view(self):
@@ -2522,13 +2524,40 @@ class PublishDashboardTests(unittest.TestCase):
         self.run_usage.side_effect = reporter.UsageError("OMP usage timed out after 60s", 2)
         self.assertEqual(reporter.publish_dashboard(self.config), 2)
         view = self.rendered_view()
-        self.assertTrue(view.quota_issue)
+        self.assertEqual(view.quota_issue, "OMP usage unavailable")
         self.assertEqual(view.quotas, [])
+        self.assertIsNone(view.quota_updated_ms)
         self.assertIs(view.tokens, self.tokens)
         self.assertEqual(len(self.updates_for(reporter.LIMITS_STATE_KEY)), 1)
         self.assertEqual(self.updates_for(reporter.FORECAST_STATE_KEY), [])
         self.render_forecast.assert_not_called()
         self.announce.assert_not_called()
+
+    def test_quota_failure_after_a_good_run_keeps_last_windows_and_time(self):
+        self.assertEqual(reporter.publish_dashboard(self.config), 0)
+        good = self.rendered_view()
+        self.run_usage.side_effect = reporter.UsageError("OMP usage timed out after 60s", 2)
+        self.assertEqual(reporter.publish_dashboard(self.config), 2)
+        view = self.export_widget.call_args.args[0]
+        self.assertEqual(len(view.quotas), 1)
+        last_good = good.quotas[0].windows[0]
+        self.assertEqual(view.quotas[0].windows[0], dataclasses.replace(last_good, pace=dataclasses.replace(last_good.pace, detail="")))
+        self.assertEqual(view.quota_updated_ms, good.quota_updated_ms)
+        self.assertEqual(view.quota_issue, "OMP usage unavailable")
+        usage = self.updates_for(reporter.LIMITS_STATE_KEY)
+        self.assertEqual(len(usage), 2)
+        self.assertIn("OMP usage unavailable", call_arg(usage[1], 2, "caption"))
+        self.assertEqual(len(self.updates_for(reporter.FORECAST_STATE_KEY)), 1)
+        self.announce.assert_called_once_with(self.config, self.payload)
+
+    def test_everything_unavailable_after_a_good_run_skips_widget_export_and_telegram(self):
+        self.assertEqual(reporter.publish_dashboard(self.config), 0)
+        self.run_usage.side_effect = reporter.UsageError("OMP usage timed out after 60s", 2)
+        self.collect_tokens.side_effect = reporter.UsageError("mini-1 unavailable: ssh timed out", 2)
+        self.assertEqual(reporter.publish_dashboard(self.config), 2)
+        self.assertEqual(self.export_widget.call_count, 1)
+        self.assertEqual(self.update.call_count, 2)
+        self.render.assert_called_once()
 
     def test_history_failure_marks_history_partial(self):
         self.collect_history.side_effect = reporter.UsageError("mini-1 unavailable: ssh connection failed", 2)
@@ -2574,6 +2603,7 @@ class PublishDashboardTests(unittest.TestCase):
         self.collect_tokens.side_effect = reporter.UsageError("mini-1 unavailable: ssh timed out", 2)
         self.collect_history.side_effect = reporter.UsageError("mini-1 unavailable: ssh timed out", 2)
         self.assertEqual(reporter.publish_dashboard(self.config), 2)
+        self.export_widget.assert_not_called()
         self.update.assert_not_called()
         self.render.assert_not_called()
         self.announce.assert_not_called()
@@ -2618,6 +2648,40 @@ class PublishDashboardTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(reporter.publish_dashboard(self.config), 2)
         self.export_widget.assert_called_once()
+
+
+class LastGoodQuotaRestoreTests(TelegramStateMixin):
+    def view(self, now_ms, quotas):
+        return dashboard.Dashboard(now_ms, now_ms, quotas, None, None, ["WSL"], False)
+
+    def provider_quota(self, window):
+        return dashboard.ProviderQuota("openai-codex", "", "Plus", [window])
+
+    def test_runout_keeps_its_absolute_exhaustion_time_after_restore(self):
+        pace = dashboard.Pace("RUN OUT", 120.0, "+30%/day", "tone it down", HOUR_MS, ())
+        window = dashboard.QuotaWindow("5 hours", 60.0, FIXED_NOW_MS + DAY_MS, "ok", pace, 5 * HOUR_MS)
+        reporter.save_last_good_quotas(self.view(FIXED_NOW_MS, [self.provider_quota(window)]))
+        restored = reporter.restore_last_good_quotas(self.view(FIXED_NOW_MS + 30 * 60_000, []))
+        self.assertEqual(dashboard.windows_summary(restored)[0]["cutoff_ms"], FIXED_NOW_MS + HOUR_MS)
+
+    def test_runout_whose_time_passed_while_offline_is_dropped(self):
+        pace = dashboard.Pace("RUN OUT", 120.0, "+30%/day", "tone it down", HOUR_MS, ())
+        window = dashboard.QuotaWindow("5 hours", 60.0, FIXED_NOW_MS + DAY_MS, "ok", pace, 5 * HOUR_MS)
+        reporter.save_last_good_quotas(self.view(FIXED_NOW_MS, [self.provider_quota(window)]))
+        restored = reporter.restore_last_good_quotas(self.view(FIXED_NOW_MS + 2 * HOUR_MS, []))
+        self.assertIsNone(dashboard.windows_summary(restored)[0]["cutoff_ms"])
+
+    def test_window_that_reset_while_offline_is_not_shown_as_exhausted(self):
+        window = dashboard.QuotaWindow("7 days", 100.0, FIXED_NOW_MS + 60_000, "exhausted", None, 7 * DAY_MS)
+        reporter.save_last_good_quotas(self.view(FIXED_NOW_MS, [self.provider_quota(window)]))
+        restored = reporter.restore_last_good_quotas(self.view(FIXED_NOW_MS + 120_000, []))
+        self.assertEqual(dashboard.widget_summary(restored)["focus"]["state"], "unknown")
+        self.assertEqual(dashboard.window_signal(restored.quotas[0].windows[0], restored.now_ms), "normal")
+
+    def test_state_saved_before_checked_ms_is_not_restored(self):
+        reporter.save_state({reporter.LAST_GOOD_QUOTAS_STATE_KEY: {"updated_ms": FIXED_NOW_MS, "quotas": []}})
+        view = self.view(FIXED_NOW_MS, [])
+        self.assertIs(reporter.restore_last_good_quotas(view), view)
 
 
 class RunModesTests(unittest.TestCase):

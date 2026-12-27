@@ -582,7 +582,7 @@ function nowPanel(feed, now) {
   const groups = providerGroups(windows);
   const unknown = windows.filter((entry) => entry.used === null);
   return [
-    groups.length ? null : emptyCell("No provider reports a limit", "Token counts still arrive for these providers."),
+    groups.length || feed.lock.issue ? null : emptyCell("No provider reports a limit", "Token counts still arrive for these providers."),
     ...groups.map((group) => providerCard(group, now)),
     unknown.length ? h("div", { class: "list" }, ...unknown.map((entry) => unknownRow(entry))) : null,
   ];
@@ -707,8 +707,14 @@ function renderStatus() {
     node.append(symbol("icon-offline", "", null), `Offline · updated ${updated}`);
     return;
   }
-  if (Date.now() - state.feed.generated_at_ms > STALE_MS) node.classList.add("warn");
-  node.textContent = `Updated ${updated}`;
+  const now = Date.now();
+  const quotaMs = state.feed.lock.updated_ms !== null ? state.feed.lock.updated_ms : state.feed.generated_at_ms;
+  const stale = now - state.feed.generated_at_ms > STALE_MS || now - quotaMs > STALE_MS;
+  const parts = [`Updated ${updated}`];
+  if (state.feed.lock.issue) parts.push(state.feed.lock.issue);
+  if (stale) parts.push(`Quota ${age(now - quotaMs)} ago`);
+  node.textContent = parts.join(" · ");
+  if (stale || state.feed.lock.issue) node.classList.add("warn");
 }
 
 function renderPanels() {
