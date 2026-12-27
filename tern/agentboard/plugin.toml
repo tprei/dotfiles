@@ -1,0 +1,12 @@
+schema = 1
+id = "agentboard"
+name = "Agent board"
+version = "0.1.0"
+description = "What every omp chat on this host is doing, which ones need you, and their open pull requests."
+icon = "layers"
+host = "host.luau"
+styles = ["board.css"]
+
+[[blocks]]
+id = "board"
+title = "Agent board"
