@@ -2550,6 +2550,27 @@ class PublishDashboardTests(TelegramStateMixin):
         self.assertEqual(len(self.updates_for(reporter.FORECAST_STATE_KEY)), 1)
         self.announce.assert_called_once_with(self.config, self.payload)
 
+    def test_empty_report_after_a_good_run_keeps_and_does_not_overwrite_saved_quotas(self):
+        self.run_usage.return_value = {
+            "generatedAt": FIXED_NOW_MS,
+            "reports": [{"provider": "openai-codex", "limits": [window_limit(resets_at_ms=FIXED_NOW_MS + DAY_MS, used_fraction=0.24)]}],
+        }
+        self.assertEqual(reporter.publish_dashboard(self.config), 0)
+        reporter.time.time_ns.return_value = (FIXED_NOW_MS + 60_000) * 1_000_000
+        self.run_usage.return_value = {"generatedAt": FIXED_NOW_MS + 60_000, "reports": []}
+        self.assertEqual(reporter.publish_dashboard(self.config), 0)
+        view = self.export_widget.call_args.args[0]
+        self.assertEqual([quota.provider for quota in view.quotas], ["openai-codex"])
+        self.assertEqual([window.used_percent for window in view.quotas[0].windows], [24.0])
+        self.assertEqual(view.quota_updated_ms, 1_789_000_000_000)
+        self.assertEqual(view.quota_issue, "No provider reports")
+        saved = reporter.load_state()[reporter.LAST_GOOD_QUOTAS_STATE_KEY]
+        self.assertEqual(saved["checked_ms"], 1_789_000_000_000)
+        self.assertEqual(saved["updated_ms"], 1_789_000_000_000)
+        self.assertEqual([window["used_percent"] for window in saved["quotas"][0]["windows"]], [24.0])
+        self.assertEqual(len(self.updates_for(reporter.FORECAST_STATE_KEY)), 1)
+        self.announce.assert_called_once()
+
     def test_everything_unavailable_after_a_good_run_skips_widget_export_and_telegram(self):
         self.assertEqual(reporter.publish_dashboard(self.config), 0)
         self.run_usage.side_effect = reporter.UsageError("OMP usage timed out after 60s", 2)

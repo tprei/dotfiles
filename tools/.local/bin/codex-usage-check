@@ -1997,10 +1997,15 @@ def publish_dashboard(config: dict, *, force_pin: bool = False) -> int:
     last_good_code = 0
     try:
         view = build_dashboard(payload, tokens, history, checked_ms, activity)
+        if not any(quota.windows for quota in view.quotas):
+            restored = restore_last_good_quotas(view)
+            if quotas_usable and any(quota.windows for quota in restored.quotas):
+                quotas_usable = False
+                restored = dataclasses.replace(restored, quota_issue=restored.quota_issue or "No provider reports")
+            if not quotas_usable:
+                view = restored
         if quotas_usable:
             last_good_code = 0 if save_last_good_quotas(view) else 2
-        else:
-            view = restore_last_good_quotas(view)
     except UsageError as error:
         return fail(error)
     widget_code = export_widget(view)
