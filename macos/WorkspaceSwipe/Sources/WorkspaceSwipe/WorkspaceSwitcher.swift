@@ -2,9 +2,6 @@ import AppKit
 
 @MainActor
 final class WorkspaceSwitcher {
-    private static let settleLimit: Duration = .milliseconds(600)
-    private static let settlePoll: Duration = .milliseconds(8)
-
     private let sheet = WallpaperSheet()
     private var pending: [SwipeDirection] = []
     private(set) var isSwitching = false
@@ -14,40 +11,35 @@ final class WorkspaceSwitcher {
         guard !isSwitching else { return }
         isSwitching = true
         Task {
-            let screen = NSScreen.main
-            let bounds = screen.flatMap(displayBounds)
-            if let screen, let bounds,
-               WindowPlacement.currentWindows().values.contains(where: { $0.isShowing(in: bounds) }) {
-                sheet.show(on: screen)
-            }
             while !pending.isEmpty {
+                let next = pending.removeFirst()
+                if let screen = NSScreen.main, hasWindows(screen) {
+                    sheet.show(on: screen)
+                }
                 do {
-                    try await Aerospace.switchWorkspace(pending.removeFirst())
-                    if let screen, let bounds, pending.isEmpty {
-                        try await waitForWindows(on: screen, bounds)
-                    }
+                    try await Aerospace.switchWorkspace(next)
                 } catch {
                     NSLog("could not switch workspace: %@", error.localizedDescription)
                 }
             }
-            sheet.hide()
+            sheet.hideSoon()
             isSwitching = false
         }
     }
 
-    private func displayBounds(_ screen: NSScreen) -> CGRect? {
-        (screen.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID).map(CGDisplayBounds)
-    }
-
-    private func waitForWindows(on screen: NSScreen, _ bounds: CGRect) async throws {
-        guard let index = NSScreen.screens.firstIndex(of: screen) else { return }
-        let clock = ContinuousClock()
-        let deadline = clock.now + Self.settleLimit
-        let placement = WindowPlacement(
-            rows: try await Aerospace.windows(), screenID: index + 1, screen: bounds
-        )
-        while pending.isEmpty, clock.now < deadline, !placement.isSettled(WindowPlacement.currentWindows()) {
-            try await Task.sleep(for: Self.settlePoll)
+    private func hasWindows(_ screen: NSScreen) -> Bool {
+        guard let displayID = screen.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID,
+              let windows = CGWindowListCopyWindowInfo(
+                  [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+              ) as? [[CFString: Any]]
+        else { return false }
+        let display = CGDisplayBounds(displayID)
+        return windows.contains { info in
+            guard info[kCGWindowLayer] as? Int == 0,
+                  let bounds = info[kCGWindowBounds] as? [String: CGFloat],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+            else { return false }
+            return display.contains(CGPoint(x: frame.midX, y: frame.midY))
         }
     }
 }
