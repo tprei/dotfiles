@@ -7,6 +7,10 @@
 	}
 }
 
+html.tn-phone .dw-spaces {
+	display: none;
+}
+
 .plugin-mount[data-plugin='workspace'][data-ui='sidebar'],
 .plugin-mount[data-plugin='workspace'][data-ui='modal'] {
 	--ws-wait: #fb4934;
