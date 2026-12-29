@@ -7,7 +7,7 @@
 	}
 }
 
-html.tn-phone .dw-spaces {
+html.tn-phone .dw-nav:has(.plugin-mount[data-plugin='workspace'][data-ui='sidebar']) .dw-spaces {
 	display: none;
 }
 
