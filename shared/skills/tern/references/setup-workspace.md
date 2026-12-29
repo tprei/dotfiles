@@ -20,7 +20,7 @@ Paths starting with `references/` are relative to the skill folder; other paths 
 
 - Since 1.0.6 a new session shares its name with its first tab, and naming that tab while it is the only one renames the session, which is our folder. Clearing the tab's name ends the sharing, so `folders.unlink_name` clears it and puts the old name back. The sidebar's rename calls it, and an override of `rename_tab` runs it before Tern's own rename field opens (`alt+r`, the palette, the Tasks menu). Double-clicking a tab in Tern's own tab list skips the override.
 
-- Since 1.0.7 a phone shows our sidebar in its drawer, under Tern's own list of the same terminals. `workspace.css` hides Tern's list there (`html.tn-phone .dw-spaces`). Both names come from Tern's source and are not a documented API, so check them after an update: `size 390 844 3`, `phone`, then `click .ph-menu` in a scenario shows the drawer.
+- Since 1.0.7 a phone shows our sidebar in its drawer, under Tern's own list of the same terminals. `workspace.css` hides Tern's list there (`html.tn-phone .dw-spaces`). Both names come from Tern's source and are not a documented API, so check them after an update: `size 390 844 3`, `phone`, then `click .ph-menu` in a scenario shows the drawer. Tapping one of our rows switches terminals but leaves the drawer open: Tern closes it only from its own code, and no action or plugin API does (1.0.7).
 
 - `alt+shift+minus` or `ctrl+a>shift+1` (`plugin.workspace.break_pane`) is `cx.layout:move_to_new_tab(pane, nil, { focus = true })`: the pane keeps its id and its program.
 
