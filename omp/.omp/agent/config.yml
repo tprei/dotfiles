@@ -88,7 +88,7 @@ retry:
       - openai-codex/gpt-6-luna:low
   maxRetries: 20
   fallbackOn: usage-limit
-hideThinkingBlock: true
+hideThinkingBlock: false
 composer:
   shape: box
 codexResets:
