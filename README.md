@@ -152,6 +152,13 @@ own host: `just tern-review-host ADDRESS` copies it to a remote host.
   [Karabiner](karabiner/.config/karabiner/karabiner.json) to reload changes. Then
   run `launchctl kickstart -k gui/$(id -u)/org.pqrs.service.agent.karabiner_console_user_server`.
   Hold Caps Lock for [AeroSpace shortcuts](aerospace/.aerospace.toml).
+- **Workspace swipe:** `just workspace-swipe` builds [the app](macos/WorkspaceSwipe/)
+  that switches AeroSpace workspaces on a three-finger swipe and starts it at login.
+  Swipe right for the next workspace, left for the previous one. A dark sheet
+  hides the wallpaper behind the windows while they move. Allow it in
+  **System Settings > Privacy & Security > Input Monitoring**. It needs an Apple
+  Development certificate and turns off macOS's own three-finger swipe between
+  Spaces. Four fingers still switch Spaces.
 - **Raycast:** Add this checkout's [script directory](raycast/scripts/) in
   **Settings > Extensions > Script Commands**. Set **Hyper Key** to **None**
   so Karabiner owns Caps. `just raycast-import` replaces live settings and hotkeys.

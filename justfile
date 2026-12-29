@@ -40,6 +40,11 @@ herdr-app action="link":
 usage-bar action="install":
     macos/UsageBar/setup.sh {{ action }}
 
+# Build the helper that switches AeroSpace workspaces on a three-finger swipe, install it in ~/Applications, start it at login, and turn off macOS's own three-finger swipe between Spaces; `uninstall` reverses all of it.
+[macos]
+workspace-swipe action="install":
+    macos/WorkspaceSwipe/setup.sh {{ action }}
+
 # Merge tern/keys.json into Tern's settings.json, after linking the plugins its binds call, then reload Tern's plugins. Tern rewrites settings.json whole on every preference change, so it can't be stowed. From WSL it also installs tern/wsl-pane.cmd and makes it the shell Windows Tern starts panes with.
 tern-keys: tern-plugin
     #!/usr/bin/env bash
