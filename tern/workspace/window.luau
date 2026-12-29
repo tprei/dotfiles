@@ -6,6 +6,7 @@ local snapshot = require("./snapshot")
 local switcher = require("./switcher")
 local folders = require("./folders")
 local launches = require("./launches")
+local updates = require("./updates")
 local comments = require("./comments")
 local pick = require("./pick")
 local questions = require("./questions")
@@ -251,6 +252,11 @@ end)
 tern.on("window_start", function(cx: WindowCx)
 	state.keys = snapshot.keys(cx)
 	rail.sync(cx)
+	updates.window_started()
+end)
+
+tern.on("unload", function(_cx: WindowCx)
+	updates.unloading()
 end)
 
 tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
@@ -561,6 +567,7 @@ local function poll(cx: WindowCx?)
 	polls += 1
 	launches.adopt(cx)
 	rail.sync(cx)
+	updates.check(cx)
 end
 
 tern.timer(0, function(cx: WindowCx?)
@@ -570,6 +577,7 @@ tern.timer(0, function(cx: WindowCx?)
 	cx:action("reload_config")
 	comments.mark(cx)
 	poll(cx)
+	updates.loaded()
 end)
 
 local LATER: { () -> () } = {

@@ -5,7 +5,7 @@ description: Read, wait on, start or message agent sessions in Tern, run command
 
 # Tern
 
-To see what another agent is doing, wait for it, send it a prompt, or run something on the mini or oracle, read `references/sessions.md`. The rest of this file is about configuring Tern.
+To see what another agent is doing, wait for it, send it a prompt, or run something on the mini or oracle, read `references/sessions.md`. To find out what a new Tern version offers or breaks for our plugins, read `references/update-check.md`. The rest of this file is about configuring Tern.
 
 Tern's manual ships inside the program and always matches the installed build, so look things up there instead of guessing or browsing:
 

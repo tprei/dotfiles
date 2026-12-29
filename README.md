@@ -45,7 +45,9 @@ update omp. Restart running sessions to pick up the new version.
   still runs an old action, run **Reload settings** yourself (`Ctrl+A` then
   `R`). From WSL, `just tern-keys` also copies [`wsl-pane.cmd`](tern/wsl-pane.cmd)
   into `%APPDATA%\Tern` and makes it Tern's shell, so every new terminal runs
-  WSL and knows its Tern pane.
+  WSL and knows its Tern pane. After Tern updates, the workspace plugin opens a
+  background tab where omp reads what changed and reports what these plugins
+  should use or fix ([steps](shared/skills/tern/references/update-check.md)).
 - **iPhone:** Run `just tern-zip`, which writes `tern-plugins.zip` in the repo
   root. Unpack it in the Files app under On My iPhone › Tern › Plugins.
 - **Other machines:** `on mini 'command'` runs bash on another machine without a
