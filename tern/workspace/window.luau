@@ -472,6 +472,15 @@ command("rename_folder", "Rename this folder", function(cx: WindowCx)
 	folders.rename(cx, nil)
 end)
 
+tern.override("rename_tab", function(cx: WindowCx)
+	local pane = cx.session:focused()
+	local tab = if pane then cx.session:tab_of(pane) else nil
+	if tab ~= nil then
+		folders.unlink_name(cx, tab)
+	end
+	return false
+end)
+
 command("fork", "Fork the focused conversation", function(cx: WindowCx)
 	nav.fork(cx, cx.session:focused())
 end)

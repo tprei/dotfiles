@@ -378,6 +378,17 @@ function folders.close(cx: WindowCx, name: string)
 	notify(cx)
 end
 
+function folders.unlink_name(cx: WindowCx, tab: number)
+	local info = find_tab(cx, tab)
+	if info == nil then
+		return
+	end
+	cx.layout:name_tab(tab, nil)
+	if info.name ~= nil then
+		cx.layout:name_tab(tab, info.name)
+	end
+end
+
 function folders.rename_tab(cx: WindowCx, tab: number)
 	local info = find_tab(cx, tab)
 	if info == nil then
@@ -393,6 +404,7 @@ function folders.rename_tab(cx: WindowCx, tab: number)
 			return
 		end
 		local name = trim(text)
+		folders.unlink_name(asked, tab)
 		asked.layout:name_tab(tab, if name == "" then nil else name)
 		notify(asked)
 	end)
